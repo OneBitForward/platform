@@ -16,10 +16,11 @@ Product phases
 - **Operating & Maintaining:** Run automated CI/CD, Dependabot, security scans, periodic digests, and incident/feedback loops so products stay healthy with minimal manual babysitting.
 
 projects
+these are some o the ideas that i have now, some of them have some implementation in their own repos, but the end goal is to move them all in a single repo, under the platform repo
 
 - reminders app
 - pocketcap
-- Social media automator
+- Social media automator -> app to facilitate the social media marketing and posting
 - Dividendswork
     - Blog
     - Social media
@@ -27,10 +28,14 @@ projects
     - Book -  research
     - Blog
     - Social media
+- api & coding agent instructions
+    - for each app we need instructions for agents to be able to discover and use the app
+    where it makes sense, we need to have top notch APIs so the apps can be used and consumed via api only. I want the coding agents to use these products as tools for them to run quickly, more deterministic, more secure (e.g. the reminders app should allow coding agents to create an account, buy a plan and setup reminders so the agent or the person for which the agent is working can rely on a deterministic system)
 
 AI software development Harness
 
-- **hybrid setup**. Keep local models for background summarization, fast local triage, and privacy-sensitive drafts, while reserving frontier models for high-leverage implementation and deep reviews.
+- **hybrid setup**. Keep local models for background summarization, fast local triage, and privacy-sensitive drafts, while reserving frontier models for high-leverage implementation and deep reviews
+    - the goal is for human to review the architecture, not the code
 - Claude/codex/antigravity/cursor/copilot???
     - Terminal sessions
     - Efficient browser interaction for testing the work and work autonomously
@@ -41,28 +46,30 @@ AI software development Harness
     - Gate keepers
         - Architecture agent
         - Security agent
-            - security is big deal, we need to treat it seriously
-    - 
+            - security is big deal, we need to treat it extremly seriously
 - WhatsApp chat for each project
+    - one chat per project
+    - agents escalate on whatsapp whenever my input is needed
 - Configure output styles for engineering aerospace language standard → https://8west.ie/insights/make-claude-talk-aircraft-manual-language-asd-ste100
 - All products need to be agent friendly
     - SEO, AEO, GEO, etc
-    - agents should be able to use efficiently every product, even when payment is required
+    - agents should be able to use efficiently and independently every product, even when payment is required
+    - there should be APIs
 - System architecture
     - Frontend - React
+        - we need a design system that is used accross the board, so we have a visual identity. But at the same time, allows each product to have its own "fire"
     - Backend APIs - Go/python/???
     - Private and public apis?
     - Authorization and authentication???
     - Payment system — Stripe?
     - Domain driven design?
     - Github
-        - CI/CD
-        - Auto code review, pr watch, address comments
-        - Architecture human review — only review at the end
-        - Dependabot, with automatic merge if ci is green
-        - 
-    - Heavy testing: unit tests ≥90% coverage, integration tests, e2e tests
-    - Hosting? AWS, GCP, vercel, Cloudflare, existing, etc?
+        - CI/CD -> must be very efficient, should be able to run the test only for the affected 
+        - Auto code review, pr watch, address comments, automatic merges
+        - human review — only review at the end, and review the architecture, not the code
+        - Dependabot and security updates - should be delivered automatically
+    - Heavy testing: unit tests ≥90% coverage, integration tests, e2e tests, other types of tests?
+    - Hosting? AWS, GCP, vercel, Cloudflare, Spaceship (existing for dividendswork.com), etc?
 
 ## What Else Might Be Missing From Your Plan
 
