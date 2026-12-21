@@ -1,0 +1,11 @@
+{
+  "name": "@onebitforward/design-system",
+  "private": true,
+  "exports": {
+    ".": "./controls.mjs",
+    "./base.css": "./base.css"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

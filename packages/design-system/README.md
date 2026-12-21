@@ -28,3 +28,16 @@ Keep palettes available across products, even when a different one is selected. 
 | Cobalt + Citrus | `cobalt-citrus` | Yellow and cobalt |
 | Forest + Lime | `forest-lime` | Lime and evergreen |
 | Plum + Coral | `plum-coral` | Coral and plum |
+
+## Controls
+
+Load `base.css` once. Import the renderers from `@onebitforward/design-system` in apps that render HTML on the server. Apps using other frontends can use the same styles with native HTML. The renderers return HTML with escaped labels and values.
+
+```js
+import { button, textField } from '@onebitforward/design-system';
+
+const title = textField({ id: 'title', name: 'title', label: 'Title', required: true });
+const save = button('Save', { submit: true });
+```
+
+Also available are `textArea`, `selectField`, `checkbox`, `radio`, and `statusBadge`. Use a unique ID for each labelled field and a fieldset with a name for each radio group. Forward Loop pins the controls and stylesheet to the same platform commit.
