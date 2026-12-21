@@ -1,6 +1,6 @@
 # Platform backlog
 
-The [Forward Loop backlog](https://github.com/OneBitForward/forward-loop/pull/1) tracks harness implementation, including local models, WhatsApp, the software factory and outcome reviews.
+The [Forward Loop backlog](https://github.com/OneBitForward/forward-loop/pull/1) tracks harness implementation, including local models, Director messaging, the software factory and outcome reviews.
 
 ## Prerequisites for Reminders
 
