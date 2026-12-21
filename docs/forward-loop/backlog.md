@@ -1,6 +1,6 @@
 # Forward Loop delivery backlog
 
-The first task is to define the three synthetic evidence records and the expected decision history, then implement the local import and replay check. The first milestone ends with a reviewable harness demonstration.
+The first task is to define the three synthetic evidence records and the expected decision history, then implement the local import and replay check. The first milestone demonstrates evidence review, local inference and a simulated two-way project conversation. Track harness work in the [forward-loop implementation backlog and pilot PR](https://github.com/OneBitForward/forward-loop/pull/1).
 
 ## Dependency graph
 
@@ -9,6 +9,10 @@ flowchart TD
     H[Local evidence store and fixtures] --> D[Review dashboard]
     U[Shared design tokens and accessible controls] --> D
     D --> P[Human decision, task export and simulated outcome]
+    H --> M[Local digest and fallback]
+    D --> C[Simulated WhatsApp escalation and reply]
+    M --> V
+    C --> V
     P --> V[Product Director accepts harness pilot]
     D --> S[Design system exercised in dashboard]
     V --> R[Build Reminders from scratch]
@@ -45,7 +49,9 @@ The Product Director can approve the product specification after reviewing scope
 | After first product slice | Restricted PR worker and release checks | Approved export, GitHub access and product tests | Reconcile to one PR after restart, rehearse rollback and measure an outcome. |
 | As projects join | Affected CI and independent releases | Package dependency graph and deployment inventory | Run checks for changed packages and dependents. Verify independent rollback before moving a live service. |
 | On editorial demand | Internal social draft queue | Repeated manual publication in either editorial project | Measure editing time and rejection rate across approved drafts. |
-| When routine work is available | Local model for triage or summaries | Representative redacted examples and an accepted baseline | Show fewer cloud tokens at the required quality, security and efficiency. Fall back on uncertain cases. |
-| Conditional | Billing and WhatsApp digest | Validated paid offer or recurring mobile review need | Demonstrate test checkout or an authenticated review link before adoption. |
+| Harness pilot | Local model for triage or summaries | Representative redacted examples and an accepted baseline | Show fewer cloud tokens at the required quality, security and efficiency. Fall back on uncertain cases. |
+| Harness pilot | Project digests and two-way WhatsApp escalation | Decision state, notification rules and simulated transport | Route a blocker and reply to the correct project, link the authenticated decision and recover after delivery failure. |
+| Live integration | WhatsApp sender and receiver | Simulated workflow passed, Director chooses sender and recipient, authenticated mobile access | Verify a message, reply and delivery receipt on the Director’s phone. |
+| Conditional | Billing | Validated paid offer | Demonstrate test checkout before adoption. |
 
 The Product Director selects one product experiment at a time. Maintenance incidents can preempt it. The next investment decision is whether the harness demonstration meets the first milestone.

@@ -18,6 +18,8 @@ Build Forward Loop first. The first pilot tests whether the Product Director can
 
 The harness passes when it can import the same evidence twice, restart, show one proposal linked to all three sources, and record a human decision against a specific revision. Refinement invalidates the previous revision. Repeating approval produces one task export. A simulated outcome links back to the decision and is visibly labeled as simulated.
 
+The same pilot must show how the harness communicates with the Director. A local model drafts a cited project digest. A decision that blocks work triggers a specific question. A simulated WhatsApp reply is routed to its project, and the authenticated decision resumes the approved task once. A live phone round trip follows after sender setup. The [harness milestone and implementation inventory](https://github.com/OneBitForward/forward-loop/pull/1) lists dependencies and acceptance checks.
+
 ## How a bet progresses
 
 Keep one active experiment alongside maintenance. Record an owner, audience, hypothesis, non-goals, time and spend limits, success measure, guardrail and review date before starting. The Product Director owns each investment decision.
@@ -39,7 +41,7 @@ Keep one active experiment alongside maintenance. Record an owner, audience, hyp
 | 1 | Define the evidence, proposal, decision and outcome records. Build a local fixture importer and SQLite store in the forward-loop repository. | Reimport the fixture and restart. Three distinct sources remain. Restore a backup into a clean directory. |
 | 2 | Build a review inbox with the first shared design tokens and accessible controls. | The Product Director can inspect sources, compare revisions, approve, decline and refine using the keyboard. |
 | 3 | Export approved tasks and attach a synthetic outcome. | A stale decision is rejected, a repeated approval exports one task, and the Product Director can trace the outcome back to the approved revision. |
-| 4 | Review the harness pilot. Document the design system used by the dashboard and agree the Reminders specification. | The Product Director accepts the harness demonstration, reviews accessible components and theming, and approves product scope, API behavior, delivery semantics and acceptance tests. |
+| 4 | Review the harness pilot. Document the design system used by the dashboard and agree the Reminders specification. | The Product Director accepts the evidence, local-model and communication walkthrough, reviews accessible components and theming, and approves product scope, API behavior, delivery semantics and acceptance tests. |
 | 5 | Build Reminders from scratch as the first product. | The new implementation uses the shared design system and satisfies the approved specification. The existing app can inform discovery. |
 | 6 | Exercise the harness on a real product change. Add the restricted PR worker when the approved task and product checks are ready. | Trace one proposal to a reviewed PR, release and observed outcome. Verify recovery after a worker interruption. |
 | 7 | Decide whether to run a Reminders trial and onboard a second product. | The Product Director approves an audience, baseline, success threshold and stop rule before recruiting testers. |

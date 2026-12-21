@@ -23,7 +23,7 @@ For any later migration of an existing product, inventory owners, history, secre
 | UI and language | Share React accessibility primitives, spacing, typography and interaction patterns. Theme color, imagery and voice per product. Use concise controlled English for runbooks, with one action per step and expected results. Keep product copy natural. |
 | Domain-driven design | Apply the same domain vocabulary and bounded contexts across frontend and backend. For the harness, model evidence, proposals and review decisions explicitly. The UI presents valid actions for the current revision. The service enforces authorization and decision invariants. Keep domain rules testable independently of React, transport and storage. Choose the new product stack with its specification. |
 | Hosting | Run the harness pilot locally. Use the [domain and hosting inventory](../setup/domains-and-hosting.md) to compare deployment options against each workload and record the Product Director’s choice before provisioning. |
-| Notifications | Start with a dashboard digest. Later send opt-in WhatsApp summaries per project with links to authenticated decisions. Keep secrets, commands and approvals out of chat. |
+| Notifications | Build per-project digests and blocking questions into the first pilot. Simulate WhatsApp delivery and reply routing locally, then verify the live channel on the Director’s phone. Use authenticated review for approvals. See the [harness implementation inventory](https://github.com/OneBitForward/forward-loop/pull/1). |
 
 ## Credentials
 
