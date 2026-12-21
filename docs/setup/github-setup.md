@@ -39,23 +39,9 @@ gh auth setup-git --hostname github.com
 
 If authentication already works, only the helper setup is needed when Git cannot authenticate. Repeat the checks above. Keep tokens out of repositories, shell profiles and chat.
 
-## Publish the pending plan
+## Planning branch
 
-From platform, confirm the branch and clean working tree. Push the named branch. Look up an existing PR before creating one.
-
-```zsh
-git status --short --branch
-git push --set-upstream origin docs/product-operations
-gh pr list --base main --head docs/product-operations
-```
-
-If the list is empty, create the PR.
-
-```zsh
-gh pr create --base main --head docs/product-operations \
-  --title 'Plan Forward Loop and the Reminders pilot' \
-  --body 'Defines product ownership, pilot priorities, dependencies, the review dashboard and the Mac development setup.'
-```
+The harness plan is under review in [platform PR #1](https://github.com/OneBitForward/platform/pull/1). Push follow-up commits to `docs/product-operations` while that PR is open.
 
 ## Operating permissions
 

@@ -1,27 +1,33 @@
 # Forward Loop architecture decisions
 
-Proposed defaults for the [pilot](plan.md). The [original Mac Studio AI development environment proposal](../notes/initial-personal-notes.md) retains the earlier options.
+The [plan](plan.md) defines the harness pilot. The [original product and harness sketch](../notes/initial-personal-notes.md) and [original Mac architecture notes](../notes/original-mac-architecture.md) are historical source material.
 
-## Ownership and deployment
+## Repository and deployment boundaries
 
-- **OneBitForward/platform** holds the portfolio plan and eventually independently deployable products under `products/`, shared UI and API contracts under `packages/`, and product CI. Keep product-specific instructions, runbooks and tests beside each product.
-- **OneBitForward/forward-loop** is a proposed separate private repository for the dashboard, adapters, job runner, policies, prompts and evaluations. Keep its database, secrets and backups outside Git. Product builds never import the harness or need it online.
+**Proposed default: one private platform monorepo.** Put the harness under `harness/`, the shared design system under `packages/design-system/` and future products under `products/`. These are planned paths. Each deployable owns its build, tests and release. A change to a shared contract can update both consumers in one reviewed PR. Keep product-specific instructions and runbooks beside each product.
+
+**When a split would help.** A separate private harness repository would let GitHub grant a product contributor or worker access to product source while withholding harness source and policy. It would also require coordinating versions and changes across repositories. The initial local pilot has one human owner, synthetic inputs and no product worker. Revisit the split before granting access to a contributor who must only see one product, or to a worker that requires a repository-level write boundary. A directory is an organizational boundary. Independent credentials, deployment jobs and review of changes to policy are still necessary.
+
 - **The Mac** hosts a single local TypeScript service with a React dashboard, SQLite and a separate worker process. Start on loopback with authenticated owner sessions and request forgery protection. Use a private network for remote access later. Keep production workloads, alert delivery and durable product events independent of the Mac. Pull events using a saved cursor after reconnecting.
 - **The boundary** is a versioned product manifest listing product ID, repository, allowed paths, named checks, environments, metrics and runbook links. Resolve names against trusted harness configuration. Product files cannot grant permissions or supply arbitrary commands. Exchange redacted signals in and approved tasks out as described in [review.md](review.md).
 
-Before consolidation, inventory owners, history, secrets, licenses, data stores, domains and deploy jobs. Import one repository with history on a trial branch. Compare builds and staging behavior. Keep the original deployment available until cutover is verified. Leave products separate where contributors require different read access.
+For any later migration of an existing product, inventory owners, history, secrets, licenses, data stores, domains and deploy jobs. Import one repository with history on a trial branch. Compare builds and staging behavior. Keep the original deployment available until cutover is verified. Leave products separate where contributors require different read access.
 
 ## Tool choices
 
 | Question | Starting choice and reason |
 | --- | --- |
-| Coding agent | Use Codex CLI first to minimize setup. Compare Claude Code on the same saved tasks if quality stalls. Add Cursor, Copilot or Antigravity only for a specific editing or browser need. Measure accepted results, intervention time and total cost. |
-| Local models | Start with rules for routing and digests. Benchmark a small quantized model through Ollama on redacted classification and summary cases before trying 32B. Measure memory pressure alongside browser and builds. Context7 is an optional documentation source. Check dependency versions and exclude private context. |
+| Coding agent | Use one coding agent at a time. Codex CLI is the current choice. The Product Director can select a replacement after evaluating representative tasks. Keep task inputs, acceptance checks and evidence portable. |
+| Local models | Use local models for routine, bounded work such as classifying redacted reports or drafting a cited digest. Compare with accepted examples for correctness, omissions, privacy, latency, resource use and cloud tokens saved. Enable a task only when its quality, security, maintainability and efficiency meet the same bar. Route uncertain cases to the active coding agent or the Product Director. |
 | Execution | One task per branch and worktree. Run untrusted builds in a disposable restricted environment with explicit network access and test credentials. Worktrees only isolate files. Use Playwright with fresh profiles, synthetic users and scrubbed traces. |
 | UI and language | Share React accessibility primitives, spacing, typography and interaction patterns. Theme color, imagery and voice per product. Use concise controlled English for runbooks, with one action per step and expected results. Keep product copy natural. |
-| Backend and DDD | Retain Reminders’ TypeScript, Express, Firebase and MongoDB stack for the pilot. Use TypeScript for new services by default. Choose Python for model tooling or Go for measured worker bottlenecks. Start with modules for scheduling, delivery and entitlements. Split services only for independent scaling or isolation. |
-| Hosting | Keep existing deployments during validation. For a new always-on API and worker, trial a managed container host such as Cloud Run with explicit worker scheduling and managed storage. Compare idle cost, region, recovery and operational effort before provisioning. Consider static hosting for editorial sites. Avoid a multi-cloud baseline. |
+| Domain-driven design | Apply the same domain vocabulary and bounded contexts across frontend and backend. For the harness, model evidence, proposals and review decisions explicitly. The UI presents valid actions for the current revision. The service enforces authorization and decision invariants. Keep domain rules testable independently of React, transport and storage. Choose the new product stack with its specification. |
+| Hosting | Run the harness pilot locally. Use the [domain and hosting inventory](../setup/domains-and-hosting.md) to compare deployment options against each workload and record the Product Director’s choice before provisioning. |
 | Notifications | Start with a dashboard digest. Later send opt-in WhatsApp summaries per project with links to authenticated decisions. Keep secrets, commands and approvals out of chat. |
+
+## Credentials
+
+Use 1Password for passwords, application secrets and SSH keys. Use secret references for runtime configuration and the 1Password SSH agent for SSH operations. Keep values out of the repository, logs and fixtures. The existing GitHub HTTPS login already supports supervised PR work. See the [Mac toolchain](../setup/mac-toolchain.md).
 
 ## Agent access and money
 

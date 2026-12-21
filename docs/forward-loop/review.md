@@ -1,12 +1,12 @@
 # Forward Loop review dashboard
 
-The [plan](plan.md) starts with one owner on the Mac. The dashboard belongs to the separate harness. Products can submit evidence and continue running when the Mac is asleep.
+The [plan](plan.md) starts with one human Product Director on the Mac. The dashboard belongs to the harness in the platform monorepo. Products can submit evidence and continue running when the Mac is asleep.
 
-## What you see
+## Product Director’s dashboard
 
 Open on **Needs my decision**. Keep urgent incidents visible above the queue and route them directly to the on-call owner. Filter by product, source, risk, age and target (product or harness). Other views show active work, outcomes due and decision history.
 
-Example detail view with synthetic evidence
+Example detail view using local fixtures for the harness pilot
 
     Reminders / Scheduling                              Revision 2
     Show both possible times when clocks move back

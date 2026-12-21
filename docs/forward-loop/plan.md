@@ -2,21 +2,19 @@
 
 **OneBit Forward’s product operating system · Proposed plan for review**
 
-**Agreed operating model.** You are the product director and investment decision-maker. Forward Loop progressively takes responsibility for execution, monitoring, maintenance and identifying opportunities. You decide which problems deserve investment, what risk to accept and whether the results justify another iteration. Forward Loop keeps the evidence, decisions and outcomes connected across products. The software factory takes approved work to a tested release candidate. Its job ends before we know whether the change helped.
+**Roles.** The **Product Director** is the human owner who decides which problems deserve investment, accepts risk, approves proposals and judges outcomes. **Forward Loop** is the harness that records evidence, presents proposals and tracks decisions through delivery and follow-up. The **coding agent** implements an approved task within its scope. The Product Director retains merge and release authority during the pilot.
 
-The name borrows *Forward* from the company. *Loop* makes the last step explicit. Every shipped change comes back for a decision, even if the answer is to retire it.
+Forward Loop takes its name from OneBit Forward and from the decision that follows delivery. The Product Director reviews whether a shipped change helped and whether another iteration is worthwhile.
 
 ## First proof
 
-Start with **Reminders** in its current repository. It already has a TypeScript backend, a frontend and an explicit testing backlog. It exercises both human and agent workflows. Avoid making a repository move, a new model or billing a prerequisite.
+Build Forward Loop first. The first pilot tests whether the Product Director can trace a proposal back to evidence, refine its scope and see exactly what work was authorized. A local fixture supplies two synthetic reports and a failed check about an ambiguous time during a clock change. Reminders supplies the vocabulary for this example. The fixture runs without an app, a delivery service, a GitHub worker or production credentials.
 
-Can a person or authorized agent schedule one reminder, verify the intended time and receive it once? Can you see where that failed, authorize a fix and tell if it worked?
-
-For the first demo, simulate a daylight-saving transition. Two reports and a failed browser test point to an ambiguous local time. The dashboard should show one proposal with three sources. Refine “rewrite scheduling” to “show the resolved time and require a choice for ambiguous times.” Approve it. A worker opens one PR with a regression test. Replay the case against a test delivery sink. Show the result alongside the original evidence. Label all simulated results. A passing replay proves the workflow, not demand.
+The harness passes when it can import the same evidence twice, restart, show one proposal linked to all three sources, and record a human decision against a specific revision. Refinement invalidates the previous revision. Repeating approval produces one task export. A simulated outcome links back to the decision and is visibly labeled as simulated.
 
 ## How a bet progresses
 
-Keep one active experiment alongside maintenance. Record an owner, audience, hypothesis, non-goals, time and spend limits, success measure, guardrail and review date before starting. You own each investment decision.
+Keep one active experiment alongside maintenance. Record an owner, audience, hypothesis, non-goals, time and spend limits, success measure, guardrail and review date before starting. The Product Director owns each investment decision.
 
 | Stage | Work and evidence | Decision |
 | --- | --- | --- |
@@ -28,23 +26,21 @@ Keep one active experiment alongside maintenance. Record an owner, audience, hyp
 | Operate | Track reliability, adoption, support burden and cost per successful outcome. Triage incidents immediately. | Maintain, improve or withdraw. |
 | Retire | Notify users with approval, offer export, wind down billing and jobs, apply retention rules and verify spend stops. | Archive evidence and reusable lessons. |
 
-**Proposed Reminders trial** — Give five consenting testers 14 days. Continue if at least three schedule and receive a reminder unaided and two return to schedule another. Interview failures before a single retry. Park after a second miss. Insufficient recruitment means distribution is untested. Evaluate an agent separately with a sandbox account and replayed requests. Pause rollout on duplicate delivery or cross-account access. These small counts guide the next experiment only.
-
 ## Implementation order
-
-Steps 1–3 form the first harness milestone. Reminders development, test delivery and instrumentation can start independently. A manually reviewed trial can precede worker automation. Use the [prioritized backlog and dependency graph](backlog.md) to choose work. The table gives acceptance checks for each increment.
 
 | Step | Deliverable | Acceptance check |
 | --- | --- | --- |
-| 1 | Create a separate private `forward-loop` repository when authorized. Add a local service, SQLite migrations, a Reminders registry entry and synthetic fixtures. | Import the same batch twice, restart and see three unique sources. Restore a backup into a clean directory. |
-| 2 | Build a private inbox and detail view. Add manual entry, JSON import, deterministic grouping and a proposal template. | Trace the sample proposal to all three sources. Split a false match and merge it again. |
-| 3 | Add versioned review, audit history and an approved task export. | Demonstrate decline, refinement, stale approval rejection and double-click safety. Export exactly one task without any GitHub credentials. |
-| 4 | Add a restricted worker for Reminders, a test sink, affected CI and PR reporting. | Stop the worker after PR creation. Restart and reconcile to one PR. Show browser evidence, failed checks and the stop button. |
-| 5 | Instrument scheduling and delivery. Rehearse a failed staging release and recovery. | Link a release to its proposal, detect a missed send, roll back and verify pending jobs survive without duplicate sends. |
-| 6 | Run the approved trial and outcome review. | Report counts, cost and limitations. Record a keep, revise or revert decision. Test one harness improvement against saved cases. |
-| 7 | Onboard a second product and test the monorepo migration on a branch. | Reuse the review flow without custom code. Show independent deployment, scoped access and rollback before moving any live service. |
+| 1 | Define the evidence, proposal, decision and outcome records. Build a local fixture importer and SQLite store in the platform monorepo. | Reimport the fixture and restart. Three distinct sources remain. Restore a backup into a clean directory. |
+| 2 | Build a review inbox with the first shared design tokens and accessible controls. | The Product Director can inspect sources, compare revisions, approve, decline and refine using the keyboard. |
+| 3 | Export approved tasks and attach a synthetic outcome. | A stale decision is rejected, a repeated approval exports one task, and the Product Director can trace the outcome back to the approved revision. |
+| 4 | Review the harness pilot. Document the design system used by the dashboard and agree the Reminders specification. | The Product Director accepts the harness demonstration, reviews accessible components and theming, and approves product scope, API behavior, delivery semantics and acceptance tests. |
+| 5 | Build Reminders from scratch as the first product. | The new implementation uses the shared design system and satisfies the approved specification. The existing app can inform discovery. |
+| 6 | Exercise the harness on a real product change. Add the restricted PR worker when the approved task and product checks are ready. | Trace one proposal to a reviewed PR, release and observed outcome. Verify recovery after a worker interruption. |
+| 7 | Decide whether to run a Reminders trial and onboard a second product. | The Product Director approves an audience, baseline, success threshold and stop rule before recruiting testers. |
 
-See [dashboard and feedback rules](review.md) and [implementation choices](architecture.md).
+The [delivery backlog](backlog.md) shows dependencies. The [dashboard specification](review.md) defines how decisions are recorded. The [architecture](architecture.md) and [hosting inventory](../setup/domains-and-hosting.md) cover implementation and deployment.
+
+For the eventual Reminders trial, one proposal is five consenting testers over 14 days, with three completing delivery unaided and two returning to schedule again. The Product Director can revise these thresholds during specification. Duplicate delivery or cross-account access should pause a rollout.
 
 ## Portfolio queue
 
@@ -59,9 +55,9 @@ These are candidate experiments, not simultaneous commitments.
 
 For content, replace the PR preview with an editorial preview, source checks and rights review. Track publication and reader outcomes. Approval to draft never grants permission to publish.
 
-## Your operating rhythm
+## Product Director’s operating rhythm
 
-- **Daily** — See incidents, budget exceptions and decisions waiting on you. Silence routine successes.
+- **Daily** — See incidents, budget exceptions and decisions awaiting the Product Director. Silence routine successes.
 - **Weekly** — Review overdue outcomes first, then choose the next experiment. Track time spent reviewing, rejected suggestions, cost per useful change and reliability alongside user outcomes.
 - **Monthly** — Revisit spend, access, recovery drills and products to retire. Remove automation that costs more attention than it saves.
 
