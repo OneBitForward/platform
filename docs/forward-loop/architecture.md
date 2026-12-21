@@ -1,7 +1,5 @@
 # Forward Loop architecture decisions
 
-The [plan](plan.md) defines the harness pilot. The [original product and harness sketch](../notes/initial-personal-notes.md) and [original Mac architecture notes](../notes/original-mac-architecture.md) are historical source material.
-
 ## Repository and deployment boundaries
 
 The private [forward-loop repository](https://github.com/OneBitForward/forward-loop) owns the dashboard, decision history, policy, task export and worker. The platform monorepo owns product implementations, the portfolio plan and shared design system. The proposed product and design system paths are `products/` and `packages/design-system/`. The harness dashboard can consume a versioned design-system release. Products keep running independently of the harness.
@@ -18,12 +16,11 @@ For any later migration of an existing product, inventory owners, history, secre
 | Question | Starting choice and reason |
 | --- | --- |
 | Coding agent | Use one coding agent at a time. Codex CLI is the current choice. The Product Director can select a replacement after evaluating representative tasks. Keep task inputs, acceptance checks and evidence portable. |
-| Local models | Use local models for routine, bounded work such as classifying redacted reports or drafting a cited digest. Compare with accepted examples for correctness, omissions, privacy, latency, resource use and cloud tokens saved. Enable a task only when its quality, security, maintainability and efficiency meet the same bar. Route uncertain cases to the active coding agent or the Product Director. |
+| Local models and WhatsApp | Evaluate routine tasks against the same quality, security, maintainability and efficiency standards as cloud work. See the [harness setup and communication rules](https://github.com/OneBitForward/forward-loop/pull/1). |
 | Execution | One task per branch and worktree. Run untrusted builds in a disposable restricted environment with explicit network access and test credentials. Worktrees only isolate files. Use Playwright with fresh profiles, synthetic users and scrubbed traces. |
 | UI and language | Share React accessibility primitives, spacing, typography and interaction patterns. Theme color, imagery and voice per product. Use concise controlled English for runbooks, with one action per step and expected results. Keep product copy natural. |
 | Domain-driven design | Apply the same domain vocabulary and bounded contexts across frontend and backend. For the harness, model evidence, proposals and review decisions explicitly. The UI presents valid actions for the current revision. The service enforces authorization and decision invariants. Keep domain rules testable independently of React, transport and storage. Choose the new product stack with its specification. |
 | Hosting | Run the harness pilot locally. Use the [domain and hosting inventory](../setup/domains-and-hosting.md) to compare deployment options against each workload and record the Product Director’s choice before provisioning. |
-| Notifications | Build per-project digests and blocking questions into the first pilot. Simulate WhatsApp delivery and reply routing locally, then verify the live channel on the Director’s phone. Use authenticated review for approvals. See the [harness implementation inventory](https://github.com/OneBitForward/forward-loop/pull/1). |
 
 ## Credentials
 

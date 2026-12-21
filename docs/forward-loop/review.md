@@ -1,27 +1,8 @@
 # Forward Loop review dashboard
 
-The [plan](plan.md) starts with one human Product Director on the Mac. The dashboard lives in the private forward-loop repository. Products can submit evidence and continue running when the Mac is asleep.
-
-## Product Director’s dashboard
-
 Open on **Needs my decision**. Keep urgent incidents visible above the queue and route them directly to the on-call owner. Filter by product, source, risk, age and target (product or harness). Other views show active work, outcomes due and decision history.
 
-Example detail view using local fixtures for the harness pilot
-
-    Reminders / Scheduling                              Revision 2
-    Show both possible times when clocks move back
-    2 reports · 1 failed test · affected user count unknown
-    Evidence    R17   R22   T08      [Inspect redacted excerpts]
-    Hypothesis  People cannot tell which occurrence will be used.
-    Alternative Display an offset only. Lower effort, less clarity.
-    Scope       Time picker and confirmation. No scheduler migration.
-    Estimate    1 work session · $0 paid calls · medium risk
-    Verify      Both choices map to the expected UTC instant.
-    Guardrail   No duplicate sends. Roll back via feature flag.
-    Follow-up   Compare ambiguous-time completion after 14 days.
-    [Approve task]    [Refine]    [Decline]
-
-Keep observation, inference and missing evidence distinct. Show the previous revision beside a refinement. Show the exact permissions, budget, repository and acceptance criteria before approval.
+Use the [pilot walkthrough](https://github.com/OneBitForward/forward-loop/pull/1) to test the first decision. Show evidence, hypothesis, alternatives, unknowns, estimated effort, risk and follow-up date. Show the previous revision beside a refinement. Show the exact permissions, budget, repository and acceptance criteria before approval.
 
 ## From signal to decision
 
