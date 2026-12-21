@@ -16,6 +16,7 @@ Product phases
 - **Operating & Maintaining:** Run automated CI/CD, Dependabot, security scans, periodic digests, and incident/feedback loops so products stay healthy with minimal manual babysitting.
 
 projects
+these are some o the ideas that i have now, some of them have some implementation in their own repos, but the end goal is to move them all in a single repo, under the platform repo
 
 - reminders app
 - pocketcap
@@ -56,13 +57,14 @@ AI software development Harness
     - there should be APIs
 - System architecture
     - Frontend - React
+        - we need a design system that is used accross the board, so we have a visual identity. But at the same time, allows each product to have its own "fire"
     - Backend APIs - Go/python/???
     - Private and public apis?
     - Authorization and authentication???
     - Payment system — Stripe?
     - Domain driven design?
     - Github
-        - CI/CD
+        - CI/CD -> must be very efficient, should be able to run the test only for the affected 
         - Auto code review, pr watch, address comments, automatic merges
         - human review — only review at the end, and review the architecture, not the code
         - Dependabot and security updates - should be delivered automatically
