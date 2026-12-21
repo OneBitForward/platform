@@ -1,4 +1,4 @@
-> Historical exploration only. Follow [architecture.md](architecture.md) for the proposed setup. Hardware estimates and tool assumptions below are unverified.
+> Historical exploration only. Follow the [architecture decisions](../forward-loop/architecture.md) for the proposed setup. Hardware estimates and tool assumptions below are unverified.
 
 # Hybrid AI Agent Development Architecture (Mac Studio 64GB RAM)
 
