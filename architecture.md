@@ -1,72 +1,41 @@
-# Hybrid AI Agent Development Architecture (Mac Studio 64GB RAM)
+# Forward Loop architecture decisions
 
-This document defines the architecture established for your terminal-first development environment on a **Mac Studio (64GB Unified Memory)**, featuring secure remote access from your **MacBook Pro** and remote interaction/notifications via **WhatsApp**.
+Proposed defaults for the [pilot](plan.md). The [original Mac notes](mac-notes.md) retain the earlier options.
 
-The goal is to combine the high-level reasoning of cloud agents (**Claude Code** / **Codex**, or **Antigravity** where appropriate) with fast, zero-marginal-cost local execution on **Qwen 32B** via **Ollama**, using **CLI / skills** instead of a heavy MCP server to save tokens and keep system resource usage predictable.
+## Ownership and deployment
 
----
+- **OneBitForward/platform** holds the portfolio plan and eventually independently deployable products under `products/`, shared UI and API contracts under `packages/`, and product CI. Keep product-specific instructions, runbooks and tests beside each product.
+- **OneBitForward/forward-loop** is a proposed separate private repository for the dashboard, adapters, job runner, policies, prompts and evaluations. Keep its database, secrets and backups outside Git. Product builds never import the harness or need it online.
+- **The Mac** hosts a single local TypeScript service with a React dashboard, SQLite and a separate worker process. Start on loopback with authenticated owner sessions and request forgery protection. Use a private network for remote access later. Keep production workloads, alert delivery and durable product events independent of the Mac. Pull events using a saved cursor after reconnecting.
+- **The boundary** is a versioned product manifest listing product ID, repository, allowed paths, named checks, environments, metrics and runbook links. Resolve names against trusted harness configuration. Product files cannot grant permissions or supply arbitrary commands. Exchange redacted signals in and approved tasks out as described in [review.md](review.md).
 
-## 1. Core Principles
+Before consolidation, inventory owners, history, secrets, licenses, data stores, domains and deploy jobs. Import one repository with history on a trial branch. Compare builds and staging behavior. Keep the original deployment available until cutover is verified. Leave products separate where contributors require different read access.
 
-1. **Terminal-First & Clear Control:** Primary development takes place in the terminal, across isolated folders and Git branches/worktrees, allowing multiple agents to operate concurrently without conflicts or unnecessary memory overhead.
-2. **Architect / Editor Pattern (Hybrid Cloud + Local):**
-   - **Cloud Agent** (Claude Code or Codex) handles architectural reasoning, complex design decisions, multi-file debugging, and task orchestration.
-   - **Local Model (Qwen 32B via Ollama)** handles repetitive, mechanical, and well-scoped tasks (unit/integration tests, boilerplate, repetitive refactoring, utility scripts, and quick checks).
-3. **CLI / Skills Over MCP:** For delegating tasks to the local model, prefer a **CLI** (or a lightweight script invoked via a **skill**) instead of an **MCP**. A CLI does not permanently load tool schemas and definitions into the conversation context, significantly reducing token consumption and keeping behavior simple and easy to debug.
-4. **Subscriptions vs. OpenRouter:** Fixed monthly subscriptions (e.g., Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro/Ultra) are used within their native tools and ecosystems; **OpenRouter** only makes sense if you want pay-as-you-go API access across multiple models under a single API key.
+## Tool choices
 
----
+| Question | Starting choice and reason |
+| --- | --- |
+| Coding agent | Use Codex CLI first to minimize setup. Compare Claude Code on the same saved tasks if quality stalls. Add Cursor, Copilot or Antigravity only for a specific editing or browser need. Measure accepted results, intervention time and total cost. |
+| Local models | Start with rules for routing and digests. Benchmark a small quantized model through Ollama on redacted classification and summary cases before trying 32B. Measure memory pressure alongside browser and builds. Context7 is an optional documentation source. Check dependency versions and exclude private context. |
+| Execution | One task per branch and worktree. Run untrusted builds in a disposable restricted environment with explicit network access and test credentials. Worktrees only isolate files. Use Playwright with fresh profiles, synthetic users and scrubbed traces. |
+| UI and language | Share React accessibility primitives, spacing, typography and interaction patterns. Theme color, imagery and voice per product. Use concise controlled English for runbooks, with one action per step and expected results. Keep product copy natural. |
+| Backend and DDD | Retain Reminders’ TypeScript, Express, Firebase and MongoDB stack for the pilot. Use TypeScript for new services by default. Choose Python for model tooling or Go for measured worker bottlenecks. Start with modules for scheduling, delivery and entitlements. Split services only for independent scaling or isolation. |
+| Hosting | Keep existing deployments during validation. For a new always-on API and worker, trial a managed container host such as Cloud Run with explicit worker scheduling and managed storage. Compare idle cost, region, recovery and operational effort before provisioning. Consider static hosting for editorial sites. Avoid a multi-cloud baseline. |
+| Notifications | Start with a dashboard digest. Later send opt-in WhatsApp summaries per project with links to authenticated decisions. Keep secrets, commands and approvals out of chat. |
 
-## 2. Memory Allocation on Mac Studio (64GB RAM)
+## Agent access and money
 
-With **64 GB of Unified Memory**, the approximate resource breakdown is:
+Keep admin, support and harness interfaces private. Publish stable, versioned APIs for validated workflows. Document discovery, examples, errors, quotas, retry behavior and idempotency in OpenAPI and agent instructions. Provide a sandbox. Use indexable pages, structured metadata and optional llms.txt where useful. Measure successful discovery and task completion.
 
-- **macOS + terminal + everyday apps:** ~10–15 GB
-- **Local 32B model (e.g., Qwen Coder 32B via Ollama):** ~20–24 GB while actively loaded in memory
-- **Remaining free headroom:** ~25–30 GB
+Use managed human sign-in. Verify identity server-side and enforce tenant and object ownership per operation. Give agents separate revocable identities and short-lived scoped tokens through delegated OAuth. Test denied access across accounts. Start with create, inspect and cancel reminder. Require explicit owner delegation for account creation and purchases.
 
-**Operational Guidelines:**
-- Cloud agents run their inference in the cloud, so they consume minimal local memory (only the terminal process and active context).
-- Avoid keeping two large local models loaded in memory simultaneously, or running heavy Docker containers / large local databases at the exact same time as the 32B model.
-- Isolate parallel agent work across separate Git branches / worktrees or directories.
+Trial Stripe hosted checkout in test mode after price validation. Bind entitlements to verified, deduplicated payment events and reconcile refunds. Require human approval for each live purchase initially. Before any delegated spending, enforce merchant, amount, expiry and cumulative limits with atomic reservations. Fail closed if budget state is unavailable.
 
----
+## Delivery and operations
 
-## 3. Role of Each Tool in the Ecosystem
-
-- **Claude Code:** Powerful CLI agent for architectural reasoning, complex refactoring, and interactive terminal workflows; ideal for orchestrating local skills and CLI wrappers.
-- **Codex (OpenAI):** Strong at fast execution, error/test debugging loops, and asynchronous delegation in cloud sandboxes (including parallel tasks) alongside local terminal work.
-- **Google Antigravity:** Visual orchestration/IDE environment (not a pure CLI), useful when you want approvable plans, visual multi-agent orchestration, and end-to-end verification in an integrated browser—keeping in mind its higher local resource footprint compared to a pure CLI.
-- **OpenCode / Aider (optional):** Open-source, terminal-oriented alternatives if you ever want model-agnostic routing or dedicated scriptable workflows.
-- **Ollama + Qwen 32B:** Local execution engine for routine tasks without eating into your cloud subscription rate limits.
-
----
-
-## 4. Delegation Flow: Cloud Agent -> Skill / CLI -> Ollama (Qwen 32B)
-
-1. **Start Session:** Open a terminal session with your cloud agent inside the target repository.
-2. **Identify Repetitive Tasks:** The cloud agent evaluates the task and, whenever it encounters repetitive or mechanical work (e.g., generating unit tests, scaffolding components/endpoints, or repetitive file transformations), triggers the configured **skill**.
-3. **Invoke Local CLI:** The skill instructs the agent to run a local CLI command that passes the prompt and minimal required context to **Ollama** (`Qwen 32B`), without bloating the main context window with heavy tool definitions like an MCP.
-4. **Integrate & Verify:** The cloud agent receives the CLI output, integrates it into the project context, runs tests/linters, and continues execution.
-
----
-
-## 5. Remote Access (MacBook Pro -> Mac Studio) & WhatsApp Control
-
-### Remote Connection (MacBook Pro -> Mac Studio)
-- **Private Encrypted Network (e.g., Tailscale):** Connects your MacBook Pro and Mac Studio on a private mesh network without exposing router ports to the public internet or relying on dynamic IP addresses.
-- **Persistent Sessions + Remote Access:** Run your work sessions on the Mac Studio inside a persistent terminal multiplexer (so processes keep running if your connection drops or you close your laptop) and use SSH or screen sharing over the private network when you want to work as if sitting at your desk.
-
-### Mobile Interaction (WhatsApp -> Mac Studio)
-- **Secure Bridge / Bot:** A lightweight service running on the Mac Studio receives your WhatsApp messages, forwards them to a local runner/agent, and returns status updates or results.
-- **Minimum Security Guardrails:** Strictly restrict access to your authorized phone number/ID, limit allowed directories and commands, and use WhatsApp for status checks, triggering scoped tasks, or quick adjustments—saving heavy work and detailed code reviews for interactive sessions on the Mac Studio or MacBook Pro.
-
----
-
-## 6. Recommended Setup Order
-
-1. **Local Foundation on Mac Studio:** Install **Ollama**, pull **Qwen 32B** (quantization suited for 64GB RAM), and benchmark local speed and output quality in the terminal.
-2. **Local CLI Wrapper for Ollama:** Create or install a lightweight CLI wrapper that accepts a prompt / file inputs and queries Ollama cleanly, returning only the requested output.
-3. **Primary Terminal Agent + Skill:** Configure **Claude Code** (or **Codex**) and add a clear **skill** defining when and how to invoke the local CLI for repetitive tasks.
-4. **Remote Access (Tailscale):** Connect the Mac Studio and MacBook Pro on your private network and verify reconnecting to a persistent terminal session.
-5. **WhatsApp Integration (later):** Layer the WhatsApp bridge on top of the already stable and locally tested workflow.
+1. Map changed paths to products and transitive dependents. Always run policy checks. Run everything for unknown paths, shared build changes and nightly verification. Target 90% changed-line coverage in core logic, plus contract, integration, browser, timezone, concurrency and recovery tests. Coverage alone cannot authorize release.
+2. Require independent architecture and security review, secret and dependency scans and passing CI. Enable Dependabot PRs. Let the worker address review comments within scope for two attempts, then escalate. Start with manual merge. Later allow explicitly approved low-risk patch classes after checks. Require specialist review for identity, payments, destructive migrations and security exceptions.
+3. Show the owner a design diff, preview, risk summary, cost and recovery procedure. Separate task approval from merge, deployment, migration, publication and spending authority. Keep production credentials in protected deployment jobs. Use staged rollout, backwards-compatible migrations and a tested previous release.
+4. Correlate structured logs, traces and metrics by product, release and opaque request ID. Track schedule acceptance, queue age, delivery lateness, failures, duplicate sends and cost. Distinguish provider acceptance from confirmed receipt. Run an external synthetic check. Page on missed or duplicate test sends, pause affected jobs and reconcile uncertain deliveries before retrying.
+5. Set per-job time, retry and token limits. Reserve paid usage before dispatch and stop on exhaustion. Treat cloud budget alerts as warnings. Disable unbounded provisioning and apply quotas. Provide an owner kill switch for new work and cancellation of active runs.
+6. Minimize personal data, redact before storage, document consent and deletion, and start with 30-day redacted evidence retention pending review. Use separate credentials per environment, rotate on exposure and test revocation. Encrypt daily backups off-device, test restoration before launch and quarterly, and agree acceptable data loss and downtime before live traffic.

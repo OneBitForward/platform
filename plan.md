@@ -1,80 +1,68 @@
-# Fun work
+# Forward Loop
 
-Goal
+**OneBit Forward’s product operating system · Proposed plan for review**
 
-- build a very efficient system through which I can act as a technical product manager to build new products and launch and maintain them
+You decide which problems deserve investment, what risk to accept and whether the results justify another iteration. Forward Loop keeps the evidence, decisions and outcomes connected across products. The software factory takes approved work to a tested release candidate. Its job ends before we know whether the change helped.
 
-Product phases
+The name borrows *Forward* from the company. *Loop* makes the last step explicit. Every shipped change comes back for a decision, even if the answer is to retire it.
 
-- **Ideation & Problem Framing:** Define the concrete job-to-be-done and problem to solve, target user or AI agent persona, and explicit non-goals.
-- **Market Research & Competitive Analysis:** Check existing alternatives, distribution channels, pricing models, and where incumbents are slow or closed to agents.
-- **Rapid Prototyping:** Build the smallest working slice (UI + core domain logic + API stub) in a throwaway or early branch to test real interaction.
-- **Validation (Demand & Agent Fit):** Test whether real users or agents actually engage, complete core flows, or show willingness to pay—*before* heavy hardening or full monetization build-out.
-- **Monetization & Agent-Access Design:** Decide the value capture model early enough to shape data models and APIs (subscriptions, usage metering, affiliate/ad/book funnel, or agent-callable paid endpoints), even if billing is toggled on later.
-- **Production Implementation:** Harden architecture (DDD boundaries, auth, Stripe/billing, observability, ≥90% unit test coverage, integration and E2E tests, security gates).
-- **Launching:** Roll out with SEO/AEO/GEO metadata, `/llms.txt`, OpenAPI specs, analytics, and rollback readiness.
-- **Operating & Maintaining:** Run automated CI/CD, Dependabot, security scans, periodic digests, and incident/feedback loops so products stay healthy with minimal manual babysitting.
+## First proof
 
-projects
-these are some o the ideas that i have now, some of them have some implementation in their own repos, but the end goal is to move them all in a single repo, under the platform repo
+Start with **Reminders** in its current repository. It already has a TypeScript backend, a frontend and an explicit testing backlog. It exercises both human and agent workflows. Avoid making a repository move, a new model or billing a prerequisite.
 
-- reminders app
-- pocketcap
-- Social media automator -> app to facilitate the social media marketing and posting
-- Dividendswork
-    - Blog
-    - Social media
-- Healthy and quick food for busy families
-    - Book -  research
-    - Blog
-    - Social media
-- api & coding agent instructions
-    - for each app we need instructions for agents to be able to discover and use the app
-    where it makes sense, we need to have top notch APIs so the apps can be used and consumed via api only. I want the coding agents to use these products as tools for them to run quickly, more deterministic, more secure (e.g. the reminders app should allow coding agents to create an account, buy a plan and setup reminders so the agent or the person for which the agent is working can rely on a deterministic system)
+Can a person or authorized agent schedule one reminder, verify the intended time and receive it once? Can you see where that failed, authorize a fix and tell if it worked?
 
-AI software development Harness
+For the first demo, simulate a daylight-saving transition. Two reports and a failed browser test point to an ambiguous local time. The dashboard should show one proposal with three sources. Refine “rewrite scheduling” to “show the resolved time and require a choice for ambiguous times.” Approve it. A worker opens one PR with a regression test. Replay the case against a test delivery sink. Show the result alongside the original evidence. Label all simulated results. A passing replay proves the workflow, not demand.
 
-- **hybrid setup**. Keep local models for background summarization, fast local triage, and privacy-sensitive drafts, while reserving frontier models for high-leverage implementation and deep reviews
-    - the goal is for human to review the architecture, not the code
-- Claude/codex/antigravity/cursor/copilot???
-    - Terminal sessions
-    - Efficient browser interaction for testing the work and work autonomously
-    - git worktrees
-- Local specialized models ???
-    - Context7
-    - Model that summarizes once in a while and sends an update on WhatsApp
-    - Gate keepers
-        - Architecture agent
-        - Security agent
-            - security is big deal, we need to treat it extremly seriously
-- WhatsApp chat for each project
-    - one chat per project
-    - agents escalate on whatsapp whenever my input is needed
-- Configure output styles for engineering aerospace language standard → https://8west.ie/insights/make-claude-talk-aircraft-manual-language-asd-ste100
-- All products need to be agent friendly
-    - SEO, AEO, GEO, etc
-    - agents should be able to use efficiently and independently every product, even when payment is required
-    - there should be APIs
-- System architecture
-    - Frontend - React
-        - we need a design system that is used accross the board, so we have a visual identity. But at the same time, allows each product to have its own "fire"
-    - Backend APIs - Go/python/???
-    - Private and public apis?
-    - Authorization and authentication???
-    - Payment system — Stripe?
-    - Domain driven design?
-    - Github
-        - CI/CD -> must be very efficient, should be able to run the test only for the affected 
-        - Auto code review, pr watch, address comments, automatic merges
-        - human review — only review at the end, and review the architecture, not the code
-        - Dependabot and security updates - should be delivered automatically
-    - Heavy testing: unit tests ≥90% coverage, integration tests, e2e tests, other types of tests?
-    - Hosting? AWS, GCP, vercel, Cloudflare, Spaceship (existing for dividendswork.com), etc?
+## How a bet progresses
 
-## What Else Might Be Missing From Your Plan
+Keep one active experiment alongside maintenance. Record an owner, audience, hypothesis, non-goals, time and spend limits, success measure, guardrail and review date before starting. You own each investment decision.
 
-1. **Product Kill / Pivot Criteria:** Without an explicit stop rule (e.g., timebox + concrete validation signal), an autonomous harness can keep polishing a product nobody wants.
-2. **Observability, Telemetry & Cost Guardrails:** You have heavy testing and WhatsApp summaries, but you also need error tracking, structured logs, uptime alerts, and **hard spend caps** on LLMs, hosting, and agentic payment flows (so a runaway loop or bot doesn't burn your budget).
-3. **Data Retention, Backups & Compliance:** Especially if you handle user accounts, payments, or content—automated DB backups, restore testing, secret rotation, and privacy/consent basics belong alongside security.
-4. **Human-in-the-Loop Approval Gates:** Decide *exact* irreversible actions that require your explicit sign-off (production deploys, schema migrations, external/social publishing, billing changes, security exceptions) versus what agents can do autonomously.
-5. **Cross-Project Shared Standards & Release Cadence:** A shared starter template, common lint/test/security baselines, and a weekly TPM review rhythm keep four projects from diverging into four incompatible snowflakes.
+| Stage | Work and evidence | Decision |
+| --- | --- | --- |
+| Discover | Collect concrete failures, interview potential users, compare current workarounds, alternatives, pricing and distribution. Include agent callers where relevant. | Pick a problem with reachable users or park it. |
+| Prototype | Build one disposable path. Test the human interaction and API contract. Ask who pays and what they would pay for. | Recruit a trial or change the premise. |
+| Validate | Observe unaided completion, repeat use and willingness to pay separately. Compare against the agreed threshold. | Invest, change one assumption and retry, or stop. |
+| Build | Approve a short design covering boundaries, data, abuse cases, cost and rollback. Factory returns a preview, tests and review findings. | Accept the design and remaining risk or request changes. |
+| Release | Verify restore and rollback in staging. Prepare support, docs, discovery and alerts. Roll out to a small cohort first. | Expand only while guardrails hold. |
+| Operate | Track reliability, adoption, support burden and cost per successful outcome. Triage incidents immediately. | Maintain, improve or withdraw. |
+| Retire | Notify users with approval, offer export, wind down billing and jobs, apply retention rules and verify spend stops. | Archive evidence and reusable lessons. |
+
+**Proposed Reminders trial** — Give five consenting testers 14 days. Continue if at least three schedule and receive a reminder unaided and two return to schedule another. Interview failures before a single retry. Park after a second miss. Insufficient recruitment means distribution is untested. Evaluate an agent separately with a sandbox account and replayed requests. Pause rollout on duplicate delivery or cross-account access. These small counts guide the next experiment only.
+
+## Implementation order
+
+Each row is a reviewable increment. Start the next one when the previous demonstration works. Steps 1–3 are the first milestone. Defer automation until you find the decisions useful.
+
+| Step | Deliverable | Acceptance check |
+| --- | --- | --- |
+| 1 | Create a separate private `forward-loop` repository when authorized. Add a local service, SQLite migrations, a Reminders registry entry and synthetic fixtures. | Import the same batch twice, restart and see three unique sources. Restore a backup into a clean directory. |
+| 2 | Build a private inbox and detail view. Add manual entry, JSON import, deterministic grouping and a proposal template. | Trace the sample proposal to all three sources. Split a false match and merge it again. |
+| 3 | Add versioned review, audit history and an approved task export. | Demonstrate decline, refinement, stale approval rejection and double-click safety. Export exactly one task without any GitHub credentials. |
+| 4 | Add a restricted worker for Reminders, a test sink, affected CI and PR reporting. | Stop the worker after PR creation. Restart and reconcile to one PR. Show browser evidence, failed checks and the stop button. |
+| 5 | Instrument scheduling and delivery. Rehearse a failed staging release and recovery. | Link a release to its proposal, detect a missed send, roll back and verify pending jobs survive without duplicate sends. |
+| 6 | Run the approved trial and outcome review. | Report counts, cost and limitations. Record a keep, revise or revert decision. Test one harness improvement against saved cases. |
+| 7 | Onboard a second product and test the monorepo migration on a branch. | Reuse the review flow without custom code. Show independent deployment, scoped access and rollback before moving any live service. |
+
+See [dashboard and feedback rules](review.md) and [implementation choices](architecture.md).
+
+## Portfolio queue
+
+These are candidate experiments, not simultaneous commitments.
+
+| Candidate | Next question |
+| --- | --- |
+| Pocketcap | Which existing workflow brings users back? Inspect current usage and maintenance obligations before adding features. |
+| Dividendswork | Can one researched blog post and an approved social excerpt attract returning readers? Keep the current domain and hosting during discovery. |
+| Healthy, quick food for busy families | Test one week of meals with families. Use repeat cooking and feedback to decide whether to invest in the blog, book research and social series. |
+| Social media automator | Start as an internal draft queue for the two publishing projects. Measure editing time saved and rejected drafts before making it a product. |
+
+For content, replace the PR preview with an editorial preview, source checks and rights review. Track publication and reader outcomes. Approval to draft never grants permission to publish.
+
+## Your operating rhythm
+
+- **Daily** — See incidents, budget exceptions and decisions waiting on you. Silence routine successes.
+- **Weekly** — Review overdue outcomes first, then choose the next experiment. Track time spent reviewing, rejected suggestions, cost per useful change and reliability alongside user outcomes.
+- **Monthly** — Revisit spend, access, recovery drills and products to retire. Remove automation that costs more attention than it saves.
+
+Before live use, decide the first audience, monthly ceiling and data allowed off this Mac. Until then use synthetic local inputs, zero paid automation and manual release approval. Revisit these defaults after the first demo.
