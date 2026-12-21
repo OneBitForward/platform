@@ -1,6 +1,6 @@
 # Forward Loop architecture decisions
 
-Proposed defaults for the [pilot](plan.md). The [original Mac notes](mac-notes.md) retain the earlier options.
+Proposed defaults for the [pilot](plan.md). The [original Mac Studio AI development environment proposal](mac-studio-ai-development-environment.md) retain the earlier options.
 
 ## Ownership and deployment
 

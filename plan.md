@@ -2,7 +2,7 @@
 
 **OneBit Forward’s product operating system · Proposed plan for review**
 
-You decide which problems deserve investment, what risk to accept and whether the results justify another iteration. Forward Loop keeps the evidence, decisions and outcomes connected across products. The software factory takes approved work to a tested release candidate. Its job ends before we know whether the change helped.
+**Agreed operating model.** You are the product director and investment decision-maker. Forward Loop progressively takes responsibility for execution, monitoring, maintenance and identifying opportunities. You decide which problems deserve investment, what risk to accept and whether the results justify another iteration. Forward Loop keeps the evidence, decisions and outcomes connected across products. The software factory takes approved work to a tested release candidate. Its job ends before we know whether the change helped.
 
 The name borrows *Forward* from the company. *Loop* makes the last step explicit. Every shipped change comes back for a decision, even if the answer is to retire it.
 
@@ -32,7 +32,7 @@ Keep one active experiment alongside maintenance. Record an owner, audience, hyp
 
 ## Implementation order
 
-Each row is a reviewable increment. Start the next one when the previous demonstration works. Steps 1–3 are the first milestone. Defer automation until you find the decisions useful.
+Steps 1–3 form the first harness milestone. Reminders development, test delivery and instrumentation can start independently. A manually reviewed trial can precede worker automation. Use the [prioritized backlog and dependency graph](backlog.md) to choose work. The table gives acceptance checks for each increment.
 
 | Step | Deliverable | Acceptance check |
 | --- | --- | --- |
