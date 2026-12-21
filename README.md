@@ -1,6 +1,6 @@
 # OneBit Forward
 
-Start with the [Forward Loop plan](docs/forward-loop/plan.md) for the harness pilot, the Product Director’s role and the prerequisites for building Reminders.
+Start with the [Forward Loop plan](docs/forward-loop/plan.md) for the harness pilot, the Product Director’s role and the prerequisites for building Reminders. Harness implementation lives in [OneBitForward/forward-loop](https://github.com/OneBitForward/forward-loop).
 
 | Folder | Contents |
 | --- | --- |

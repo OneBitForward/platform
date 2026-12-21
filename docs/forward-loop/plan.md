@@ -6,6 +6,12 @@
 
 Forward Loop takes its name from OneBit Forward and from the decision that follows delivery. The Product Director reviews whether a shipped change helped and whether another iteration is worthwhile.
 
+## What the Product Director gets
+
+A decision about a specific change, a task ready for the coding agent if approved, and a record of what happened afterward. For example, two reports about an ambiguous reminder time might justify changing the time picker. The Director can narrow the work to displaying the two possible times. The approved task identifies the exact behavior to test. After a real release, Forward Loop links the decision to observed results so the Director can keep, revise or revert the change. The pilot demonstrates this with a labeled replay.
+
+Harness implementation starts in its own [private repository](https://github.com/OneBitForward/forward-loop). The [pilot walkthrough](https://github.com/OneBitForward/forward-loop/pull/1) follows one decision from report to outcome.
+
 ## First proof
 
 Build Forward Loop first. The first pilot tests whether the Product Director can trace a proposal back to evidence, refine its scope and see exactly what work was authorized. A local fixture supplies two synthetic reports and a failed check about an ambiguous time during a clock change. Reminders supplies the vocabulary for this example. The fixture runs without an app, a delivery service, a GitHub worker or production credentials.
@@ -30,7 +36,7 @@ Keep one active experiment alongside maintenance. Record an owner, audience, hyp
 
 | Step | Deliverable | Acceptance check |
 | --- | --- | --- |
-| 1 | Define the evidence, proposal, decision and outcome records. Build a local fixture importer and SQLite store in the platform monorepo. | Reimport the fixture and restart. Three distinct sources remain. Restore a backup into a clean directory. |
+| 1 | Define the evidence, proposal, decision and outcome records. Build a local fixture importer and SQLite store in the forward-loop repository. | Reimport the fixture and restart. Three distinct sources remain. Restore a backup into a clean directory. |
 | 2 | Build a review inbox with the first shared design tokens and accessible controls. | The Product Director can inspect sources, compare revisions, approve, decline and refine using the keyboard. |
 | 3 | Export approved tasks and attach a synthetic outcome. | A stale decision is rejected, a repeated approval exports one task, and the Product Director can trace the outcome back to the approved revision. |
 | 4 | Review the harness pilot. Document the design system used by the dashboard and agree the Reminders specification. | The Product Director accepts the harness demonstration, reviews accessible components and theming, and approves product scope, API behavior, delivery semantics and acceptance tests. |

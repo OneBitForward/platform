@@ -38,7 +38,7 @@ The Product Director can approve the product specification after reviewing scope
 | Priority | Deliverable | What it needs | Done when |
 | --- | --- | --- | --- |
 | Available | GitHub workstation and PR path | Git, gh and repository write access | Verified on the planning PR. |
-| Now | Harness evidence store in the platform monorepo | Local SQLite service and three synthetic signals | Restart and reimport without duplicates. |
+| Now | Harness evidence store in the forward-loop repository | Local SQLite service and three synthetic signals | Restart and reimport without duplicates. |
 | Next | Shared design system and proposal inbox | Evidence store, proposal template and brand guidance | Implement tokens, accessible controls and theming. Exercise them in the harness dashboard before product implementation. |
 | Next | Decision export and outcome review | Reviewable proposal and versioned decisions | Approve, decline and refine, export once per approved revision and replay a simulated outcome. |
 | Before product implementation | Reminders specification | Product Director review | Agree the human and agent workflows, domain language, API, delivery semantics, accessibility and acceptance tests. |

@@ -1,6 +1,6 @@
 # Forward Loop review dashboard
 
-The [plan](plan.md) starts with one human Product Director on the Mac. The dashboard belongs to the harness in the platform monorepo. Products can submit evidence and continue running when the Mac is asleep.
+The [plan](plan.md) starts with one human Product Director on the Mac. The dashboard lives in the private forward-loop repository. Products can submit evidence and continue running when the Mac is asleep.
 
 ## Product Director’s dashboard
 
