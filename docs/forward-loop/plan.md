@@ -6,7 +6,7 @@ The human **Product Director** chooses what to fund, approves scope and risk, an
 
 ## Build order
 
-1. **Prove the harness.** Use synthetic reports to demonstrate a local summary, a simulated chat question, a human decision, one approved task and a traceable result. Start with local data and zero paid automation. Prioritize a free Telegram digest and read-only status replies on the Mac. See the [pilot and implementation backlog](https://github.com/OneBitForward/forward-loop/pull/1).
+1. **Prove the harness.** Use synthetic reports to demonstrate a local summary, a simulated chat question, a human decision, one approved task and a traceable result. Start with local data and zero paid automation. Prioritize a free Telegram digest and read-only status replies on the Mac. See the [pilot and implementation backlog](https://github.com/OneBitForward/forward-loop/blob/main/docs/implementation-backlog.md).
 2. **Prepare the first product.** Exercise the shared design system in the dashboard. Agree on the Reminders specification, including human and agent workflows, API behavior, delivery guarantees and acceptance tests.
 3. **Build Reminders from scratch** once the Director accepts the pilot, the design system is ready and the spec is approved. Verify that retrying a request delivers one reminder.
 4. **Measure a real change.** Trace an approved fix through the factory, release and follow-up. Use the result to improve the product. Review changes to the harness separately.
