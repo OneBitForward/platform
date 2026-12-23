@@ -7,3 +7,9 @@ The first milestone is the harness, using synthetic evidence in the separate [fo
 Preserve the two source documents under `docs/notes/` verbatim. Record new decisions in the living plan and architecture documents.
 
 When moving a document, update its entry in the [README](README.md) and check relative links from both the moved document and the files that reference it. Use a feature branch for changes and a pull request against `main`. The Product Director handles merge and release decisions during the pilot.
+
+## Browser development
+
+Use [Chrome for Developers Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) when changing HTML, CSS or browser behavior. Search for the relevant use case and retrieve the guide before choosing the implementation.
+
+This project's browser target is Baseline 2024. Use progressive enhancement for newer capabilities and verify that the underlying controls still work. Check keyboard navigation, narrow layouts and both color modes in Chrome for affected screens.
