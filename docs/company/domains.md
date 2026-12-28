@@ -11,4 +11,4 @@ Registry records for [onebitforward.com](https://rdap.verisign.com/com/v1/domain
 
 ## Hosting
 
-The proposed hosting is Cloudflare. See the [proposed stack](../architecture.md#proposed-stack-awaiting-approval). Before the first public deployment, record the provider, account owner, staging and production layout, monthly budget, DNS and mail dependencies, and rollback steps in the product specification. The Product Director decides renewals, DNS changes and migrations.
+Hosting is Cloudflare. See the [stack](../architecture.md#stack-approved-2026-12-28). Before the first public deployment, record the provider, account owner, staging and production layout, monthly budget, DNS and mail dependencies, and rollback steps in the product specification. The Product Director decides renewals, DNS changes and migrations.

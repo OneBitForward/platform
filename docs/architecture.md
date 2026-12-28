@@ -2,17 +2,17 @@
 
 Principles for the products in this repository. The harness (OneBit Studio) has its own design in the [studio repository](https://github.com/OneBitForward/studio).
 
-## Proposed stack (awaiting approval)
+## Stack (approved 2026-12-28)
 
-Not yet approved by the Product Director.
+The Product Director approved this stack.
 
 - TypeScript end to end.
 - React for the UI.
 - Cloudflare for hosting.
-- Cloudflare D1 first, with Postgres only when needed.
+- Cloudflare D1 first, with Postgres only when a product needs it.
 - Stripe for payments.
 
-Products live on subdomains of the company domain. See [domains](company/domains.md).
+Each product lives on its own subdomain of the company domain. See [domains](company/domains.md).
 
 ## Product manifest
 
