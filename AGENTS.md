@@ -7,7 +7,7 @@ This repository owns product code and the shared design system. The rules in the
 - Product decisions and specifications live in [docs/products/](docs/products/portfolio.md), one folder per product. Architecture principles are in [docs/architecture.md](docs/architecture.md). A product's code lives in `products/<name>/`, described in [products/README.md](products/README.md).
 - Production deploys, schema migrations, spending, public publishing and security exceptions need the Product Director.
 - Keep secrets, customer data and local databases out of Git.
-- Leave `docs/notes/` as written. It records earlier ideas.
+- Leave `docs/notes/initial-personal-notes.md` as written. It holds the Director's original notes. Superseded planning documents live in the git history.
 - When moving a document, update the links to it in [README.md](README.md) and check the relative links in the moved file.
 
 ## UI rules

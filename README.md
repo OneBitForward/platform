@@ -10,7 +10,7 @@ This is the monorepo for all OneBit Forward products and the shared design syste
 | `docs/architecture.md` | [Product-side architecture principles](docs/architecture.md). |
 | `docs/company/` | [Domains and hosting](docs/company/domains.md). |
 | `docs/brand/` | [Brand foundation](docs/brand/onebit_forward_brand_foundation.md). |
-| `docs/notes/` | Early personal notes, kept as written. |
+| `docs/notes/` | The Director's original notes in `initial-personal-notes.md`, kept as written. Superseded planning documents live in the git history. |
 
 ## How work happens here
 
