@@ -1,12 +1,29 @@
-# OneBit Forward
+# OneBit Forward platform
 
-Start with the [Forward Loop plan](docs/forward-loop/plan.md) for the harness pilot, the Product Director’s role and the prerequisites for building Reminders. Harness implementation lives in [OneBitForward/forward-loop](https://github.com/OneBitForward/forward-loop).
+This is the monorepo for all OneBit Forward products and the shared design system. The machine setup, agent rules, dashboard, Director channel, CI standards and review gates live in the harness, [OneBit Studio](https://github.com/OneBitForward/studio).
 
-| Folder | Contents |
+| Path | Contents |
 | --- | --- |
-| `docs/forward-loop/` | [Delivery backlog](docs/forward-loop/backlog.md), [architecture decisions](docs/forward-loop/architecture.md), and [review dashboard](docs/forward-loop/review.md) |
-| `docs/setup/` | [Mac toolchain](docs/setup/mac-toolchain.md), [GitHub setup](docs/setup/github-setup.md) and [domains and hosting](docs/setup/domains-and-hosting.md) |
-| `docs/brand/` | [OneBit Forward brand foundation](docs/brand/onebit_forward_brand_foundation.md) |
-| `docs/notes/` | [Original product and harness sketch](docs/notes/initial-personal-notes.md) and [original Mac architecture notes](docs/notes/original-mac-architecture.md) |
+| `products/` | One folder per product. See [how a product is added](products/README.md). |
+| `packages/design-system/` | Shared CSS and HTML controls. See its [README](packages/design-system/README.md). |
+| `docs/products/` | The [portfolio and investment decisions](docs/products/portfolio.md), and a folder per product for its specification. |
+| `docs/architecture.md` | [Product-side architecture principles](docs/architecture.md). |
+| `docs/company/` | [Domains and hosting](docs/company/domains.md). |
+| `docs/brand/` | [Brand foundation](docs/brand/onebit_forward_brand_foundation.md). |
+| `docs/notes/` | Early personal notes, kept as written. |
 
-The initial personal notes reproduce `plan.md` from `a055317`, the last snapshot before the planning rewrite. The Mac architecture notes reproduce `architecture.md` from `25950a9`.
+## How work happens here
+
+A top-tier Claude model plans and reviews. Opus and Sonnet subagents implement. Codex reviews every pull request as a second reviewer, and the architecture and security gates review each diff. The human Product Director reviews architecture and outcomes, not code. Work happens on a feature branch in a git worktree and reaches `main` through a pull request. See [AGENTS.md](AGENTS.md).
+
+## Commands
+
+Use the Node version in `.nvmrc`.
+
+```
+npm ci
+npm test
+npm run test:ci
+```
+
+`test:ci` runs every test once with coverage and writes `coverage/lcov.info`, as the harness quality gate expects.

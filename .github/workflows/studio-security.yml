@@ -1,0 +1,27 @@
+# Calls the studio security gates. Do not copy their logic here.
+# Pinned to studio main commit 48e7591abbe4bb2acdd648552ea83b4b7989f52c (ci: reusable workflows and product repo templates, #46).
+name: Studio security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The job id is part of the required check names: `security / codeql`, etc.
+  security:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: OneBitForward/studio/.github/workflows/reusable-security.yml@48e7591abbe4bb2acdd648552ea83b4b7989f52c # studio #46 (main)
+    with:
+      codeql-languages: javascript-typescript,actions

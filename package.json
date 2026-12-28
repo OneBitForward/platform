@@ -1,0 +1,12 @@
+{
+  "name": "onebitforward-platform",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "products/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "test:ci": "node -e \"require('node:fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"packages/**/*.mjs\" --test-coverage-include=\"products/**/*.{js,mjs,ts,tsx}\" --test-coverage-exclude=\"**/*.test.*\" --test-coverage-exclude=\"**/node_modules/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info"
+  }
+}
