@@ -26,6 +26,6 @@ jobs:
       node-version-file: .nvmrc
       install-command: npm --prefix packages/design-system install --no-audit --no-fund
       # Must write an lcov file to lcov-path (repo-relative).
-      test-command: node --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info packages/design-system/
+      test-command: mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info packages/design-system/
       lcov-path: coverage/lcov.info
       # Optional, stricter-only: thresholds-file: .studio-thresholds.json
