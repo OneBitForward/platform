@@ -1,0 +1,27 @@
+# Calls the studio security gates. Do not copy their logic here.
+# 58211be898c73e97764409452d8ae7a7638bed4b and ci/reusable-workflows PR46 are replaced by `studio repo init`.
+name: Studio security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The job id is part of the required check names: `security / codeql`, etc.
+  security:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: OneBitForward/studio/.github/workflows/reusable-security.yml@58211be898c73e97764409452d8ae7a7638bed4b # ci/reusable-workflows PR46
+    with:
+      codeql-languages: javascript-typescript,actions
