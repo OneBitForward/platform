@@ -1,12 +1,20 @@
-# Working in OneBit Forward’s platform repository
+# Working in the OneBit Forward platform repository
 
-Start with the [Forward Loop plan](docs/forward-loop/plan.md) for product direction and the [backlog](docs/forward-loop/backlog.md) for priorities and acceptance checks. The [architecture decisions](docs/forward-loop/architecture.md) describe the proposed setup. The [initial personal notes](docs/notes/initial-personal-notes.md) record earlier ideas.
+This repository owns product code and the shared design system. The rules in the [studio repository](https://github.com/OneBitForward/studio) (OneBit Studio, the harness) apply here. Read them first.
 
-The first milestone is the harness, using synthetic evidence in the separate [forward-loop repository](https://github.com/OneBitForward/forward-loop). This monorepo owns product code and the shared design system. Build Reminders from scratch after the Product Director accepts the harness pilot, the shared design system is in place and the product specification is approved. The Product Director is the human decision-maker. Use explicit roles in plans and agent instructions. Codex is the single active coding agent for now.
+- Develop on a feature branch in a git worktree and open a pull request against `main`.
+- CI gates and review rules come from the harness. Do not copy, weaken or bypass them. This repository may only make them stricter.
+- Product decisions and specifications live in [docs/products/](docs/products/portfolio.md), one folder per product. Architecture principles are in [docs/architecture.md](docs/architecture.md). A product's code lives in `products/<name>/`, described in [products/README.md](products/README.md).
+- Production deploys, schema migrations, spending, public publishing and security exceptions need the Product Director.
+- Keep secrets, customer data and local databases out of Git.
+- The Director's original notes and all harness documentation live in the [studio repository](https://github.com/OneBitForward/studio), not here. Superseded planning documents live in the git history.
+- When moving a document, update the links to it in [README.md](README.md) and check the relative links in the moved file.
 
-Preserve the two source documents under `docs/notes/` verbatim. Record new decisions in the living plan and architecture documents.
+## UI rules
 
-When moving a document, update its entry in the [README](README.md) and check relative links from both the moved document and the files that reference it. Use a feature branch for changes and a pull request against `main`. The Product Director handles merge and release decisions during the pilot.
+- Show a command in a UI as code with a copy-to-clipboard button.
+- Wrap every dropdown in the design system's select wrapper, so the arrow never touches the right border.
+- Use a dropdown or picker, not free text, for a setting that has a known set of values.
 
 ## Browser development
 

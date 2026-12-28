@@ -1,6 +1,6 @@
 # OneBit Forward design system
 
-The [brand foundation](../../docs/brand/onebit_forward_brand_foundation.md#12-visual-identity-direction) guides this shared CSS. Forward Loop is the first consumer.
+The [brand foundation](../../docs/brand/onebit_forward_brand_foundation.md#12-visual-identity-direction) guides this shared CSS. The Studio dashboard and the products consume it.
 
 - Keep screens simple. Use typography and spacing to show priority. Group related work on one surface.
 - Reserve bright color for the brand mark. Give primary actions strong contrast and keep status labels readable without color.
@@ -15,7 +15,7 @@ Products own layout, imagery and brand overrides. Add shared patterns as needs r
 
 Each app can set a palette on its root, for example `<html data-palette="lagoon">`. Omit the attribute for Ember. Set it on a container to compare palettes locally. Use the same semantic tokens in every product. Status colors stay consistent.
 
-Keep palettes available across products, even when a different one is selected. Each palette defines both light and dark values. Preview all options in [Forward Loop’s local guide](http://127.0.0.1:4317/design-system#palettes).
+Keep palettes available across products, even when a different one is selected. Each palette defines both light and dark values.
 
 | Palette | Attribute value | Brand and primary action in light mode |
 | --- | --- | --- |
@@ -40,4 +40,4 @@ const title = textField({ id: 'title', name: 'title', label: 'Title', required: 
 const save = button('Save', { submit: true });
 ```
 
-Also available are `textArea`, `selectField`, `checkbox`, `radio`, and `statusBadge`. Use a unique ID for each labelled field and a fieldset with a name for each radio group. Forward Loop pins the controls and stylesheet to the same platform commit.
+Also available are `textArea`, `selectField`, `checkbox`, `radio`, and `statusBadge`. Use a unique ID for each labelled field and a fieldset with a name for each radio group. Pin the controls and stylesheet to the same platform commit.

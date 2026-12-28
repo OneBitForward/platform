@@ -1,0 +1,31 @@
+# Calls the studio quality gate. Do not copy its logic here; the standards live
+# in OneBitForward/studio. The pin below is bumped by Dependabot.
+# Pinned to studio main commit 48e7591abbe4bb2acdd648552ea83b4b7989f52c (ci: reusable workflows and product repo templates, #46).
+name: Studio quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The job id is part of the required check names: `quality / test`, etc.
+  quality:
+    permissions:
+      contents: read
+      actions: read # lets the gate find its own studio ref
+      pull-requests: write # only used by the coverage-comment job
+    uses: OneBitForward/studio/.github/workflows/reusable-quality.yml@48e7591abbe4bb2acdd648552ea83b4b7989f52c # studio #46 (main)
+    with:
+      node-version-file: .nvmrc
+      install-command: npm ci
+      # Must write an lcov file to lcov-path (repo-relative).
+      test-command: npm run test:ci
+      lcov-path: coverage/lcov.info
+      # Optional, stricter-only: thresholds-file: .studio-thresholds.json
