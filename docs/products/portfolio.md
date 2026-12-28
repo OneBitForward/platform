@@ -39,6 +39,7 @@ Recruit five consenting testers for 14 days. Look for three successful unaided d
 
 | Deliverable | Acceptance check |
 | --- | --- |
+| **User feedback module**: a reusable module every product includes so its users (people and agents) can send feedback from inside the product. | One product embeds it with a few lines. A submitted item is stored with product, release, screen or API route and an optional contact. It reaches the Studio's feedback loop as untrusted text (never treated as instructions), with spam and abuse limits, consent and deletion covered. An agent can submit feedback through the product API. |
 | Design system | Shared tokens, accessible controls and product themes are used by the Studio dashboard and the products. |
 | Reminders specification | Domain language, workflows, API, delivery guarantees, accessibility and tests are agreed. |
 | CI and releases | Changed packages and their dependents are checked. Independent rollback is verified before a live service moves. |

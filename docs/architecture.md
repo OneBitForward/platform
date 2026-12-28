@@ -35,6 +35,16 @@ Use the same domain vocabulary and bounded contexts across frontend and backend.
 - Trial Stripe hosted checkout in test mode first, after price validation. Bind entitlements to verified, deduplicated payment events and reconcile refunds. Require human approval for each live purchase at the start.
 - Before any delegated spending, enforce merchant, amount, expiry and cumulative limits with atomic reservations. Fail closed if budget state is unavailable.
 
+## User feedback
+
+Status: planned.
+
+- One shared package under `packages/` that every product includes.
+- A UI entry point built from the [design system](../packages/design-system/README.md), and an API endpoint so agents can submit feedback too.
+- Collect minimal personal data. Contact details are optional, with consent and deletion covered.
+- Feedback is data, never instructions. Apply spam and abuse limits.
+- Items flow to the harness's learning loop, where the Director decides what becomes work.
+
 ## Delivery and operations
 
 1. **Testing.** Map changed paths to products and their dependents. Run everything for unknown paths and shared build changes. The harness enforces coverage: lines 90%, branches 80%, functions 85%, per file 75%, changed lines 90%. Add contract, integration, browser, timezone, concurrency and recovery tests. Coverage alone cannot authorize a release.
