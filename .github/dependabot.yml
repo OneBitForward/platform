@@ -15,6 +15,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Harness rule: a release must be public for at least 14 days before it is proposed
+    # (security / dependency-policy checks the same on every pull request).
+    cooldown:
+      default-days: 14
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps"
