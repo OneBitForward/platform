@@ -276,7 +276,9 @@ describe('public API contract', () => {
     assert.equal(manifest.schemaVersion, 1);
     assert.equal(JSON.parse(outputs.get('dist/tokens.json')).version, pkg.version);
     assert.equal(JSON.parse(outputs.get('dist/validate-rules.json')).version, pkg.version);
-    assert.match(readFileSync(join(PACKAGE_DIR, 'CHANGELOG.md'), 'utf8'), new RegExp(`## ${pkg.version.replace(/\./g, '\\.')}[\\s\\S]*### Breaking`));
+    const changelog = readFileSync(join(PACKAGE_DIR, 'CHANGELOG.md'), 'utf8');
+    const release = changelog.indexOf(`\n## ${pkg.version}\n`);
+    assert.ok(release !== -1 && changelog.indexOf('\n### Breaking\n', release) !== -1, 'CHANGELOG lists this version with a Breaking section');
     assert.equal(LAYERS, '@layer reset, tokens, base, components, utilities, product;');
   });
 
