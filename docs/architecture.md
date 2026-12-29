@@ -20,7 +20,7 @@ Each product declares a manifest with its product id, named checks, environments
 
 ## UI and language
 
-Share React accessibility primitives, spacing, typography and interaction patterns through the [design system](../packages/design-system/README.md). Theme color, imagery and voice per product. Use concise controlled English for runbooks, with one action per step and expected results. Keep product copy natural.
+Share React accessibility primitives, spacing, typography and interaction patterns through the [design system](../packages/design-system/README.md). Each product picks one accent colour and one character on its root element; imagery and voice are its own. End users choose only light, dark or system. Use concise controlled English for runbooks, with one action per step and expected results. Keep product copy natural.
 
 ## Domain-driven design
 

@@ -1,0 +1,222 @@
+<section class="demo-section" id="sample-console" data-sample="console">
+  <h2>Console</h2>
+  <p class="demo-lead">Internal operations: health, checks, commands and feedback. Assigned crisp and graphite.</p>
+  <div class="demo-frame" data-sample-character="crisp" data-sample-accent="graphite">
+    <div class="demo-frame__bar" aria-hidden="true"><span class="demo-frame__dots"><i></i><i></i><i></i></span><span class="demo-frame__url">console.internal/overview</span><span class="demo-frame__tag">Internal</span></div>
+    <div class="ob-shell">
+      <div class="ob-shell__layout">
+        <aside class="ob-sidebar">
+          <span class="ob-brand"><span class="ob-brand__mark"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-mark"/></svg></span>Console</span>
+          <nav aria-label="Console navigation">
+            <p class="ob-nav__heading">Operate</p>
+            <ul class="ob-nav">
+              <li><a class="ob-nav__link" href="#sample-console" aria-current="page"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-monitor"/></svg>Overview</a></li>
+              <li><a class="ob-nav__link" href="#sample-console"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Checks</a></li>
+              <li><a class="ob-nav__link" href="#sample-console"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Feedback<span class="ob-count">3</span></a></li>
+              <li><a class="ob-nav__link" href="#sample-console"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-menu"/></svg>Products</a></li>
+              <li><a class="ob-nav__link" href="#sample-console"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-external"/></svg>Releases</a></li>
+            </ul>
+          </nav>
+          <p class="ob-sidebar__footer">Last sync <span class="ob-numeric">2 min</span> ago</p>
+        </aside>
+        <div class="ob-shell__main">
+          <div class="demo-row-between">
+            <h3 class="demo-screen-title">Overview</h3>
+            <div class="ob-cluster">
+              <button type="button" class="ob-button ob-button--secondary" data-demo-open="pause-dialog">Pause delivery</button>
+              <button type="button" class="ob-button ob-button--primary">Re-run checks</button>
+            </div>
+          </div>
+          <div class="demo-health">
+            <div class="ob-card ob-card__body demo-health__overall">
+              <span class="ob-badge ob-badge--warning"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Needs attention</span>
+              <h4>1 check is failing across 4 products</h4>
+              <progress class="ob-progress" max="46" value="42" aria-label="42 of 46 checks passing">42 of 46</progress>
+            </div>
+            <div class="ob-card ob-card__body demo-stat"><span class="ob-badge ob-badge--success"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Passing</span><span class="demo-stat__number">42</span><span class="ob-text-tertiary">+2 since yesterday</span></div>
+            <div class="ob-card ob-card__body demo-stat"><span class="ob-badge ob-badge--warning"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warnings</span><span class="demo-stat__number">3</span><span class="ob-text-tertiary">Oldest 2 days</span></div>
+            <div class="ob-card ob-card__body demo-stat"><span class="ob-badge ob-badge--danger"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Failing</span><span class="demo-stat__number">1</span><span class="ob-text-tertiary">Since 07:42</span></div>
+          </div>
+          <div class="ob-table-scroll" role="region" tabindex="0" aria-label="Checks">
+            <table class="ob-table">
+              <thead><tr><th scope="col">Check</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col" class="ob-table__numeric">Last run</th></tr></thead>
+              <tbody>
+                <tr><td>Sign-up email delivery</td><td class="ob-text-secondary">Content</td><td><span class="ob-badge ob-badge--danger"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Fail</span></td><td class="ob-table__numeric ob-text-secondary">07:42</td></tr>
+                <tr><td>Nightly backup duration</td><td class="ob-text-secondary">Meals</td><td><span class="ob-badge ob-badge--warning"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warn</span></td><td class="ob-table__numeric ob-text-secondary">03:10</td></tr>
+                <tr><td>Certificate expiry</td><td class="ob-text-secondary">Reminders</td><td><span class="ob-badge ob-badge--success"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Pass</span></td><td class="ob-table__numeric ob-text-secondary">2 min ago</td></tr>
+                <tr><td>Dependency audit</td><td class="ob-text-secondary">Console</td><td><span class="ob-badge ob-badge--success"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Pass</span></td><td class="ob-table__numeric ob-text-secondary">1 h ago</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="demo-split">
+            <div class="ob-stack">
+              <div class="ob-code ob-code--command">
+                <div class="ob-code__header"><span>Re-run the failing check</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="con-cmd"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
+                <pre class="ob-code__pre"><code id="con-cmd">forward checks run --product content --status fail</code></pre>
+              </div>
+              <div class="ob-callout ob-callout--info"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg><p class="ob-callout__title">Feedback feeds the loop</p><p class="ob-callout__text">New items are added to each product's backlog. Version 1 has no replies to users.</p></div>
+            </div>
+            <section class="ob-card" aria-labelledby="con-inbox">
+              <header class="ob-card__header"><h4 class="ob-card__title" id="con-inbox">Feedback inbox</h4><span class="ob-count">3 new</span></header>
+              <ul class="demo-list">
+                <li class="demo-list__item"><span class="demo-list__main">Could the plan count leftovers as a meal for the next day?<span class="ob-cluster"><span class="ob-chip">Meals</span></span></span><span class="ob-text-tertiary ob-numeric">12 min</span></li>
+                <li class="demo-list__item"><span class="demo-list__main">The time picker jumps back to 9:00 when I change the date.<span class="ob-cluster"><span class="ob-chip">Reminders</span><span class="ob-chip">Screenshot</span></span></span><span class="ob-text-tertiary ob-numeric">1 h</span></li>
+                <li class="demo-list__item"><span class="demo-list__main">Loved the budgeting guide. A printable version would help.<span class="ob-cluster"><span class="ob-chip">Content</span></span></span><span class="ob-text-tertiary ob-numeric">3 h</span></li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="demo-section" id="sample-reminders" data-sample="reminders">
+  <h2>Reminders</h2>
+  <p class="demo-lead">A list with statuses and a form with every control type. Assigned crisp and blue.</p>
+  <div class="demo-frame" data-sample-character="crisp" data-sample-accent="blue">
+    <div class="demo-frame__bar" aria-hidden="true"><span class="demo-frame__dots"><i></i><i></i><i></i></span><span class="demo-frame__url">reminders.example</span><span class="demo-frame__tag">Web app</span></div>
+    <div class="demo-app-head">
+      <span class="ob-brand"><span class="ob-brand__mark"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-mark"/></svg></span>Reminders</span>
+      <button type="button" class="ob-button ob-button--primary"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-plus"/></svg>New reminder</button>
+    </div>
+    <div class="demo-app-body demo-split demo-split--wide">
+      <section class="ob-card" aria-label="Reminders">
+        <header class="ob-card__header">
+          <fieldset class="ob-segmented">
+            <legend>Filter reminders</legend>
+            <label class="ob-segmented__option"><input type="radio" name="rem-filter" value="all" checked><span>All <span class="ob-count">5</span></span></label>
+            <label class="ob-segmented__option"><input type="radio" name="rem-filter" value="scheduled"><span>Scheduled</span></label>
+            <label class="ob-segmented__option"><input type="radio" name="rem-filter" value="sent"><span>Sent</span></label>
+            <label class="ob-segmented__option"><input type="radio" name="rem-filter" value="failed"><span>Failed</span></label>
+          </fieldset>
+        </header>
+        <ul class="demo-list">
+          <li class="demo-list__item"><span class="demo-when"><b>18:00</b>Today</span><span class="demo-list__main"><b>Water the herb garden</b><span class="ob-text-tertiary">Every day</span></span><span class="ob-badge ob-badge--info"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Scheduled</span></li>
+          <li class="demo-list__item"><span class="demo-when"><b>09:15</b>Today</span><span class="demo-list__main"><b>Pick up the dry cleaning</b><span class="ob-text-tertiary">Push notification</span></span><span class="ob-badge ob-badge--success"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Sent</span></li>
+          <li class="demo-list__item"><span class="demo-when"><b>20:00</b>Yesterday</span><span class="demo-list__main"><b>Renew the library books</b><span class="ob-text-tertiary">Email could not be delivered</span></span><span class="ob-cluster"><span class="ob-badge ob-badge--danger"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Failed</span><button type="button" class="ob-button ob-button--ghost ob-button--sm">Retry</button></span></li>
+          <li class="demo-list__item"><span class="demo-when"><b>19:30</b>Fri</span><span class="demo-list__main"><b>Pack the swim kit for Saturday morning lessons</b><span class="ob-text-tertiary">Every week</span></span><span class="ob-badge ob-badge--info"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Scheduled</span></li>
+        </ul>
+      </section>
+      <form class="ob-card" aria-labelledby="rem-form-title">
+        <header class="ob-card__header"><h4 class="ob-card__title" id="rem-form-title">New reminder</h4><span class="ob-text-tertiary">All fields required unless marked</span></header>
+        <div class="ob-card__body ob-stack">
+          <div class="ob-field">
+            <label class="ob-field__label" for="rem-text">What should we remind you about?</label>
+            <input class="ob-input" id="rem-text" type="text" placeholder="e.g. Put the bins out" autocomplete="off">
+          </div>
+          <div class="demo-two">
+            <div class="ob-field"><label class="ob-field__label" for="rem-date">Date</label><input class="ob-input" id="rem-date" type="date" value="2026-12-31"></div>
+            <div class="ob-field"><label class="ob-field__label" for="rem-time">Time</label><input class="ob-input" id="rem-time" type="time" value="08:30"></div>
+          </div>
+          <div class="ob-field">
+            <label class="ob-field__label" for="rem-repeat">Repeat</label>
+            <span class="ob-select"><select id="rem-repeat" aria-describedby="rem-repeat-hint">
+              <option>Does not repeat</option>
+              <option selected>Every weekday (Monday to Friday, skipping public holidays)</option>
+              <option>Every week</option>
+            </select></span>
+            <p class="ob-field__hint" id="rem-repeat-hint">Long options stop before the arrow.</p>
+          </div>
+          <label class="ob-checkbox"><input type="checkbox" name="rem-follow" checked> Send a follow-up if I don't confirm</label>
+          <div class="ob-cluster demo-actions">
+            <button type="reset" class="ob-button ob-button--secondary">Cancel</button>
+            <button type="submit" class="ob-button ob-button--primary">Schedule reminder</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+<section class="demo-section" id="sample-meals" data-sample="meals">
+  <h2>Meals</h2>
+  <p class="demo-lead">A weekly plan, recipe cards with tags and an empty state. Assigned soft and ember.</p>
+  <div class="demo-frame" data-sample-character="soft" data-sample-accent="ember">
+    <div class="demo-frame__bar" aria-hidden="true"><span class="demo-frame__dots"><i></i><i></i><i></i></span><span class="demo-frame__url">meals.example/plan</span><span class="demo-frame__tag">Web app</span></div>
+    <div class="demo-app-head">
+      <span class="ob-brand"><span class="ob-brand__mark"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-mark"/></svg></span>Meals</span>
+      <span class="ob-input-group demo-search"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-search"/></svg><input class="ob-input" type="search" aria-label="Search recipes" placeholder="Search recipes"></span>
+    </div>
+    <div class="demo-app-body ob-stack">
+      <div class="demo-row-between"><h3 class="demo-screen-title">This week</h3><span class="ob-text-tertiary">28 Dec to 3 Jan</span></div>
+      <ul class="demo-week" aria-label="Weekly plan">
+        <li class="demo-day"><span class="demo-day__date">Mon 28</span><b>Five-veg tomato pasta</b></li>
+        <li class="demo-day demo-day--today"><span class="demo-day__date">Tue 29</span><b>Sweet potato tacos</b><span class="ob-text-tertiary">Today</span></li>
+        <li class="demo-day"><span class="demo-day__date">Wed 30</span><b>Leftover tacos</b></li>
+        <li class="demo-day demo-day--empty"><span class="demo-day__date">Thu 31</span><button type="button" class="ob-button ob-button--ghost ob-button--sm"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-plus"/></svg>Add a meal</button></li>
+        <li class="demo-day"><span class="demo-day__date">Fri 1</span><b>Pizza night</b></li>
+        <li class="demo-day"><span class="demo-day__date">Sat 2</span><b>Sheet-pan lemon chicken</b></li>
+        <li class="demo-day"><span class="demo-day__date">Sun 3</span><b>Crispy tofu rice bowls</b></li>
+      </ul>
+      <div class="demo-split demo-split--aside">
+        <div class="ob-stack">
+          <div class="demo-row-between"><h3 class="demo-screen-title">Recipes for you</h3><a class="ob-link" href="#sample-meals">See all</a></div>
+          <div class="demo-recipes">
+            <article class="ob-card demo-recipe"><div class="demo-thumb demo-thumb--1"><span class="ob-chip">35 min</span></div><div class="ob-card__body ob-stack"><h4>Sheet-pan lemon chicken</h4><span class="ob-text-tertiary">Serves 4. One tray to wash.</span><span class="ob-cluster"><span class="ob-chip">One pan</span><span class="ob-chip">Kid-approved</span></span><button type="button" class="ob-button ob-button--secondary ob-button--sm" aria-pressed="false">Add to plan</button></div></article>
+            <article class="ob-card demo-recipe"><div class="demo-thumb demo-thumb--2"><span class="ob-chip">25 min</span></div><div class="ob-card__body ob-stack"><h4>Five-veg tomato pasta</h4><span class="ob-text-tertiary">Serves 4. Freezes well.</span><span class="ob-cluster"><span class="ob-chip">Vegetarian</span></span><button type="button" class="ob-button ob-button--secondary ob-button--sm" aria-pressed="true"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg>Added</button></div></article>
+            <article class="ob-card demo-recipe"><div class="demo-thumb demo-thumb--3"><span class="ob-chip">30 min</span></div><div class="ob-card__body ob-stack"><h4>Crispy tofu rice bowls</h4><span class="ob-text-tertiary">Serves 3. Make-ahead sauce.</span><span class="ob-cluster"><span class="ob-chip">Vegan</span></span><button type="button" class="ob-button ob-button--secondary ob-button--sm" aria-pressed="false">Add to plan</button></div></article>
+          </div>
+        </div>
+        <div class="ob-stack">
+          <h3 class="demo-screen-title">Shopping list</h3>
+          <div class="ob-card ob-empty-state">
+            <div class="ob-empty-state__icon"><svg class="ob-icon ob-icon--lg" aria-hidden="true"><use href="#ob-icon-search"/></svg></div>
+            <h4 class="ob-empty-state__title">Your shopping list is empty</h4>
+            <p class="ob-empty-state__text">Plan a few meals and we will gather the ingredients into one list, grouped by aisle.</p>
+            <button type="button" class="ob-button ob-button--primary">Build list from this week</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="demo-section" id="sample-content" data-sample="content">
+  <h2>Content site</h2>
+  <p class="demo-lead">Long-form reading, a pull quote, a data table and a sign-up. Assigned editorial and teal.</p>
+  <div class="demo-frame" data-sample-character="editorial" data-sample-accent="teal">
+    <div class="demo-frame__bar" aria-hidden="true"><span class="demo-frame__dots"><i></i><i></i><i></i></span><span class="demo-frame__url">money.example/guides/boring-budget</span><span class="demo-frame__tag">Content site</span></div>
+    <header class="ob-topbar demo-topbar">
+      <a class="ob-brand" href="#sample-content"><span class="ob-brand__mark"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-mark"/></svg></span>Money, Plainly</a>
+      <nav class="ob-topbar__nav" aria-label="Site sections">
+        <a class="ob-topbar__link" href="#sample-content">Saving</a>
+        <a class="ob-topbar__link" href="#sample-content" aria-current="page">Budgeting</a>
+        <a class="ob-topbar__link" href="#sample-content">Investing</a>
+      </nav>
+    </header>
+    <article class="demo-article">
+      <nav class="ob-breadcrumb" aria-label="Breadcrumb">
+        <ol class="ob-breadcrumb__list">
+          <li class="ob-breadcrumb__item"><a href="#sample-content">Guides</a></li>
+          <li class="ob-breadcrumb__item" aria-current="page">Budgeting</li>
+        </ol>
+      </nav>
+      <h3 class="demo-article__title">The quiet power of a boring budget</h3>
+      <p class="demo-article__dek">You don't need a spreadsheet hobby. Three automatic rules and one monthly check-in do most of the work.</p>
+      <div class="ob-cluster demo-byline"><span class="ob-avatar" aria-hidden="true">ED</span><span><b>The editorial team</b> <span class="ob-text-tertiary">6 min read, 12 Dec 2026</span></span></div>
+      <div class="ob-prose">
+        <p>Most budgets fail for a simple reason: they ask for attention every day. A boring budget asks for attention once a month, then gets out of the way.</p>
+        <p>Start with <a href="#sample-content">an emergency fund</a> that covers one month of essentials. Then move a fixed amount into savings the day you're paid.</p>
+        <blockquote class="demo-quote"><p>The best saving habit is the one you set up once and then forget about.</p></blockquote>
+        <div class="ob-table-scroll" role="region" tabindex="0" aria-label="Savings growth">
+          <table class="ob-table">
+            <thead><tr><th scope="col">Saved each month</th><th scope="col" class="ob-table__numeric">After 1 year</th><th scope="col" class="ob-table__numeric">After 5 years</th><th scope="col" class="ob-table__numeric">After 10 years</th></tr></thead>
+            <tbody>
+              <tr><td>50</td><td class="ob-table__numeric">611</td><td class="ob-table__numeric">3,315</td><td class="ob-table__numeric">7,362</td></tr>
+              <tr><td>100</td><td class="ob-table__numeric">1,222</td><td class="ob-table__numeric">6,630</td><td class="ob-table__numeric">14,725</td></tr>
+              <tr><td>250</td><td class="ob-table__numeric">3,056</td><td class="ob-table__numeric">16,575</td><td class="ob-table__numeric">36,812</td></tr>
+            </tbody>
+            <caption>Illustrative only. Assumes 4% yearly growth, before fees and tax.</caption>
+          </table>
+        </div>
+        <p>Once a month, look at one number: did the savings transfer happen? If it did, you're on track.</p>
+      </div>
+      <form class="demo-newsletter ob-stack" aria-labelledby="art-nl-title">
+        <h4 id="art-nl-title">One useful idea, every Sunday</h4>
+        <p class="ob-text-secondary">A short email with one practical money idea. Unsubscribe in one click.</p>
+        <div class="demo-inline-form">
+          <input class="ob-input" type="email" aria-label="Email address" placeholder="you@example.com" autocomplete="email">
+          <button type="submit" class="ob-button ob-button--primary">Subscribe</button>
+        </div>
+      </form>
+    </article>
+  </div>
+</section>

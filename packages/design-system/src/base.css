@@ -1,0 +1,73 @@
+body {
+  background: var(--ob-color-background);
+  color: var(--ob-color-text);
+  font-family: var(--ob-font-ui);
+  font-size: var(--ob-font-size-ui);
+  line-height: var(--ob-line-height-ui);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color var(--ob-duration-base) var(--ob-easing-standard), color var(--ob-duration-base) var(--ob-easing-standard);
+}
+
+::selection { background: var(--ob-color-selection); }
+
+h1, h2, h3, h4 {
+  font-family: var(--ob-font-display);
+  font-weight: var(--ob-font-weight-heading);
+  letter-spacing: var(--ob-letter-spacing-heading);
+  line-height: var(--ob-line-height-tight);
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--ob-font-size-4xl);
+  font-weight: var(--ob-font-weight-display);
+  letter-spacing: var(--ob-letter-spacing-display);
+}
+
+h2 { font-size: var(--ob-font-size-2xl); }
+h3 { font-size: var(--ob-font-size-lg); }
+h4 { font-size: var(--ob-font-size-base); }
+
+p { text-wrap: pretty; }
+
+a {
+  color: var(--ob-color-accent-text);
+  font-weight: var(--ob-font-weight-medium);
+  text-decoration: none;
+  border-radius: 3px;
+  transition: background-color var(--ob-duration-fast) var(--ob-easing-standard), box-shadow var(--ob-duration-fast) var(--ob-easing-standard);
+}
+
+a:hover {
+  background: var(--ob-color-accent-soft);
+  box-shadow: 0 0 0 2px var(--ob-color-accent-soft);
+}
+
+:focus-visible {
+  outline: var(--ob-size-focus-ring) solid var(--ob-color-focus);
+  outline-offset: var(--ob-size-focus-offset);
+}
+
+code, kbd, samp, pre { font-family: var(--ob-font-family-mono); }
+
+:not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--ob-color-code-background);
+  font-size: 0.9em;
+}
+
+hr {
+  block-size: 0;
+  margin: 0;
+  border: 0;
+  border-block-start: var(--ob-size-border) solid var(--ob-color-border);
+}
+
+/* A character set on an inner element (for previews) also sets its text. */
+[data-character]:not(:root) {
+  font-family: var(--ob-font-ui);
+  font-size: var(--ob-font-size-ui);
+}

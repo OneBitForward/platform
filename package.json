@@ -6,7 +6,11 @@
     "products/*"
   ],
   "scripts": {
-    "test": "npm test --workspaces --if-present",
-    "test:ci": "node -e \"require('node:fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"packages/**/*.mjs\" --test-coverage-include=\"products/**/*.{js,mjs,ts,tsx}\" --test-coverage-exclude=\"**/*.test.*\" --test-coverage-exclude=\"**/node_modules/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info"
+    "test": "npm run design-system:check && npm run lint:ui && npm test --workspaces --if-present",
+    "test:ci": "node -e \"require('node:fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"packages/**/*.mjs\" --test-coverage-include=\"products/**/*.{js,mjs,ts,tsx}\" --test-coverage-exclude=\"**/*.test.*\" --test-coverage-exclude=\"**/node_modules/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
+    "design-system:build": "node packages/design-system/scripts/build.mjs",
+    "design-system:check": "node packages/design-system/scripts/build.mjs --check",
+    "design-system:gallery": "node packages/design-system/scripts/gallery.mjs",
+    "lint:ui": "node packages/design-system/validate.mjs products packages/design-system/demo"
   }
 }

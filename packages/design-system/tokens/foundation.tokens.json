@@ -1,0 +1,1184 @@
+{
+  "$description": "Neutral foundation shared by every OneBit Forward product: grey ramp, spacing, type, motion and the light and dark themes.",
+  "color": {
+    "$type": "color",
+    "grey": {
+      "0": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            1,
+            0,
+            265
+          ]
+        }
+      },
+      "50": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.982,
+            0.003,
+            265
+          ]
+        }
+      },
+      "100": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.965,
+            0.004,
+            265
+          ]
+        }
+      },
+      "150": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.945,
+            0.005,
+            265
+          ]
+        }
+      },
+      "200": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.918,
+            0.006,
+            265
+          ]
+        }
+      },
+      "300": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.86,
+            0.008,
+            265
+          ]
+        }
+      },
+      "400": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.72,
+            0.01,
+            265
+          ]
+        }
+      },
+      "500": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.6,
+            0.012,
+            265
+          ]
+        }
+      },
+      "600": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.48,
+            0.012,
+            265
+          ]
+        }
+      },
+      "700": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.38,
+            0.012,
+            265
+          ]
+        }
+      },
+      "800": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.29,
+            0.01,
+            265
+          ]
+        }
+      },
+      "900": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.205,
+            0.008,
+            265
+          ]
+        }
+      },
+      "950": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.165,
+            0.007,
+            265
+          ]
+        }
+      },
+      "$description": "Neutral ramp shared by every product. Very slightly cool (hue 265). Products never use these directly; use the semantic theme colours."
+    },
+    "transparent": {
+      "$value": {
+        "colorSpace": "oklch",
+        "components": [
+          0,
+          0,
+          0
+        ],
+        "alpha": 0
+      },
+      "$description": "Fully transparent. Used where a character removes a border."
+    }
+  },
+  "space": {
+    "1": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "2": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "3": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "4": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "5": {
+      "$value": {
+        "value": 20,
+        "unit": "px"
+      }
+    },
+    "6": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "8": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "10": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      }
+    },
+    "12": {
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      }
+    },
+    "16": {
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      }
+    },
+    "20": {
+      "$value": {
+        "value": 80,
+        "unit": "px"
+      }
+    },
+    "24": {
+      "$value": {
+        "value": 96,
+        "unit": "px"
+      }
+    },
+    "$type": "dimension",
+    "$description": "Spacing on a 4px grid. Use with gap and padding, not per-element margins."
+  },
+  "size": {
+    "$type": "dimension",
+    "touch-target": {
+      "$value": {
+        "value": 44,
+        "unit": "px"
+      },
+      "$description": "Minimum size of anything you can tap on narrow screens and touch devices."
+    },
+    "border": {
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      },
+      "$description": "Hairline border width."
+    },
+    "focus-ring": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Width of the keyboard focus ring."
+    },
+    "focus-offset": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Gap between an element and its focus ring."
+    },
+    "content": {
+      "$value": {
+        "value": 1240,
+        "unit": "px"
+      },
+      "$description": "Maximum width of page content."
+    },
+    "reading": {
+      "$value": {
+        "value": 700,
+        "unit": "px"
+      },
+      "$description": "Maximum width of long-form reading text."
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "sans": {
+        "$value": [
+          "Inter",
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "Helvetica Neue",
+          "Arial",
+          "sans-serif"
+        ],
+        "$description": "Interface text in every character. Self-host Inter; the rest is the fallback."
+      },
+      "rounded": {
+        "$value": [
+          "Plus Jakarta Sans",
+          "Avenir Next",
+          "Nunito Sans",
+          "Segoe UI",
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "Roboto",
+          "sans-serif"
+        ],
+        "$description": "Headings in the soft character."
+      },
+      "serif": {
+        "$value": [
+          "Fraunces",
+          "Iowan Old Style",
+          "Palatino Linotype",
+          "Palatino",
+          "Georgia",
+          "ui-serif",
+          "serif"
+        ],
+        "$description": "Headings in the editorial character."
+      },
+      "mono": {
+        "$value": [
+          "ui-monospace",
+          "SF Mono",
+          "JetBrains Mono",
+          "Menlo",
+          "Consolas",
+          "Liberation Mono",
+          "monospace"
+        ],
+        "$description": "Code, commands and keyboard keys."
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "$description": "Type scale in rem, so it follows the reader's browser font size.",
+      "xs": {
+        "$value": {
+          "value": 0.75,
+          "unit": "rem"
+        },
+        "$description": "12px. Hints, badges, table headers."
+      },
+      "sm": {
+        "$value": {
+          "value": 0.8125,
+          "unit": "rem"
+        },
+        "$description": "13px. Secondary text, labels, small buttons."
+      },
+      "md": {
+        "$value": {
+          "value": 0.875,
+          "unit": "rem"
+        },
+        "$description": "14px. Dense interface text."
+      },
+      "base": {
+        "$value": {
+          "value": 1,
+          "unit": "rem"
+        },
+        "$description": "16px. Body text and card titles."
+      },
+      "lg": {
+        "$value": {
+          "value": 1.125,
+          "unit": "rem"
+        },
+        "$description": "18px. Dialog titles, lead text."
+      },
+      "xl": {
+        "$value": {
+          "value": 1.25,
+          "unit": "rem"
+        },
+        "$description": "20px. Section titles."
+      },
+      "2xl": {
+        "$value": {
+          "value": 1.5,
+          "unit": "rem"
+        },
+        "$description": "24px. Page titles."
+      },
+      "3xl": {
+        "$value": {
+          "value": 1.875,
+          "unit": "rem"
+        },
+        "$description": "30px. Large numbers and section headings."
+      },
+      "4xl": {
+        "$value": {
+          "value": 2.375,
+          "unit": "rem"
+        },
+        "$description": "38px. Display headings."
+      },
+      "5xl": {
+        "$value": {
+          "value": 3,
+          "unit": "rem"
+        },
+        "$description": "48px. Hero headings."
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400
+      },
+      "medium": {
+        "$value": 560,
+        "$description": "Labels, buttons and links."
+      },
+      "semibold": {
+        "$value": 620,
+        "$description": "Headings in dense interfaces."
+      },
+      "bold": {
+        "$value": 700
+      }
+    }
+  },
+  "line-height": {
+    "$type": "number",
+    "tight": {
+      "$value": 1.2,
+      "$description": "Headings."
+    },
+    "ui": {
+      "$value": 1.5,
+      "$description": "Interface text."
+    }
+  },
+  "duration": {
+    "$type": "duration",
+    "fast": {
+      "$value": {
+        "value": 150,
+        "unit": "ms"
+      },
+      "$description": "Hover, press and colour changes."
+    },
+    "base": {
+      "$value": {
+        "value": 200,
+        "unit": "ms"
+      },
+      "$description": "Entering and leaving: dialogs, toasts, theme changes."
+    }
+  },
+  "easing": {
+    "$type": "cubicBezier",
+    "standard": {
+      "$value": [
+        0.2,
+        0.7,
+        0.2,
+        1
+      ],
+      "$description": "Default easing for every transition."
+    }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "none": {
+      "$value": {
+        "color": {
+          "colorSpace": "oklch",
+          "components": [
+            0,
+            0,
+            0
+          ],
+          "alpha": 0
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 0,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "No elevation."
+    }
+  },
+  "theme": {
+    "$description": "Semantic colours and elevation per colour mode. The light group is the default; the dark group applies when the user or the system asks for dark. Both groups define the same names.",
+    "light": {
+      "color": {
+        "$type": "color",
+        "background": {
+          "$value": "{color.grey.50}",
+          "$description": "Page background."
+        },
+        "surface": {
+          "$value": "{color.grey.0}",
+          "$description": "Cards, inputs, dialogs."
+        },
+        "surface-muted": {
+          "$value": "{color.grey.100}",
+          "$description": "Hover rows, secondary fills, code blocks."
+        },
+        "surface-strong": {
+          "$value": "{color.grey.150}",
+          "$description": "Pressed and selected neutral fills."
+        },
+        "surface-raised": {
+          "$value": "{color.grey.0}",
+          "$description": "Raised fill on a muted track, such as the selected segment."
+        },
+        "border": {
+          "$value": "{color.grey.200}",
+          "$description": "Hairline dividers and card borders. Decorative only."
+        },
+        "border-strong": {
+          "$value": "{color.grey.300}",
+          "$description": "Secondary button borders and dashed placeholders."
+        },
+        "border-input": {
+          "$value": "{color.grey.500}",
+          "$description": "Borders of inputs, checkboxes and radios. At least 3:1 against every surface."
+        },
+        "text": {
+          "$value": "{color.grey.900}",
+          "$description": "Primary text."
+        },
+        "text-secondary": {
+          "$value": "{color.grey.600}",
+          "$description": "Supporting text. At least 4.5:1 on every surface."
+        },
+        "text-tertiary": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.52,
+              0.012,
+              265
+            ]
+          },
+          "$description": "Hints, placeholders and table headers. At least 4.5:1 on every surface."
+        },
+        "code-background": {
+          "$value": "{color.grey.100}",
+          "$description": "Code blocks."
+        },
+        "backdrop": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.2,
+              0.02,
+              265
+            ],
+            "alpha": 0.38
+          },
+          "$description": "Behind modal dialogs."
+        },
+        "inverse-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.22,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Toasts."
+        },
+        "inverse-text": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.97,
+              0,
+              0
+            ]
+          },
+          "$description": "Text on the inverse surface."
+        }
+      },
+      "shadow": {
+        "1": {
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.2,
+                  0.02,
+                  265
+                ],
+                "alpha": 0.06
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 2,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.2,
+                  0.02,
+                  265
+                ],
+                "alpha": 0.07
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 3,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            }
+          ],
+          "$description": "Level 1: resting cards in the soft character, selected segments."
+        },
+        "2": {
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.2,
+                  0.02,
+                  265
+                ],
+                "alpha": 0.05
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 2,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.2,
+                  0.02,
+                  265
+                ],
+                "alpha": 0.14
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 8,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 24,
+                "unit": "px"
+              },
+              "spread": {
+                "value": -6,
+                "unit": "px"
+              }
+            }
+          ],
+          "$description": "Level 2: hover lift, menus, tooltips."
+        },
+        "3": {
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.2,
+                  0.02,
+                  265
+                ],
+                "alpha": 0.06
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 2,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 6,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.2,
+                  0.02,
+                  265
+                ],
+                "alpha": 0.26
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 24,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 56,
+                "unit": "px"
+              },
+              "spread": {
+                "value": -12,
+                "unit": "px"
+              }
+            }
+          ],
+          "$description": "Level 3: dialogs and toasts."
+        },
+        "$type": "shadow"
+      },
+      "mix": {
+        "$type": "number",
+        "accent-soft": {
+          "$value": 13,
+          "$description": "Percentage of accent in the soft accent tint (selected navigation, link hover)."
+        },
+        "$extensions": {
+          "com.onebitforward": {
+            "unit": "%"
+          }
+        }
+      }
+    },
+    "dark": {
+      "color": {
+        "$type": "color",
+        "background": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.145,
+              0.006,
+              265
+            ]
+          }
+        },
+        "surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.185,
+              0.007,
+              265
+            ]
+          }
+        },
+        "surface-muted": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.22,
+              0.008,
+              265
+            ]
+          }
+        },
+        "surface-strong": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.26,
+              0.009,
+              265
+            ]
+          }
+        },
+        "surface-raised": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.28,
+              0.009,
+              265
+            ]
+          }
+        },
+        "border": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.27,
+              0.009,
+              265
+            ]
+          }
+        },
+        "border-strong": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.34,
+              0.01,
+              265
+            ]
+          }
+        },
+        "border-input": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.55,
+              0.012,
+              265
+            ]
+          }
+        },
+        "text": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.965,
+              0.003,
+              265
+            ]
+          }
+        },
+        "text-secondary": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.76,
+              0.01,
+              265
+            ]
+          }
+        },
+        "text-tertiary": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.66,
+              0.01,
+              265
+            ]
+          }
+        },
+        "code-background": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.13,
+              0.006,
+              265
+            ]
+          }
+        },
+        "backdrop": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0,
+              0,
+              0
+            ],
+            "alpha": 0.55
+          }
+        },
+        "inverse-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.3,
+              0.01,
+              265
+            ]
+          }
+        },
+        "inverse-text": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.97,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "1": {
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "alpha": 0.4
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 2,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  1,
+                  0,
+                  0
+                ],
+                "alpha": 0.04
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 0,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              },
+              "inset": true
+            }
+          ]
+        },
+        "2": {
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "alpha": 0.35
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 2,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 4,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "alpha": 0.55
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 10,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 28,
+                "unit": "px"
+              },
+              "spread": {
+                "value": -6,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  1,
+                  0,
+                  0
+                ],
+                "alpha": 0.05
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 0,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              },
+              "inset": true
+            }
+          ]
+        },
+        "3": {
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "alpha": 0.4
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 4,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 10,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "alpha": 0.7
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 28,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 64,
+                "unit": "px"
+              },
+              "spread": {
+                "value": -12,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  1,
+                  0,
+                  0
+                ],
+                "alpha": 0.06
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 0,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              },
+              "inset": true
+            }
+          ]
+        },
+        "$type": "shadow"
+      },
+      "mix": {
+        "$type": "number",
+        "accent-soft": {
+          "$value": 17
+        },
+        "$extensions": {
+          "com.onebitforward": {
+            "unit": "%"
+          }
+        }
+      }
+    }
+  }
+}

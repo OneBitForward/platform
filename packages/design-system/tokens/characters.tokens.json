@@ -1,0 +1,719 @@
+{
+  "$description": "Characters change shape, density and type. Never colour. A product picks one with data-character on its root element.",
+  "character": {
+    "$extensions": {
+      "com.onebitforward": {
+        "default": "crisp"
+      }
+    },
+    "crisp": {
+      "$description": "Compact, 6px radius, hairline borders. For data-heavy tools such as the Console.",
+      "font": {
+        "$type": "fontFamily",
+        "ui": {
+          "$value": "{font.family.sans}",
+          "$description": "Interface text."
+        },
+        "display": {
+          "$value": "{font.family.sans}",
+          "$description": "Headings."
+        }
+      },
+      "font-size": {
+        "$type": "dimension",
+        "ui": {
+          "$value": {
+            "value": 0.875,
+            "unit": "rem"
+          },
+          "$description": "Controls and interface text."
+        },
+        "body": {
+          "$value": {
+            "value": 0.9375,
+            "unit": "rem"
+          },
+          "$description": "Paragraphs."
+        },
+        "article": {
+          "$value": {
+            "value": 1,
+            "unit": "rem"
+          },
+          "$description": "Long-form reading text."
+        }
+      },
+      "font-weight": {
+        "$type": "fontWeight",
+        "heading": {
+          "$value": 620,
+          "$description": "Section and card headings."
+        },
+        "display": {
+          "$value": 650,
+          "$description": "Page and hero headings."
+        }
+      },
+      "letter-spacing": {
+        "$type": "number",
+        "$extensions": {
+          "com.onebitforward": {
+            "unit": "em"
+          }
+        },
+        "heading": {
+          "$value": -0.018,
+          "$description": "Heading tracking in em."
+        },
+        "display": {
+          "$value": -0.03,
+          "$description": "Display tracking in em."
+        }
+      },
+      "line-height": {
+        "$type": "number",
+        "body": {
+          "$value": 1.55,
+          "$description": "Paragraph line height."
+        }
+      },
+      "control": {
+        "$type": "dimension",
+        "height": {
+          "$value": {
+            "value": 36,
+            "unit": "px"
+          },
+          "$description": "Height of buttons, inputs and selects."
+        },
+        "padding-x": {
+          "$value": {
+            "value": 12,
+            "unit": "px"
+          },
+          "$description": "Inline padding inside inputs."
+        }
+      },
+      "button": {
+        "$type": "dimension",
+        "padding-x": {
+          "$value": {
+            "value": 12,
+            "unit": "px"
+          },
+          "$description": "Inline padding inside buttons."
+        }
+      },
+      "radius": {
+        "$type": "dimension",
+        "control": {
+          "$value": {
+            "value": 6,
+            "unit": "px"
+          },
+          "$description": "Inputs and selects."
+        },
+        "button": {
+          "$value": {
+            "value": 6,
+            "unit": "px"
+          },
+          "$description": "Buttons."
+        },
+        "card": {
+          "$value": {
+            "value": 8,
+            "unit": "px"
+          },
+          "$description": "Cards, callouts, code blocks."
+        },
+        "dialog": {
+          "$value": {
+            "value": 10,
+            "unit": "px"
+          },
+          "$description": "Dialogs."
+        },
+        "badge": {
+          "$value": {
+            "value": 4,
+            "unit": "px"
+          },
+          "$description": "Status badges."
+        },
+        "chip": {
+          "$value": {
+            "value": 4,
+            "unit": "px"
+          },
+          "$description": "Chips and tags."
+        },
+        "segmented": {
+          "$value": {
+            "value": 9,
+            "unit": "px"
+          },
+          "$description": "Segmented control track."
+        },
+        "segment": {
+          "$value": {
+            "value": 6,
+            "unit": "px"
+          },
+          "$description": "Selected segment and navigation items."
+        },
+        "mark": {
+          "$value": {
+            "value": 7,
+            "unit": "px"
+          },
+          "$description": "Logo mark."
+        }
+      },
+      "space": {
+        "$type": "dimension",
+        "inset": {
+          "$value": "{space.4}",
+          "$description": "Padding inside cards and dialogs."
+        },
+        "gap": {
+          "$value": "{space.3}",
+          "$description": "Gap between cards and form fields."
+        },
+        "row": {
+          "$value": "{space.3}",
+          "$description": "Vertical padding of table and list rows."
+        },
+        "section": {
+          "$value": "{space.16}",
+          "$description": "Space between page sections."
+        },
+        "page": {
+          "$value": "{space.8}",
+          "$description": "Inline page padding."
+        }
+      },
+      "card-border": {
+        "$type": "color",
+        "$value": "{theme.light.color.border}",
+        "$description": "Card border colour."
+      },
+      "card-shadow": {
+        "$type": "shadow",
+        "$value": "{shadow.none}",
+        "$description": "Card elevation."
+      },
+      "input-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface}",
+        "$description": "Input fill."
+      },
+      "input-background-hover": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface}",
+        "$description": "Input fill on hover."
+      },
+      "button-secondary-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface}",
+        "$description": "Secondary button fill."
+      },
+      "button-secondary-border": {
+        "$type": "color",
+        "$value": "{theme.light.color.border-strong}",
+        "$description": "Secondary button border."
+      },
+      "chrome-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface-muted}",
+        "$description": "Sidebar and table header fill."
+      },
+      "quiet-border": {
+        "$type": "color",
+        "$value": "{theme.light.color.border}",
+        "$description": "Borders of chips, segmented controls and dialogs."
+      }
+    },
+    "soft": {
+      "$description": "Roomier and rounder, with soft shadows instead of borders. For everyday consumer apps.",
+      "font": {
+        "$type": "fontFamily",
+        "ui": {
+          "$value": "{font.family.sans}",
+          "$description": "Interface text."
+        },
+        "display": {
+          "$value": "{font.family.rounded}",
+          "$description": "Headings."
+        }
+      },
+      "font-size": {
+        "$type": "dimension",
+        "ui": {
+          "$value": {
+            "value": 0.9375,
+            "unit": "rem"
+          },
+          "$description": "Controls and interface text."
+        },
+        "body": {
+          "$value": {
+            "value": 1,
+            "unit": "rem"
+          },
+          "$description": "Paragraphs."
+        },
+        "article": {
+          "$value": {
+            "value": 1.0625,
+            "unit": "rem"
+          },
+          "$description": "Long-form reading text."
+        }
+      },
+      "font-weight": {
+        "$type": "fontWeight",
+        "heading": {
+          "$value": 700,
+          "$description": "Section and card headings."
+        },
+        "display": {
+          "$value": 750,
+          "$description": "Page and hero headings."
+        }
+      },
+      "letter-spacing": {
+        "$type": "number",
+        "$extensions": {
+          "com.onebitforward": {
+            "unit": "em"
+          }
+        },
+        "heading": {
+          "$value": -0.02,
+          "$description": "Heading tracking in em."
+        },
+        "display": {
+          "$value": -0.03,
+          "$description": "Display tracking in em."
+        }
+      },
+      "line-height": {
+        "$type": "number",
+        "body": {
+          "$value": 1.6,
+          "$description": "Paragraph line height."
+        }
+      },
+      "control": {
+        "$type": "dimension",
+        "height": {
+          "$value": {
+            "value": 44,
+            "unit": "px"
+          },
+          "$description": "Height of buttons, inputs and selects."
+        },
+        "padding-x": {
+          "$value": {
+            "value": 16,
+            "unit": "px"
+          },
+          "$description": "Inline padding inside inputs."
+        }
+      },
+      "button": {
+        "$type": "dimension",
+        "padding-x": {
+          "$value": {
+            "value": 20,
+            "unit": "px"
+          },
+          "$description": "Inline padding inside buttons."
+        }
+      },
+      "radius": {
+        "$type": "dimension",
+        "control": {
+          "$value": {
+            "value": 10,
+            "unit": "px"
+          },
+          "$description": "Inputs and selects."
+        },
+        "button": {
+          "$value": {
+            "value": 12,
+            "unit": "px"
+          },
+          "$description": "Buttons."
+        },
+        "card": {
+          "$value": {
+            "value": 16,
+            "unit": "px"
+          },
+          "$description": "Cards, callouts, code blocks."
+        },
+        "dialog": {
+          "$value": {
+            "value": 20,
+            "unit": "px"
+          },
+          "$description": "Dialogs."
+        },
+        "badge": {
+          "$value": {
+            "value": 999,
+            "unit": "px"
+          },
+          "$description": "Status badges."
+        },
+        "chip": {
+          "$value": {
+            "value": 999,
+            "unit": "px"
+          },
+          "$description": "Chips and tags."
+        },
+        "segmented": {
+          "$value": {
+            "value": 13,
+            "unit": "px"
+          },
+          "$description": "Segmented control track."
+        },
+        "segment": {
+          "$value": {
+            "value": 10,
+            "unit": "px"
+          },
+          "$description": "Selected segment and navigation items."
+        },
+        "mark": {
+          "$value": {
+            "value": 9,
+            "unit": "px"
+          },
+          "$description": "Logo mark."
+        }
+      },
+      "space": {
+        "$type": "dimension",
+        "inset": {
+          "$value": "{space.5}",
+          "$description": "Padding inside cards and dialogs."
+        },
+        "gap": {
+          "$value": "{space.4}",
+          "$description": "Gap between cards and form fields."
+        },
+        "row": {
+          "$value": "{space.4}",
+          "$description": "Vertical padding of table and list rows."
+        },
+        "section": {
+          "$value": "{space.20}",
+          "$description": "Space between page sections."
+        },
+        "page": {
+          "$value": "{space.8}",
+          "$description": "Inline page padding."
+        }
+      },
+      "card-border": {
+        "$type": "color",
+        "$value": "{color.transparent}",
+        "$description": "Card border colour."
+      },
+      "card-shadow": {
+        "$type": "shadow",
+        "$value": "{theme.light.shadow.1}",
+        "$description": "Card elevation."
+      },
+      "input-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface-muted}",
+        "$description": "Input fill."
+      },
+      "input-background-hover": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface-strong}",
+        "$description": "Input fill on hover."
+      },
+      "button-secondary-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface-muted}",
+        "$description": "Secondary button fill."
+      },
+      "button-secondary-border": {
+        "$type": "color",
+        "$value": "{color.transparent}",
+        "$description": "Secondary button border."
+      },
+      "chrome-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface}",
+        "$description": "Sidebar and table header fill."
+      },
+      "quiet-border": {
+        "$type": "color",
+        "$value": "{color.transparent}",
+        "$description": "Borders of chips, segmented controls and dialogs."
+      }
+    },
+    "editorial": {
+      "$description": "Serif display headings, larger reading type, minimal chrome. For content sites.",
+      "font": {
+        "$type": "fontFamily",
+        "ui": {
+          "$value": "{font.family.sans}",
+          "$description": "Interface text."
+        },
+        "display": {
+          "$value": "{font.family.serif}",
+          "$description": "Headings."
+        }
+      },
+      "font-size": {
+        "$type": "dimension",
+        "ui": {
+          "$value": {
+            "value": 0.9375,
+            "unit": "rem"
+          },
+          "$description": "Controls and interface text."
+        },
+        "body": {
+          "$value": {
+            "value": 1.125,
+            "unit": "rem"
+          },
+          "$description": "Paragraphs."
+        },
+        "article": {
+          "$value": {
+            "value": 1.125,
+            "unit": "rem"
+          },
+          "$description": "Long-form reading text."
+        }
+      },
+      "font-weight": {
+        "$type": "fontWeight",
+        "heading": {
+          "$value": 500,
+          "$description": "Section and card headings."
+        },
+        "display": {
+          "$value": 480,
+          "$description": "Page and hero headings."
+        }
+      },
+      "letter-spacing": {
+        "$type": "number",
+        "$extensions": {
+          "com.onebitforward": {
+            "unit": "em"
+          }
+        },
+        "heading": {
+          "$value": -0.012,
+          "$description": "Heading tracking in em."
+        },
+        "display": {
+          "$value": -0.02,
+          "$description": "Display tracking in em."
+        }
+      },
+      "line-height": {
+        "$type": "number",
+        "body": {
+          "$value": 1.65,
+          "$description": "Paragraph line height."
+        }
+      },
+      "control": {
+        "$type": "dimension",
+        "height": {
+          "$value": {
+            "value": 40,
+            "unit": "px"
+          },
+          "$description": "Height of buttons, inputs and selects."
+        },
+        "padding-x": {
+          "$value": {
+            "value": 12,
+            "unit": "px"
+          },
+          "$description": "Inline padding inside inputs."
+        }
+      },
+      "button": {
+        "$type": "dimension",
+        "padding-x": {
+          "$value": {
+            "value": 16,
+            "unit": "px"
+          },
+          "$description": "Inline padding inside buttons."
+        }
+      },
+      "radius": {
+        "$type": "dimension",
+        "control": {
+          "$value": {
+            "value": 3,
+            "unit": "px"
+          },
+          "$description": "Inputs and selects."
+        },
+        "button": {
+          "$value": {
+            "value": 3,
+            "unit": "px"
+          },
+          "$description": "Buttons."
+        },
+        "card": {
+          "$value": {
+            "value": 4,
+            "unit": "px"
+          },
+          "$description": "Cards, callouts, code blocks."
+        },
+        "dialog": {
+          "$value": {
+            "value": 6,
+            "unit": "px"
+          },
+          "$description": "Dialogs."
+        },
+        "badge": {
+          "$value": {
+            "value": 2,
+            "unit": "px"
+          },
+          "$description": "Status badges."
+        },
+        "chip": {
+          "$value": {
+            "value": 2,
+            "unit": "px"
+          },
+          "$description": "Chips and tags."
+        },
+        "segmented": {
+          "$value": {
+            "value": 6,
+            "unit": "px"
+          },
+          "$description": "Segmented control track."
+        },
+        "segment": {
+          "$value": {
+            "value": 3,
+            "unit": "px"
+          },
+          "$description": "Selected segment and navigation items."
+        },
+        "mark": {
+          "$value": {
+            "value": 4,
+            "unit": "px"
+          },
+          "$description": "Logo mark."
+        }
+      },
+      "space": {
+        "$type": "dimension",
+        "inset": {
+          "$value": "{space.6}",
+          "$description": "Padding inside cards and dialogs."
+        },
+        "gap": {
+          "$value": "{space.5}",
+          "$description": "Gap between cards and form fields."
+        },
+        "row": {
+          "$value": "{space.4}",
+          "$description": "Vertical padding of table and list rows."
+        },
+        "section": {
+          "$value": "{space.24}",
+          "$description": "Space between page sections."
+        },
+        "page": {
+          "$value": "{space.12}",
+          "$description": "Inline page padding."
+        }
+      },
+      "card-border": {
+        "$type": "color",
+        "$value": "{theme.light.color.border}",
+        "$description": "Card border colour."
+      },
+      "card-shadow": {
+        "$type": "shadow",
+        "$value": "{shadow.none}",
+        "$description": "Card elevation."
+      },
+      "input-background": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface}",
+        "$description": "Input fill."
+      },
+      "input-background-hover": {
+        "$type": "color",
+        "$value": "{theme.light.color.surface}",
+        "$description": "Input fill on hover."
+      },
+      "button-secondary-background": {
+        "$type": "color",
+        "$value": "{color.transparent}",
+        "$description": "Secondary button fill."
+      },
+      "button-secondary-border": {
+        "$type": "color",
+        "$value": "{theme.light.color.border-strong}",
+        "$description": "Secondary button border."
+      },
+      "chrome-background": {
+        "$type": "color",
+        "$value": "{color.transparent}",
+        "$description": "Sidebar and table header fill."
+      },
+      "quiet-border": {
+        "$type": "color",
+        "$value": "{theme.light.color.border}",
+        "$description": "Borders of chips, segmented controls and dialogs."
+      }
+    }
+  },
+  "narrow": {
+    "$description": "Overrides for every character on screens narrower than 600px and on touch devices.",
+    "control": {
+      "$type": "dimension",
+      "height": {
+        "$value": "{size.touch-target}",
+        "$description": "Controls grow to the 44px touch target."
+      }
+    },
+    "space": {
+      "$type": "dimension",
+      "page": {
+        "$value": "{space.4}",
+        "$description": "Inline page padding on narrow screens."
+      },
+      "section": {
+        "$value": "{space.12}",
+        "$description": "Space between sections on narrow screens."
+      },
+      "inset": {
+        "$value": "{space.4}",
+        "$description": "Card padding on narrow screens."
+      }
+    }
+  }
+}

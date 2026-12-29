@@ -5,7 +5,7 @@ This is the monorepo for all OneBit Forward products and the shared design syste
 | Path | Contents |
 | --- | --- |
 | `products/` | One folder per product. See [how a product is added](products/README.md). |
-| `packages/design-system/` | Shared CSS and HTML controls. See its [README](packages/design-system/README.md). |
+| `packages/design-system/` | The shared design system: tokens, CSS, components, the agent guide and the gallery. See its [README](packages/design-system/README.md). |
 | `docs/products/` | The [portfolio and investment decisions](docs/products/portfolio.md), and a folder per product for its specification. |
 | `docs/architecture.md` | [Product-side architecture principles](docs/architecture.md). |
 | `docs/company/` | [Domains and hosting](docs/company/domains.md). |
@@ -24,6 +24,7 @@ Use the Node version in `.nvmrc`.
 npm ci
 npm test
 npm run test:ci
+npm run design-system:gallery
 ```
 
-`test:ci` runs every test once with coverage and writes `coverage/lcov.info`, as the harness quality gate expects.
+`test:ci` runs every test once with coverage and writes `coverage/lcov.info`, as the harness quality gate expects. It includes the design system checks: generated files up to date, contrast and the UI validator. `design-system:gallery` serves the design system gallery locally.

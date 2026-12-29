@@ -1,11 +1,26 @@
 {
   "name": "@onebitforward/design-system",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "exports": {
-    ".": "./controls.mjs",
-    "./base.css": "./base.css"
+    ".": "./html.mjs",
+    "./theme": "./theme.mjs",
+    "./validate": "./validate.mjs",
+    "./design-system.css": "./dist/design-system.css",
+    "./tokens.css": "./dist/tokens.css",
+    "./components.css": "./dist/components.css",
+    "./tokens.json": "./dist/tokens.json",
+    "./icons.svg": "./dist/icons.svg",
+    "./theme-init.js": "./dist/theme-init.js",
+    "./components.manifest.json": "./components.manifest.json"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "gallery": "node scripts/gallery.mjs",
     "test": "node --test"
   }
 }

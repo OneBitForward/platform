@@ -1,0 +1,267 @@
+{
+  "$description": "Status colours. The same in every product. Always pair them with an icon and a text label; never rely on colour alone.",
+  "theme": {
+    "light": {
+      "color": {
+        "$type": "color",
+        "success": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.5,
+              0.13,
+              150
+            ]
+          },
+          "$description": "Success text and icons."
+        },
+        "success-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.955,
+              0.04,
+              150
+            ]
+          },
+          "$description": "Success badge and callout fill."
+        },
+        "warning": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.5,
+              0.11,
+              65
+            ]
+          },
+          "$description": "Warning text and icons."
+        },
+        "warning-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.96,
+              0.046,
+              88
+            ]
+          },
+          "$description": "Warning badge and callout fill."
+        },
+        "danger": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.52,
+              0.19,
+              27
+            ]
+          },
+          "$description": "Error text, invalid borders and icons."
+        },
+        "danger-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.955,
+              0.022,
+              25
+            ]
+          },
+          "$description": "Error badge and callout fill."
+        },
+        "info": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.5,
+              0.15,
+              255
+            ]
+          },
+          "$description": "Information text and icons."
+        },
+        "info-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.955,
+              0.021,
+              255
+            ]
+          },
+          "$description": "Information badge and callout fill."
+        },
+        "danger-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.54,
+              0.2,
+              27
+            ]
+          },
+          "$description": "Destructive button fill."
+        },
+        "danger-fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.48,
+              0.19,
+              27
+            ]
+          },
+          "$description": "Destructive button fill on hover."
+        },
+        "on-danger": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text on the destructive fill."
+        },
+        "inverse-success": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.8,
+              0.15,
+              150
+            ]
+          },
+          "$description": "Success icon on the inverse surface (toasts)."
+        }
+      }
+    },
+    "dark": {
+      "color": {
+        "$type": "color",
+        "success": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.79,
+              0.14,
+              150
+            ]
+          }
+        },
+        "success-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.29,
+              0.05,
+              150
+            ]
+          }
+        },
+        "warning": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.84,
+              0.13,
+              82
+            ]
+          }
+        },
+        "warning-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.3,
+              0.05,
+              75
+            ]
+          }
+        },
+        "danger": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.76,
+              0.142,
+              25
+            ]
+          }
+        },
+        "danger-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.29,
+              0.07,
+              25
+            ]
+          }
+        },
+        "info": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.78,
+              0.11,
+              250
+            ]
+          }
+        },
+        "info-surface": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.29,
+              0.05,
+              255
+            ]
+          }
+        },
+        "danger-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.71,
+              0.16,
+              25
+            ]
+          }
+        },
+        "danger-fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.77,
+              0.136,
+              25
+            ]
+          }
+        },
+        "on-danger": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.02,
+              25
+            ]
+          }
+        },
+        "inverse-success": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.8,
+              0.15,
+              150
+            ]
+          }
+        }
+      }
+    }
+  }
+}
