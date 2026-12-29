@@ -57,14 +57,30 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf('$brand: #f50;\n// .a { color: #000 }\n.a { color: $brand; @include tint(rgb(0 0 0)); }', 'x.scss'), ['1:raw-colour', '3:raw-colour']);
   });
 
-  it('treats URL fragments in markup attributes as links, not colours, but checks colour attributes and JS strings', () => {
-    for (const file of ['x.jsx', 'x.tsx', 'x.vue', 'x.svelte']) {
-      assert.deepEqual(rulesOf('<a href="#feed">Feed</a>\n<a href="#fff" xlink:href="#ace" to={"#abc"} aria-controls="#bad" id="#fed" for="#add" data-target="#cab">x</a>', file), [], file);
-      assert.deepEqual(rulesOf('<path fill="#fff" />\n<path stroke={"#000"} />\n<p style="color: #123">x</p>\nconst c = "#fff";', file),
-        ['1:raw-colour', '2:raw-colour', '3:raw-colour', '4:raw-colour'], file);
+  it('exempts only URL fragments assigned to href, xlink:href, xlinkHref or to in script code', () => {
+    for (const file of ['x.js', 'x.ts', 'x.jsx', 'x.tsx', 'x.vue', 'x.svelte']) {
+      assert.deepEqual(rulesOf('<a href="#feed">Feed</a>\n<a href={"#fff"} to={ "#abc" }>x</a>\n<use xlinkHref="#ob-icon-check" xlink:href=\'#icon\'/>\nconst link = { href: "#top", to: \'#add\' };\nel.href = "#fff";', file), [], file);
+      assert.deepEqual(rulesOf('<div data-c="#fff"/>\n<Box bg="#fff"/>\n<div title="#fff"/>\n<a href="#fff #000">x</a>\n<a href="#fff" title="#abc">x</a>\nconst c = "#fff";\nx.href == "#fff" ? a : b;\nconst t = { to: "rgb(0 0 0)" };', file),
+        ['1:raw-colour', '2:raw-colour', '3:raw-colour', '4:raw-colour', '5:raw-colour', '6:raw-colour', '7:raw-colour', '8:raw-colour'], file);
     }
+    assert.deepEqual(rulesOf('const linkto = "#fff";\nconst ahref = "#abc";\nconst a = href\n  = "#fed";', 'x.js'), ['1:raw-colour', '2:raw-colour', '4:raw-colour']);
+  });
+
+  it('is not fooled by comparisons that look like tags in script code', () => {
+    const paint = 'export function paint(nodes) {\n  for (let i = 0; i<nodes.length; i++) {\n    nodes[i].style.color = "#123456";\n  }\n  return nodes.map(n => n.id);\n}\n';
+    for (const file of ['p.ts', 'p.js', 'p.tsx']) assert.deepEqual(rulesOf(paint, file), ['3:raw-colour'], file);
+    assert.deepEqual(rulesOf('if (a<b) { theme = "#ff0000"; } else if (c > d) {}', 'x.ts'), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('for (let i=0;i<n;i++){ el.style.color = "#fff"; } if (x > 1) y();', 'x.ts'), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('<script>if (a<b) { c = "#fff" } d = e > f</script>', 'x.html'), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('<script>if (a<b) { c = "#fff" } d = e > f</script>', 'x.vue'), ['1:raw-colour']);
+  });
+
+  it('checks colour attributes, style objects and Vue style bindings', () => {
     assert.equal(validateSource('<div style={{ color: "#fff" }} onClick={() => paint("#000")} />', 'x.tsx', rules).length, 2);
     assert.deepEqual(rulesOf('<template><a href="#feed" :style="{ color: \'#fff\' }">x</a></template>', 'x.vue'), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('<template><div :title="\'#fff\'"/></template>', 'x.vue'), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('<svg><rect fill={"#fff"}/></svg>', 'x.tsx').slice(0, 1), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('<a href="#feed">x</a>\n<path fill="#fff"/>', 'x.html'), ['2:raw-colour']);
   });
 
   it('flags ob- classes that are not in the manifest', () => {
@@ -197,6 +213,8 @@ describe('validator performance on hostile input', () => {
     ['JS template nesting', '`${'.repeat(MB / 3), 'x.js'],
     ['JS "/*" x N', '/*'.concat('a/*'.repeat(MB / 3)), 'x.js'],
     ['JS many findings', "c('#000');\n".repeat(MB / 11), 'x.js'],
+    ['JS href fragments x N', 'href="#a"'.repeat(MB / 9), 'x.tsx'],
+    ['JS long line of strings', `${'to '.repeat(MB / 6)}${'"#a"'.repeat(MB / 8)}`, 'x.js'],
     ['JS classList', 'classList.add(('.repeat(MB / 15), 'x.js'],
     ['HTML "<a" x N', '<a'.repeat(MB / 2), 'x.html'],
     ['HTML \'<a "\' x N', '<a "'.repeat(MB / 4), 'x.html'],

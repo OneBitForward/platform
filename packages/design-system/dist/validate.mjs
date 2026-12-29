@@ -453,30 +453,20 @@ export function scanScript(text) {
   return { code: code + text.slice(last), strings };
 }
 
-const COLOUR_BEARING = new Set(['style', ...COLOUR_ATTRIBUTES]);
+const URL_PROPERTY = /(?:^|[^\w$:-])(?:href|xlink:href|xlinkHref|to)\s*[=:]\s*\{?\s*$/;
+const FRAGMENT = /^#[A-Za-z0-9_-]+$/;
 
 /**
- * True when the string starting at offset is the direct value of a markup
- * attribute (href="#feed", to={'#top'}) inside a start tag. Those are left to
- * the markup check, which only reads colour-bearing attributes. Bound
- * colour-bearing attributes (:style="...", v-bind:fill="...") stay checked as strings.
+ * True for a string that is a link target, not a colour: the whole string is a
+ * URL fragment (#feed) and, on the same line just before its opening quote,
+ * stands href, xlink:href, xlinkHref or to with "=" or ":" (one "{" allowed).
+ * Purely local: no guessing at tags inside code.
  */
-function markupAttributeValue(code, tags, offset) {
-  let lo = 0;
-  let hi = tags.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (tags[mid][1] <= offset) lo = mid + 1;
-    else if (tags[mid][0] > offset) hi = mid - 1;
-    else {
-      const before = code.slice(Math.max(tags[mid][0], offset - 81), offset - 1);
-      const name = /([:@\w][-\w:.]*)\s*=\s*\{?\s*$/.exec(before)?.[1].toLowerCase();
-      if (!name) return false;
-      const bare = name.replace(/^(v-bind:|:)/, '');
-      return !(bare !== name && COLOUR_BEARING.has(bare));
-    }
-  }
-  return false;
+function linkFragment(code, s) {
+  if (!FRAGMENT.test(s.value) || !`'"\``.includes(code[s.start - 1])) return false;
+  const from = Math.max(0, s.start - 81);
+  const lineStart = code.lastIndexOf('\n', s.start - 2) + 1;
+  return URL_PROPERTY.test(code.slice(Math.max(from, lineStart), s.start - 1));
 }
 
 function checkScript(text, base, ctx) {
@@ -486,10 +476,9 @@ function checkScript(text, base, ctx) {
   for (const match of code.matchAll(/classList\.(?:add|remove|toggle|replace|contains)\(([^()\n]{0,500})\)/g)) {
     for (const token of match[1].matchAll(CLASS_TOKEN)) shifted.className(token[0], match.index);
   }
-  const tags = [...startTags(code)].map(t => [t.index, t.index + t.tag.length + t.attrSource.length + 2]);
   for (const s of strings) {
     const value = s.value;
-    const hit = !markupAttributeValue(code, tags, s.start) && (COLOUR_FUNCTION.exec(value) ?? HEX_IN_TEXT.exec(value) ?? HEX_ONLY.exec(value));
+    const hit = !linkFragment(code, s) && (COLOUR_FUNCTION.exec(value) ?? HEX_IN_TEXT.exec(value) ?? HEX_ONLY.exec(value));
     if (hit) {
       shifted.report(s.start + hit.index + (hit[1]?.length ?? 0), 'raw-colour', `raw colour in string "${value.trim().slice(0, 60)}". Use a --ob-color-* token.`);
     }

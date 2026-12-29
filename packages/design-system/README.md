@@ -109,7 +109,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 
 **What it detects:**
 
-- **Raw colours** (in markup only colour attributes are read: `style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`, so `href="#feed"` is a link, not a colour):
+- **Raw colours.** In `.html`, `.htm` and `.svg` markup, only colour attributes are read: `style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color` and `lighting-color`. In script and component files every string literal is checked. There is one exemption: a string that is exactly a URL fragment (`#feed`) written straight after `href`, `xlink:href`, `xlinkHref` or `to` with `=` or `:`, on the same line, such as `href="#feed"`, `to={"#top"}`, `{ href: "#top" }` or `el.href = "#top"`. Any other string that looks like a hex colour is a finding, including `data-c="#fff"`, `<Box bg="#fff"/>` and `title="#fff"`. Use a token instead. If a string like this must exist, build it outside the lint's view only with a reviewed exception. Covered forms:
   - hex colours, including inside JS strings, template literals and CSS escapes;
   - colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`);
   - CSS named colours used as whole-word values of colour properties and of SVG `fill` and `stroke`. `transparent`, `currentColor`, `inherit` and the other keywords are allowed;
