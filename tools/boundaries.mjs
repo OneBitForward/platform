@@ -22,8 +22,8 @@
 //                        paths, file:, link:, workspace:, git, URLs, aliases, tags; project overrides/bundles
 //   deep-import          an import of another project's subpath that its package.json `exports` does not make
 //                        public (Node's resolution: exact key, best pattern, conditions, null targets)
-//   outside-project      a relative or file: path that leaves the project: JS imports, declare module, CSS/Sass/
-//                        Less @import/@use/@forward/url()/image-set()/load-css(), markup URL attributes and
+//   outside-project      a relative or file: path that leaves the project: JS imports, declare module, CSS
+//                        @import/url()/image-set()/image()/cross-fade()/src(), markup URL attributes and
 //                        style, new URL(..., import.meta.url), workers, worklets, importScripts(),
 //                        serviceWorker.register(), import.meta.glob(), /// <reference path>
 //   absolute-path        a site-root path; only /ds/<file> in a prototype (products/<name>/prototype/)
@@ -36,9 +36,12 @@
 //   importmap            a <script type="importmap">: it remaps imports where this check cannot see
 //   html-sink            innerHTML, outerHTML, insertAdjacentHTML, document.write, srcdoc and friends in scripts
 //   non-literal-import   import(), require(), require.resolve(), import.meta.resolve(), import.meta.glob(), workers,
-//                        importScripts() or load-css() with a computed argument; variables in style imports
+//                        or importScripts() with a computed argument; CSS paths outside the exact url(),
+//                        @import and file-function grammar (concatenation, variables, interpolation)
 //   unsafe-loader        createRequire, require used as a value, module[...], arguments[n](), eval(), Function(),
-//                        _load, getBuiltinModule, process.dlopen/binding, node:module, Less @plugin
+//                        _load, getBuiltinModule, process.dlopen/binding, node:module
+//   stack                a stylesheet preprocessor dependency (sass, sass-embedded, less, stylus, ...), or markup
+//                        that marks preprocessor source (<style lang="scss">, type="text/less", rel="stylesheet/less")
 //   url-import           a JS import of an http:, https:, data: or blob: URL
 //   unknown-import-map   a #specifier that is not in the project's package.json `imports`
 //   package-entry        an exports/imports/main/module/browser/types/bin target outside the project
@@ -47,10 +50,12 @@
 //                        parsed; a root config may not map paths or extend or reference into any project
 //   turbo-config         a turbo.json/turbo.jsonc or package.json `turbo` key that could leak or poison the cache:
 //                        remote cache, env pass-through, inputs/outputs outside the project, inputs that
-//                        exclude everything, a cached `check`, unknown keys; a committed .turbo/ folder, a root
+//                        exclude everything, a cached `check`, unknown keys, a project config that changes
+//                        build/check/lint/test beyond adding outputs; a committed .turbo/ folder, a root
 //                        turbo.lock, a microfrontends.json
 //   file-type            a file type this check does not read and does not know to be inert (.vue, .svelte,
-//                        .astro, .mdx, .wasm, .map, ...; README.vue too): extend the check before using it
+//                        .astro, .mdx, .wasm, .map, ...; README.vue too): extend the check before using it;
+//                        preprocessor sources (.scss, .sass, .less, .styl, .pcss): the platform is plain CSS
 //   symlink              a symbolic link inside a project, or a project folder that is a link
 //   input                a file too large, too many files, too deep a tree, or a tag, value or statement longer
 //                        than its bound: it cannot be checked, so it fails
@@ -76,7 +81,14 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_FILES = 50_000;
 export const MAX_DEPTH = 40;
 export const SCRIPT_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts']);
-export const STYLE_EXT = new Set(['.css', '.scss', '.sass', '.less']);
+export const STYLE_EXT = new Set(['.css']);
+// The platform is plain CSS. Preprocessor sources are refused (`file-type`): adding one needs an architecture
+// decision and an extension of this check reviewed by the security gate.
+export const PREPROCESSOR_EXT = new Set(['.scss', '.sass', '.less', '.styl', '.stylus', '.pcss', '.postcss']);
+export const PREPROCESSOR_PACKAGES = new Set(['sass', 'sass-embedded', 'node-sass', 'dart-sass', 'less', 'stylus']);
+const PREPROCESSOR_MESSAGE = 'stylesheet preprocessors are not part of the stack; write plain CSS with @layer and custom properties';
+// Tasks every project has; a project turbo.json may only add outputs to them, never change the root task graph.
+const STANDARD_TASKS = new Set(['build', 'check', 'lint', 'test']);
 export const MARKUP_EXT = new Set(['.html', '.htm', '.svg']);
 // Files that cannot import anything. Everything else that is not scanned fails (`file-type`).
 export const INERT_EXT = new Set(['.json', '.md', '.txt', '.woff', '.woff2', '.ttf', '.otf', '.eot', '.png', '.jpg', '.jpeg', '.gif',
@@ -503,31 +515,41 @@ function stripCssComments(s) {
 }
 
 export const CSS_STATEMENT_MAX = 4096;
-// Functions whose string arguments are files: CSS images and src(), Sass load-css(), Less file functions.
-const CSS_FILE_FUNCS = /(?<![\w-])(-webkit-image-set|image-set|image|cross-fade|src|load-css|data-uri|image-size|image-width|image-height)\(/gi;
+// CSS functions whose arguments are files.
+const CSS_FILE_FUNCS = /(?<![\w-])(-webkit-image-set|image-set|image|cross-fade|src)\(/gi;
 const CSS_SPACE = /[ \t\n\r\f]/;
 // The characters of a plain (unquoted) url() argument. No quotes, parentheses, backslashes, $ @ { } (variables
-// and interpolation), + (concatenation), * (comments) or ~ followed by a string can appear.
+// and interpolation), + (concatenation) or * (comments) can appear.
 const URL_TOKEN = /[A-Za-z0-9._~:/?#%=&,;\-[\]]/;
-const CSS_NUMBER = /(?:\d+(?:\.\d+)?|\.\d+)(?:x|dppx|dpi|dpcm|%)?(?![\w.%-])/y;
-const MIME_TYPE = /^[a-z]+\/[a-z0-9.+-]+(?:;[\w=.-]+)*$/i;
+const CSS_NUMBER = /(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?(?:x|dppx|dpi|dpcm|%)?(?![\w.%-])/iy;
+// A preprocessor construct ($variable, #{...} or @{...} interpolation): not plain CSS, and not checkable.
+const COMPUTED = /^\$|#\{|@\{|var\(/i;
 
 /**
- * CSS, Sass and Less references: @import/@use/@forward (with Less options, across lines), url(), image-set()
- * and other file functions, Sass load-css(). Less @plugin fails outright. Escapes are undone and comments
- * removed; the raw and the cleaned text are both read. Every scan is bounded and a statement longer than the
- * bound is a problem (`input`), never a skip. `sass`: indented syntax, where a statement ends at a newline.
+ * Plain CSS references: @import (a string or url(), then layer/supports/media), url(), and the arguments of
+ * image-set(), -webkit-image-set(), image(), cross-fade() and src(), each in an exact grammar. Escapes are
+ * undone and comments removed; the raw and the cleaned text are both read. Every scan is bounded and a
+ * statement longer than the bound is a problem (`input`), never a skip. Preprocessor syntax fails
+ * (`non-literal-import`): .scss, .sass and .less files are refused before they get here (`file-type`).
  * Returns { specs: [{ spec, line, kind: 'style' | 'asset' }], problems }.
  */
-export function styleSpecifiers(src, { sass = false } = {}) {
+export function styleSpecifiers(src) {
   const specs = new SpecList();
   const problems = [];
   const lines = lineStarts(src);
   const decoded = decodeCssEscapes(src);
   const texts = [...new Set([src, decoded, stripCssComments(decoded)])];
-  const bound = (index, what) => problems.push({ line: lineOf(lines, Math.min(index, src.length - 1)), rule: 'input', message: `${what} is unterminated or longer than ${CSS_STATEMENT_MAX} characters; it cannot be checked` });
+  const lineAt = index => lineOf(lines, Math.min(index, src.length - 1));
+  const bound = (index, what) => problems.push({ line: lineAt(index), rule: 'input', message: `${what} is unterminated or longer than ${CSS_STATEMENT_MAX} characters; it cannot be checked` });
+  const notLiteral = (index, what) => problems.push({ line: lineAt(index), rule: 'non-literal-import',
+    message: `${what}: write each path as one quoted string or plain url(); concatenation, function calls, variables, interpolation and comments cannot be checked` });
+  // A path built from a variable, interpolation or var() cannot be checked. Returns whether it was.
+  const computedArg = (value, index, what) => {
+    if (!COMPUTED.test(value)) return false;
+    problems.push({ line: lineAt(index), rule: 'non-literal-import', message: `${what}(${value.slice(0, 40)}): a variable, interpolation or var() cannot be checked; write the path` });
+    return true;
+  };
   for (const text of texts) {
-    const lineAt = index => lineOf(lines, Math.min(index, src.length - 1));
     // Reads a quoted string at text[j] (same line, bounded). Returns { value, end } or null.
     const readString = j => {
       const q = text[j];
@@ -536,54 +558,10 @@ export function styleSpecifiers(src, { sass = false } = {}) {
       while (k < stop && text[k] !== q && text[k] !== '\n') k += text[k] === '\\' ? 2 : 1;
       return text[k] === q ? { value: text.slice(j + 1, k), end: k + 1 } : null;
     };
-    // Each loop skips matches inside text it has already read, so every character is read a bounded number of
-    // times, and stops at the first statement that hits the bound (the file has failed).
-    let done = 0;
-    for (const m of text.matchAll(/@(import|use|forward|plugin)(?![\w-])/gi)) {
-      const line = lineAt(m.index);
-      if (m[1].toLowerCase() === 'plugin') {
-        problems.push({ line, rule: 'unsafe-loader', message: 'Less @plugin runs JavaScript at build time; it is not allowed' });
-        continue;
-      }
-      if (m.index < done) continue;
-      const strings = [];
-      let j = m.index + m[0].length;
-      const stop = Math.min(text.length, j + CSS_STATEMENT_MAX);
-      let ended = false;
-      while (j < stop) {
-        const c = text[j];
-        if (c === '"' || c === "'") {
-          const s = readString(j);
-          if (!s) break;
-          strings.push(s.value);
-          j = s.end;
-          continue;
-        }
-        if (c === ';' || c === '{' || c === '}' || (sass && c === '\n')) { ended = true; break; }
-        j++;
-      }
-      done = j;
-      if (!ended && j < text.length) { bound(m.index, `@${m[1]} statement`); break; }
-      const body = text.slice(m.index + m[0].length, j);
-      if (!strings.length) {
-        // Unquoted (Sass indented syntax, Less, or url(...)): the first token after any (options).
-        const bare = body.replace(/^\s*\([^)]*\)/, '').trim().split(/[\s,;]/)[0];
-        if (/^[$@]/.test(bare)) problems.push({ line, rule: 'non-literal-import', message: `@${m[1]} ${bare.slice(0, 40)}: an import from a variable cannot be checked; write the path` });
-        else if (bare && !/^url\(/i.test(bare)) strings.push(bare);
-      }
-      for (const s of strings) specs.add(s, line, 'style');
-    }
-    done = 0;
-    // A url() or file-function argument built from a variable, interpolation or var() cannot be checked.
-    const computedArg = (value, index, fn) => {
-      if (!/^[$@]|#\{|@\{|var\(/i.test(value)) return false;
-      problems.push({ line: lineAt(index), rule: 'non-literal-import', message: `${fn}(${value.slice(0, 40)}): a variable, interpolation or var() cannot be checked; write the path` });
-      return true;
-    };
     const skipSpace = (j, stop) => { while (j < stop && CSS_SPACE.test(text[j])) j++; return j; };
     // url( + optional whitespace + one quoted string or one plain URL token + optional whitespace + ).
-    // j: just after "url(". Returns { value, end }, { bad: index } (anything else: +, a function, ~"", a
-    // variable, a comment) or { bound: true } (unterminated or past the bound).
+    // j: just after "url(". Returns { value, end }, { bad: index } (anything else: +, a function, a variable,
+    // a comment) or { bound: true } (unterminated or past the bound).
     const readUrl = (j, stop) => {
       j = skipSpace(j, stop);
       let value;
@@ -601,14 +579,47 @@ export function styleSpecifiers(src, { sass = false } = {}) {
       if (j >= stop) return { bound: true };
       return text[j] === ')' ? { value, end: j + 1 } : { bad: j };
     };
-    const notLiteral = (index, fn) => problems.push({ line: lineAt(index), rule: 'non-literal-import',
-      message: `${fn}(): write each path as one quoted string or plain URL; concatenation, function calls, ~"...", variables and comments cannot be checked` });
+    // Each loop skips matches inside text it has already read, so every character is read a bounded number of
+    // times, and stops at the first statement that hits the bound (the file has failed).
+    let done = 0;
+    for (const m of text.matchAll(/@import(?![\w-])/gi)) {
+      // @import "x.css" or url(x.css), then layer / supports() / media up to ; (or the end of the block).
+      if (m.index < done) continue;
+      let j = m.index + m[0].length;
+      const stop = Math.min(text.length, j + CSS_STATEMENT_MAX);
+      j = skipSpace(j, stop);
+      if (j >= stop && stop < text.length) { bound(m.index, '@import statement'); break; }
+      let target = null;
+      if (text[j] === '"' || text[j] === "'") {
+        const s = readString(j);
+        if (!s) { bound(m.index, '@import statement'); break; }
+        target = s.value;
+        j = s.end;
+      } else if (/^url\(/i.test(text.slice(j, j + 4))) {
+        const r = readUrl(j + 4, stop);
+        if (r.bound) { bound(m.index, '@import statement'); break; }
+        if (r.bad !== undefined) { notLiteral(m.index, '@import url()'); done = r.bad; continue; }
+        target = r.value;
+        j = r.end;
+      } else {
+        notLiteral(m.index, '@import');
+        done = j;
+        continue;
+      }
+      const restStart = j;
+      while (j < stop && text[j] !== ';' && text[j] !== '{' && text[j] !== '}') j++;
+      if (j >= stop && stop < text.length) { bound(m.index, '@import statement'); break; }
+      done = j;
+      if (/[$]|#\{|@\{/.test(text.slice(restStart, j + 1))) { notLiteral(m.index, '@import'); continue; }
+      if (!computedArg(target, m.index, '@import')) specs.add(target, lineAt(m.index), 'style');
+    }
+    done = 0;
     for (const m of text.matchAll(/(?<![\w-])url\(/gi)) {
       if (m.index < done) continue;
       const j = m.index + m[0].length;
       const r = readUrl(j, Math.min(text.length, j + CSS_STATEMENT_MAX));
       if (r.bound) { bound(m.index, 'url()'); break; }
-      if (r.bad !== undefined) { notLiteral(m.index, 'url'); done = r.bad; continue; }
+      if (r.bad !== undefined) { notLiteral(m.index, 'url()'); done = r.bad; continue; }
       done = r.end;
       if (r.value && !computedArg(r.value, m.index, 'url')) specs.add(r.value, lineAt(m.index), 'asset');
     }
@@ -634,58 +645,33 @@ export function styleSpecifiers(src, { sass = false } = {}) {
           j = s.end;
           continue;
         }
-        // Sass load-css($url, $with: (...)): the configuration map is values for the loaded module, not paths.
-        if (fn === 'load-css' && paths.length && /^\$with[ \t\n\r\f]*:/.test(text.slice(j, j + 32))) {
-          j = skipSpace(text.indexOf(':', j) + 1, stop);
-          if (text[j] !== '(') { state = 'bad'; break; }
-          let depth = 0;
-          while (j < stop) {
-            const ch = text[j];
-            if (ch === '"' || ch === "'") { const s = readString(j); if (!s) { j = stop; break; } j = s.end; continue; }
-            if (ch === '(') depth++;
-            else if (ch === ')' && --depth === 0) { j++; break; }
-            j++;
-          }
-          if (depth > 0) break; // unterminated or past the bound
-          continue;
-        }
         CSS_NUMBER.lastIndex = j;
         const num = CSS_NUMBER.exec(text);
         if (num) { j += num[0].length; continue; }
         const head = /^(?:(type|format)|url)\(/i.exec(text.slice(j, j + 8));
-        if (head) {
-          j += head[0].length;
-          if (head[1]) {
-            // type("image/png") / format("woff2"): a quoted string, not a path.
-            j = skipSpace(j, stop);
-            const s = text[j] === '"' || text[j] === "'" ? readString(j) : null;
-            if (!s) { state = 'bad'; break; }
-            j = skipSpace(s.end, stop);
-            if (text[j] !== ')') { state = j >= stop ? 'bound' : 'bad'; break; }
-            j++;
-            continue;
-          }
-          const r = readUrl(j, stop);
-          if (r.bound) break;
-          if (r.bad !== undefined) { state = 'bad'; j = r.bad; break; }
-          if (r.value) paths.push(r.value);
-          j = r.end;
+        if (!head) { state = 'bad'; break; }
+        j += head[0].length;
+        if (head[1]) {
+          // type("image/png") / format("woff2"): a quoted string, not a path.
+          j = skipSpace(j, stop);
+          if (j >= stop) break;
+          const s = text[j] === '"' || text[j] === "'" ? readString(j) : null;
+          if (!s) { state = 'bad'; break; }
+          j = skipSpace(s.end, stop);
+          if (text[j] !== ')') { state = j >= stop ? 'bound' : 'bad'; break; }
+          j++;
           continue;
         }
-        state = 'bad';
-        break;
+        const r = readUrl(j, stop);
+        if (r.bound) break;
+        if (r.bad !== undefined) { state = 'bad'; j = r.bad; break; }
+        if (r.value) paths.push(r.value);
+        j = r.end;
       }
       done = j;
       if (state === 'bound') { bound(m.index, `${fn}()`); break; }
-      if (state === 'bad') { notLiteral(m.index, fn); continue; }
-      // Less data-uri("image/png", "x.png"): the first string may be the MIME type.
-      if (fn === 'data-uri' && paths.length > 1 && MIME_TYPE.test(paths[0])) paths.shift();
-      // load-css() and the Less file functions read the file named by their argument: it must be a literal.
-      const reads = fn === 'load-css' || fn === 'data-uri' || fn.startsWith('image-') && fn !== 'image-set';
-      if (reads && !paths.length) {
-        problems.push({ line: lineAt(m.index), rule: 'non-literal-import', message: `${fn}() with a computed argument cannot be checked; pass a literal string` });
-      }
-      for (const s of paths) if (!computedArg(s, m.index, fn)) specs.add(s, lineAt(m.index), fn === 'load-css' ? 'style' : 'asset');
+      if (state === 'bad') { notLiteral(m.index, `${fn}()`); continue; }
+      for (const s of paths) if (!computedArg(s, m.index, fn)) specs.add(s, lineAt(m.index), 'asset');
     }
   }
   return { specs: specs.list, problems };
@@ -772,6 +758,31 @@ export function srcsetUrls(value) {
     if (descriptor && !/^\d+(?:\.\d+)?[wx]$/.test(descriptor)) return null;
     i = k + 1;
   }
+}
+
+const STYLE_LANG = /[\s"']lang[\t\n\f\r ]*=[\t\n\f\r ]*["']?[\t\n\f\r ]*(?:scss|sass|less|stylus|styl|postcss|pcss)\b/i;
+const STYLE_TYPE = /[\s"']type[\t\n\f\r ]*=[\t\n\f\r ]*["']?[\t\n\f\r ]*text\/(?:scss|sass|less|stylus|styl)\b/i;
+const LINK_REL = /[\s"']rel[\t\n\f\r ]*=[\t\n\f\r ]*["']?[^"'>]*stylesheet\/(?:scss|sass|less|stylus|styl)\b/i;
+
+/**
+ * A backstop next to the markup subset: <style lang="scss|sass|less|stylus|postcss"> (Vue/Svelte style),
+ * <style type="text/less"> and <link rel="stylesheet/less"> mark preprocessor source (`stack`). Each tag is
+ * read up to its first > within the start-tag bound, so the scan is linear.
+ */
+export function preprocessorMarkupProblems(src) {
+  const out = [];
+  const lines = lineStarts(src);
+  let done = 0;
+  for (const m of src.matchAll(/<(style|link)(?=[\s/>])/gi)) {
+    if (m.index < done) continue;
+    const end = src.indexOf('>', m.index);
+    const stop = end < 0 || end - m.index > MARKUP_LIMITS.tag ? Math.min(src.length, m.index + MARKUP_LIMITS.tag) : end;
+    done = stop;
+    const tag = src.slice(m.index + m[0].length, stop);
+    const hit = m[1].toLowerCase() === 'style' ? STYLE_LANG.test(tag) || STYLE_TYPE.test(tag) : LINK_REL.test(tag);
+    if (hit) out.push({ line: lineOf(lines, m.index), rule: 'stack', message: `<${m[1].toLowerCase()}> marks preprocessor source: ${PREPROCESSOR_MESSAGE}` });
+  }
+  return out;
 }
 
 /**
@@ -1114,10 +1125,10 @@ export function splitBare(spec) {
   return { name, subpath: rest.length ? `./${rest.join('/')}` : '.' };
 }
 
-// Conditions Node's resolver uses (Node 26), and those for CSS package imports (Sass pkg:, ~).
+// Conditions Node's resolver uses (Node 26), and those for CSS package imports (a bare name or ~ in @import).
 export const IMPORT_CONDITIONS = Object.freeze(['node', 'import', 'module-sync', 'node-addons', 'default']);
 export const REQUIRE_CONDITIONS = Object.freeze(['node', 'require', 'module-sync', 'node-addons', 'default']);
-export const STYLE_CONDITIONS = Object.freeze(['sass', 'style', 'import', 'default']);
+export const STYLE_CONDITIONS = Object.freeze(['style', 'import', 'default']);
 const INVALID_TARGET = Symbol('invalid target');
 // A ".", ".." or "node_modules" segment, or an empty one (also percent-encoded): Node refuses these.
 const badSegment = s => /(?:^|[\\/])(?:\.{1,2}|node_modules)?(?:[\\/]|$)/i.test(decodeSafe(s));
@@ -1264,11 +1275,8 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
   };
   if (kind === 'asset' || kind === 'style' || kind === 'glob') {
     if (kind === 'style') {
-      if (/^\$|#\{|@\{/.test(spec)) return { rule: 'non-literal-import', message: `${spec}: a style import built from a variable or interpolation cannot be checked; write the path` };
-      if (/^sass:/i.test(spec)) return null;
-      if (/^pkg:/i.test(spec)) return checkBare(ctx, project, spec.slice(4), STYLE_CONDITIONS);
       if (spec.startsWith('~')) return checkBare(ctx, project, spec.slice(1), STYLE_CONDITIONS);
-      // Sass and Less also look a bare name up as a package: if it names a workspace package, check it as one.
+      // CSS bundlers look a bare name up as a package: if it names a workspace package, check it as one.
       if (ctx.byLower.has(splitBare(spec)?.name.toLowerCase())) return checkBare(ctx, project, spec, STYLE_CONDITIONS);
     }
     if (kind === 'glob') {
@@ -1346,6 +1354,7 @@ function dependencySpecProblems(ctx, file, pkg, project) {
     if (!deps || typeof deps !== 'object' || Array.isArray(deps)) { bad(`${field} must be an object`); continue; }
     for (const [name, spec] of Object.entries(deps)) {
       if (!PACKAGE_NAME.test(name)) { bad(`${field}: ${JSON.stringify(name.slice(0, 60))} is not a package name`); continue; }
+      if (PREPROCESSOR_PACKAGES.has(name.toLowerCase())) { out.push({ file, line: 1, rule: 'stack', message: `${field}.${name}: ${PREPROCESSOR_MESSAGE}` }); continue; }
       const target = ctx.byLower.get(name.toLowerCase());
       if (typeof spec !== 'string') { bad(`${field}.${name} must be a version string`); continue; }
       if (target) {
@@ -1607,6 +1616,10 @@ export function turboConfigProblems(cfg, isRoot) {
     if (!task || typeof task !== 'object' || Array.isArray(task)) { out.push(`tasks.${name} is not an object`); continue; }
     for (const key of Object.keys(task)) if (!TASK_KEYS.has(key)) out.push(`tasks.${name}.${key} is not allowed (no env, passThroughEnv or other settings)`);
     const bare = name.includes('#') ? name.split('#')[1] : name;
+    if (!isRoot && name.includes('#')) out.push(`tasks.${name}: a project turbo.json names its own tasks only (no package#task)`);
+    if (!isRoot && STANDARD_TASKS.has(bare)) {
+      for (const key of Object.keys(task)) if (key !== 'outputs' && key !== 'outputLogs') out.push(`tasks.${name}.${key}: a project turbo.json may only add outputs to ${[...STANDARD_TASKS].join('/')}; dependsOn, inputs and cache come from the root turbo.json`);
+    }
     if (bare === 'check' && Object.hasOwn(task, 'cache') && task.cache !== false) out.push(`tasks.${name}: check must never be cached`);
     if (task.inputs !== undefined) {
       if (!Array.isArray(task.inputs) || !task.inputs.length || task.inputs.every(p => typeof p === 'string' && p.startsWith('!'))) out.push(`tasks.${name}.inputs must list files; an empty or all-negated list makes every run a cache hit`);
@@ -1745,6 +1758,10 @@ export function checkRepo(root, { git } = {}) {
         if (dirname(file) !== project.dir) problems.push({ file, line: 1, rule: 'turbo-config', message: 'turbo config belongs at the project root' });
         continue;
       }
+      if (PREPROCESSOR_EXT.has(ext)) {
+        problems.push({ file, line: 1, rule: 'file-type', message: PREPROCESSOR_MESSAGE });
+        continue;
+      }
       if (!SCRIPT_EXT.has(ext) && !STYLE_EXT.has(ext) && !MARKUP_EXT.has(ext)) {
         if (!isInertFile(name)) {
           problems.push({ file, line: 1, rule: 'file-type', message: `${ext || name} files are not read by the boundary check and are not known to be inert; extend tools/boundaries.mjs first` });
@@ -1755,8 +1772,11 @@ export function checkRepo(root, { git } = {}) {
       const src = readFileSync(fileAbs, 'utf8');
       let found;
       if (SCRIPT_EXT.has(ext)) found = scriptSpecifiers(src);
-      else if (STYLE_EXT.has(ext)) found = styleSpecifiers(src, { sass: ext === '.sass' });
-      else found = markupSpecifiers(src, { svg: ext === '.svg' });
+      else if (STYLE_EXT.has(ext)) found = styleSpecifiers(src);
+      else {
+        found = markupSpecifiers(src, { svg: ext === '.svg' });
+        for (const p of preprocessorMarkupProblems(src)) problems.push({ file, ...p });
+      }
       for (const p of found.problems.slice(0, MAX_FILE_PROBLEMS)) problems.push({ file, ...p });
       if (found.problems.length > MAX_FILE_PROBLEMS) problems.push({ file, line: found.problems[MAX_FILE_PROBLEMS].line, rule: found.problems[MAX_FILE_PROBLEMS].rule, message: `${found.problems.length - MAX_FILE_PROBLEMS} more problem(s) in this file not listed` });
       for (const s of found.specs) {

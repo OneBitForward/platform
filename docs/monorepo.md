@@ -142,7 +142,7 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 - A deep import: another project's subpath that its `package.json` `exports` does not make public. Resolution follows Node's algorithm:
   - An exact key wins, even when its target is `null`.
   - Otherwise the best one-star pattern wins: the longest prefix, then the longest key.
-  - Conditions: `node`, `import`, `module-sync`, `node-addons` and `default` for imports, `require` instead of `import` for `require()` calls, and `sass`, `style`, `import` and `default` for CSS package imports.
+  - Conditions: `node`, `import`, `module-sync`, `node-addons` and `default` for imports, `require` instead of `import` for `require()` calls, and `style`, `import` and `default` for CSS package imports (a bare name or `~name` in `@import`).
   - A selected `null` means unavailable.
   - `tools/test/boundaries-resolve.test.mjs` asks Node's own resolver every case.
   - One difference from Node is deliberate: without `exports`, only the package root is public.
@@ -158,12 +158,12 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 - A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
   - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
-  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options, across lines), `url()`, `image-set()`, `image()`, `cross-fade()`, `src()`, Sass `load-css()` and Less `data-uri()`/`image-size()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`). `url()` holds exactly one quoted string or one plain URL token (letters, digits and `. _ ~ : / ? # % = & , ; - [ ]`), with optional spaces. A file function's arguments may be only quoted strings (each one checked as a path; the first string of Less `data-uri()` may be a MIME type), numbers and `1x`/`2dppx`/`300dpi`/`50%` descriptors, `type("…")`/`format("…")`, nested `url(…)`, and Sass `load-css()`'s `$with: (…)` map. Anything else (`+` concatenation, a function call such as `unquote()` or `e()`, `~"…"`, a variable, interpolation, `var()` or a comment) fails (`non-literal-import`).
+  - CSS `@import`, `url()`, `image-set()`, `-webkit-image-set()`, `image()`, `cross-fade()` and `src()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`). `@import` takes one quoted string or one `url()`, then optional `layer`, `supports()` or media, up to `;`; anything else fails (`non-literal-import`). `url()` holds exactly one quoted string or one plain URL token (letters, digits and `. _ ~ : / ? # % = & , ; - [ ]`), with optional spaces. A file function's arguments may be only quoted strings (each one checked as a path), numbers and `1x`/`2dppx`/`300dpi`/`50%` descriptors, `type("…")`/`format("…")` and nested `url(…)`. Anything else (`+` concatenation, a function call, `~"…"`, a `$variable`, `#{…}` or `@{…}` interpolation, `var()` or a comment) fails (`non-literal-import`).
 - Absolute (site-root) paths (`absolute-path`). Where `/` points depends on the server, so they fail everywhere except a product prototype, where only `/ds/<file>` is allowed.
 - Imports it cannot check, which fail closed:
-  - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()`, `import.meta.glob()`, `new Worker()`, `importScripts()`, `addModule()`, `serviceWorker.register()` or Sass `load-css()` with a computed argument, a Sass/Less variable or interpolation in a style import, and an unreadable `/// <reference>`;
+  - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()`, `import.meta.glob()`, `new Worker()`, `importScripts()`, `addModule()`, or `serviceWorker.register()` with a computed argument, and an unreadable `/// <reference>`;
   - `require` used as a value, `module[...]`, `module.constructor`, and calls of `arguments[n]` (the CommonJS wrapper's `require`);
-  - `createRequire`, `_load`, `getBuiltinModule`, `process.dlopen`, `process.binding`, `eval()`, `Function()`, any import of `node:module`, and Less `@plugin` (`unsafe-loader`);
+  - `createRequire`, `_load`, `getBuiltinModule`, `process.dlopen`, `process.binding`, `eval()`, `Function()`, and any import of `node:module` (`unsafe-loader`);
   - HTML built from strings: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, computed `document[...]`, `srcdoc`, `setHTMLUnsafe`, `createContextualFragment`, `DOMParser`'s `parseFromString` (`html-sink`);
   - `http:`, `https:`, `data:` and `blob:` imports.
 
@@ -210,8 +210,19 @@ The design system's own gallery and sample markup are inside the subset, so the 
   - `inputs` that exclude everything;
   - a cached `check`, or `check` outputs;
   - package configs that do not extend `["//"]`;
+  - a package config that sets anything but `outputs` (and `outputLogs`) on `build`, `check`, `lint` or `test`, or names a `package#task`: `dependsOn`, `inputs`, `cache`, `env` and `passThroughEnv` of the standard tasks come only from the root `turbo.json`. A package may add tasks of its own. (The design system needs a package config to declare its build outputs, so package configs stay, narrowed.)
   - unknown keys, or a `turbo` key in `package.json`;
   - a committed `.turbo/` folder anywhere, a root `turbo.lock`, or a `microfrontends.json`.
+
+**Stylesheets: plain CSS only**
+
+The platform's stylesheets are plain CSS, with `@layer` and custom properties. Sass, Less, Stylus and PostCSS source is not part of the stack:
+
+- `.scss`, `.sass`, `.less`, `.styl`, `.stylus`, `.pcss` and `.postcss` files anywhere in a project fail (`file-type`), whatever they hold.
+- A `sass`, `sass-embedded`, `node-sass`, `dart-sass`, `less` or `stylus` dependency in any `package.json`, the root included, fails (`stack`).
+- In markup, `<style lang="scss|sass|less|stylus|postcss">` (Vue/Svelte style), `<style type="text/less">` and `<link rel="stylesheet/less">` fail (`stack`).
+
+Adding a preprocessor needs an architecture decision by the Director, plus an extension of the boundary check that reads its syntax, reviewed by the security gate. Preprocessors resolve imports, load paths and functions the plain-CSS scanner does not model.
 
 **Files and conformance**
 

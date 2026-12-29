@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MAX_CYCLES, parseJsonc, scriptSpecifiers, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
+import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
 import { baseRepo, cleanup, linearBudget, SCRIPTS, TURBO } from './helpers.mjs';
 
 after(cleanup);
@@ -135,95 +135,100 @@ describe('file listing and types (R2)', () => {
   });
 });
 
-describe('CSS, Sass and Less (R2e, C3)', () => {
+describe('plain CSS (R2e, C3; round 5: no preprocessors)', () => {
   const css = 'products/a/src/s.css';
   it('CSS escapes are undone', () => {
     expectRule(withFile(css, '@import "\\2e\\2e/\\2e\\2e/b/src/s.css";\n'), css, 'outside-project');
     expectRule(withFile(css, '.x { background: \\75rl(../../b/i.png) }\n'), css, 'outside-project');
     expectRule(withFile(css, '.x { background: url("\\2e\\2e /\\2e\\2e /b/i.png") }\n'), css, 'outside-project');
+    expectRule(withFile(css, '@\\69mport "../../b/s.css";\n'), css, 'outside-project');
     assert.equal(decodeCssEscapes('\\2e\\2e /\\41 \\"x\\\ny\\'), '../A"xy');
     assert.equal(decodeCssEscapes('\\110000'), '\uFFFD');
   });
-  it('image-set() strings are read', () => {
-    expectRule(withFile(css, 'a{background:image-set("../../b/src/i.png" 1x)}\n'), css, 'outside-project');
-    expectRule(withFile(css, "a{background:-webkit-image-set(url(./a.png) 1x, '../../b/i.png' 2x)}\n"), css, 'outside-project');
-  });
-  it('Sass @use/@forward/@import and Less @import (options) are read', () => {
-    expectRule(withFile('products/a/src/s.scss', "@use '../../b/src/vars';\n"), 'products/a/src/s.scss', 'outside-project');
-    expectRule(withFile('products/a/src/s.scss', "@forward \"../../b/src/vars\" show x;\n"), 'products/a/src/s.scss', 'outside-project');
-    expectRule(withFile('products/a/src/s.scss', "@import 'ok', '../../b/x';\n"), 'products/a/src/s.scss', 'outside-project');
-    expectRule(withFile('products/a/src/s.sass', '@import ../../b/x\n'), 'products/a/src/s.sass', 'outside-project');
-    expectRule(withFile('products/a/src/s.less', '@import (reference) "../../b/x.less";\n'), 'products/a/src/s.less', 'outside-project');
-    expectRule(withFile('products/a/src/s.scss', "@use 'pkg:@x/b';\n"), 'products/a/src/s.scss', 'product-to-product');
-    expectRule(withFile('products/a/src/s.scss', "@use '~@x/ui/src/internal';\n"), 'products/a/src/s.scss', 'deep-import');
-    clean(withFile('products/a/src/s.scss', "@use 'sass:math';\n@use 'vars';\n@use 'pkg:@x/ui';\n@import url(./x.css);\n"));
-    assert.deepEqual([...new Set(styleSpecifiers('@import (css) url("x.css");').specs.map(s => s.spec))], ['x.css']);
-  });
-  it('statements across lines, comments, load-css() and file functions are read (C3, B2 item 5)', () => {
-    const scss = 'products/a/src/s.scss';
-    for (const src of ["@import\n'../../b/s.css';\n", "@use\n  '../../b/s';\n", "@import/* ; */'../../b/s.css';\n", "@use 'sass:meta';\na{@include meta.load-css('../../b/s');}\n", "a{@include m.load-css(\"../../b/s\", $with: (a: 1));}\n",
-      "a{background: image('../../b/i.png')}\n", "a{background: src('../../b/i.png')}\n", ".a{b: data-uri('../../b/i.png')}\n", "a{b:cross-fade('../../b/i.png' 50%, 'x.png')}\n", "@import 'x;', '../../b/s';\n"]) {
-      expectRule(withFile(scss, src), scss, 'outside-project');
+  it('@import takes one string or url(), then layer, supports() or media', () => {
+    for (const src of ["@import '../../b/s.css';\n", '@import url(../../b/s.css) layer(x);\n', '@import url("../../b/s.css") supports(display: grid) screen;\n', "@import\n'../../b/s.css';\n", "@import/* ; */'../../b/s.css';\n", '@IMPORT "../../b/s.css"']) {
+      expectRule(withFile(css, src), css, 'outside-project');
     }
-    for (const src of ["@use \"#{$x}\";\n", '@import $x;\n', '@import "@{dir}/x.less";\n', 'a{@include meta.load-css($url);}\n']) {
-      expectRule(withFile(scss, src), scss, 'non-literal-import');
+    for (const src of ['@import a.css, ../../b/c.css;\n', '@import ../../b/c.css;\n', '@import $x;\n', '@import @theme;\n', '@import (css) url(../../b/x.css);\n', '@import "#{$x}.css";\n', '@import "@{d}/x.css";\n',
+      '@import "a.css" #{$m};\n', '@import "a.css" $m;\n', '@import url(a.css + b);\n']) {
+      expectRule(withFile(css, src), css, 'non-literal-import');
     }
-    expectRule(withFile(scss, "@use '@x/b';\n"), scss, 'product-to-product');
-    expectRule(withFile(scss, "@use '@x/ui/src/internal';\n"), scss, 'deep-import');
-    expectRule(withFile('products/a/src/s.less', '@import @theme;\n'), 'products/a/src/s.less', 'non-literal-import');
-    clean(withFile(scss, "@use '@x/ui';\n@use 'partials/x';\n"));
-    expectRule(withFile('products/a/src/s.less', '@plugin "./p.js";\n'), 'products/a/src/s.less', 'unsafe-loader');
-    expectRule(withFile('products/a/src/s.less', '@PLUGIN "./p.js";\n'), 'products/a/src/s.less', 'unsafe-loader');
-  });
-  it('url() and file functions with a variable, interpolation or var() fail (F2)', () => {
-    const cases = {
-      'products/a/src/s.less': ['@b: "../b";\na{background:url("@{b}/x.png")}\n', '@b: "../b/x.png";\na{background:url(@b)}\n', 'a{background:data-uri("@{b}/x.png")}\n', 'a{background:data-uri(@b)}\n', 'a{width:image-size(@b)}\n', 'a{width:image-width(@b)}\n', 'a{height:image-height(@b)}\n'],
-      'products/a/src/s.scss': ['$b: "../b";\na{background:url("#{$b}/x.png")}\n', 'a{background:url($b)}\n'],
-      'products/a/src/s.css': ['a{background:url(var(--img))}\n', 'a{background:url( var(--img) )}\n'],
-    };
-    for (const [file, list] of Object.entries(cases)) for (const src of list) expectRule(withFile(file, src), file, 'non-literal-import');
-    clean(withFile('products/a/src/s.css', ':root{--img:url(./a.png)}\na{background:var(--img);mask:url(#m)}\n'));
+    expectRule(withFile(css, "@import '@x/b/s.css';\n"), css, 'product-to-product');
+    expectRule(withFile(css, "@import '~@x/ui/src/internal';\n"), css, 'deep-import');
+    clean(withFile(css, '@import "./x.css" layer(base);\n@import url(y.css) screen and (min-width: 1px);\n@import "@x/ui/icons/a.css";\n'));
+    assert.deepEqual(styleSpecifiers('@import url("x.css");').specs.map(s => s.spec), ['x.css', 'x.css']);
   });
   it('url() holds exactly one quoted string or one plain URL (round 4, H2)', () => {
-    const cases = {
-      'products/a/src/s.scss': ['a{b:url("x" + "/../../b/x.png")}\n', 'a{b:url(x+"/../../b/x.png")}\n', 'a{b:url(str-slice("../b/x.png", 1))}\n', 'a{b:url(unquote("../b/x.png"))}\n', 'a{b:URL("ok" + $x)}\n', '$b:"../b/x.png";a{b:url(\\24 b)}\n'],
-      'products/a/src/s.less': ['a{b:url(e("../b/x.png"))}\n', 'a{b:url(~"../b/x.png")}\n', '@b:"../b";a{b:url(@{b}/x.png)}\n', '@b:"../b/x.png";a{b:url(/**/@b)}\n'],
-      'products/a/src/s.css': ['a{b:url("ok.png" "../b/x.png")}\n', 'a{b:url(ok.png ../b/x.png)}\n', 'a{b:url("ok.png" x)}\n'],
-    };
-    for (const [file, list] of Object.entries(cases)) for (const src of list) expectRule(withFile(file, src), file, 'non-literal-import');
-    assert.match(styleSpecifiers('a{b:url("x" + "y")}').problems[0].message, /one quoted string or plain URL/);
+    for (const src of ['a{b:url("x" + "/../../b/x.png")}\n', 'a{b:url(x+"/../../b/x.png")}\n', 'a{b:url(str-slice("../b/x.png", 1))}\n', 'a{b:url(unquote("../b/x.png"))}\n', 'a{b:URL("ok" + $x)}\n',
+      'a{b:url(\\24 b)}\n', 'a{b:url(e("../b/x.png"))}\n', 'a{b:url(~"../b/x.png")}\n', 'a{b:url(@{b}/x.png)}\n', 'a{b:url(/**/@b)}\n', 'a{b:url(#{$b})}\n',
+      'a{b:url("ok.png" "../b/x.png")}\n', 'a{b:url(ok.png ../b/x.png)}\n', 'a{b:url("ok.png" x)}\n', 'a{background:url(var(--img))}\n', 'a{background:url( var(--img) )}\n',
+      'a{b:url("#{$b}/x.png")}\n', 'a{b:url("@{b}/x.png")}\n', 'a{b:url($b)}\n']) {
+      expectRule(withFile(css, src), css, 'non-literal-import');
+    }
+    assert.match(styleSpecifiers('a{b:url("x" + "y")}').problems[0].message, /one quoted string or plain url\(\)/);
     assert.deepEqual(styleSpecifiers('a{b:url( "a.png" );c:url(b.png?x=1&y=2#f);d:url();e:my-url(x y)}').problems, []);
     assert.deepEqual(styleSpecifiers('a{b:url( "a.png" );c:url(b.png?x=1&y=2#f)}').specs.map(s => s.spec), ['a.png', 'b.png?x=1&y=2#f']);
+    clean(withFile(css, ':root{--img:url(./a.png)}\na{background:var(--img);mask:url(#m)}\n'));
   });
   it('every file-function argument is in the grammar, and every string is a path (round 4, H2)', () => {
-    const cases = {
-      'products/a/src/s.scss': ['$b:"../b/x.png";a{b:image-set($b 1x)}\n', 'a{b:image-set("a.png" + $x 1x)}\n', 'a{b:-webkit-image-set($b 1x)}\n', 'a{b:image("ok" +1)}\n',
-        '@use "sass:meta";a{@include meta.load-css($u, $with: (a: 1))}\n', '@use "sass:meta";a{@include meta.load-css("ok", (a: "../b"))}\n', 'a{b:image-set("a.png" type($t))}\n'],
-      'products/a/src/s.less': ['@b:"../b/x.png";a{b:data-uri("image/png", @b)}\n', 'a{b:image-width(~"../b/x.png")}\n', 'a{b:data-uri(e("../b/x.png"))}\n', 'a{b:image-size()}\n'],
-      'products/a/src/s.css': ['a{b:image-set(var(--x) 1x)}\n', 'a{b:cross-fade(image("a.png"), url(b.png))}\n', 'a{b:image-set("a.png" type("image/png" x))}\n', 'a{b:image-set("a.png" 1xx)}\n'],
-    };
-    for (const [file, list] of Object.entries(cases)) for (const src of list) expectRule(withFile(file, src), file, 'non-literal-import');
-    const outside = {
-      'products/a/src/s.less': ['a{b:data-uri("image/png", "../../b/x.png")}\n', 'a{b:data-uri("image/png","../../b/x.png")}\n', 'a{b:data-uri("../../b/x.png", "x.png")}\n'],
-      'products/a/src/s.css': ['a{b:image-set("a.png" 1x, "../../b/x.png" 2x)}\n', 'a{b:cross-fade(url(a.png) 50%, url(../../b/x.png))}\n', 'a{b:image-set(url("a.png") 1x, url(../../b/x.png) 2dppx)}\n'],
-      'products/a/src/s.scss': ['@use "sass:meta";a{@include meta.load-css("../../b/s", $with: (a: 1))}\n'],
-    };
-    for (const [file, list] of Object.entries(outside)) for (const src of list) expectRule(withFile(file, src), file, 'outside-project');
-    const ok = 'a{d:image-set("a.png" 1x, url(b.png) 2dppx, "c.avif" type("image/avif"), "d.png" 300dpi);e:cross-fade(url(a.png) 50%, url(b.png));f:src("a.woff2" format("woff2"))}';
+    for (const src of ['a{b:image-set($b 1x)}\n', 'a{b:image-set("a.png" + $x 1x)}\n', 'a{b:-webkit-image-set($b 1x)}\n', 'a{b:image("ok" +1)}\n', 'a{b:image-set("a.png" type($t))}\n',
+      'a{b:image-set(var(--x) 1x)}\n', 'a{b:cross-fade(image("a.png"), url(b.png))}\n', 'a{b:image-set("a.png" type("image/png" x))}\n', 'a{b:image-set("a.png" 1xx)}\n',
+      'a{b:image-set("#{$d}/a.png" 1x)}\n', 'a{b:image(~"../b/x.png")}\n', 'a{b:image-set(url(@b) 1x)}\n']) {
+      expectRule(withFile(css, src), css, 'non-literal-import');
+    }
+    for (const src of ["a{background: image('../../b/i.png')}\n", "a{background: src('../../b/i.png')}\n", "a{b:cross-fade('../../b/i.png' 50%, 'x.png')}\n", 'a{b:image-set("a.png" 1x, "../../b/x.png" 2x)}\n',
+      'a{b:cross-fade(url(a.png) 50%, url(../../b/x.png))}\n', 'a{b:image-set(url("a.png") 1x, url(../../b/x.png) 2dppx)}\n', "a{background:-webkit-image-set(url(./a.png) 1x, '../../b/i.png' 2x)}\n"]) {
+      expectRule(withFile(css, src), css, 'outside-project');
+    }
+    const ok = 'a{c:image-set("z.png" 1X, "y.png" 1e1dpi);d:image-set("a.png" 1x, url(b.png) 2dppx, "c.avif" type("image/avif"), "d.png" 300dpi);e:cross-fade(url(a.png) 50%, url(b.png));f:src("a.woff2" format("woff2"))}';
     assert.deepEqual(styleSpecifiers(ok).problems, []);
-    assert.deepEqual(styleSpecifiers(ok).specs.map(s => s.spec).sort(), ['a.png', 'a.woff2', 'b.png', 'c.avif', 'd.png']);
-    assert.deepEqual(styleSpecifiers('a{b:data-uri("image/svg+xml;charset=utf-8", "a.svg")}').specs.map(s => s.spec), ['a.svg']);
-    assert.deepEqual(styleSpecifiers('a{@include meta.load-css("x", $with: (a: 1, b: "y", c: (d: 2)))}').specs.map(s => s.spec), ['x']);
-    assert.deepEqual(styleSpecifiers('a{@include meta.load-css("x", $with:(a: (1)').problems.map(p => p.rule), ['input']);
-    assert.deepEqual(styleSpecifiers('a{@include meta.load-css("x", $with: a)}').problems.map(p => p.rule), ['non-literal-import']);
+    assert.deepEqual(styleSpecifiers(ok).specs.map(s => s.spec).sort(), ['a.png', 'a.woff2', 'b.png', 'c.avif', 'd.png', 'y.png', 'z.png']);
   });
   it('a statement or function longer than the bound is a problem, not a skip (B2 item 5)', () => {
-    const css = 'products/a/src/s.css';
-    for (const src of [`@import ${' '.repeat(5000)}'../../b/s.css';\n`, `a{background:url(${' '.repeat(5000)}../../b/x.png)}\n`, `a{background:image-set(${' '.repeat(5000)}'../../b/x.png' 1x)}\n`, `a{b:m.load-css('x', $with: (${'('.repeat(5000)}))}\n`, `@import '${'a'.repeat(5000)}`]) {
+    for (const src of [`@import ${' '.repeat(5000)}'../../b/s.css';\n`, `@import 'a.css' ${' '.repeat(5000)};\n`, `@import url(${' '.repeat(5000)}a.css);\n`, `a{background:url(${' '.repeat(5000)}../../b/x.png)}\n`,
+      `a{background:image-set(${' '.repeat(5000)}'../../b/x.png' 1x)}\n`, `a{b:image-set("a" type(${' '.repeat(5000)}"x"))}\n`, `@import '${'a'.repeat(5000)}`, 'a{b:image-set("a.png" 1x']) {
       expectRule(withFile(css, src), css, 'input');
     }
-    // The Sass indented syntax ends a statement at the newline: a long file without semicolons is fine.
-    clean(withFile('products/a/src/s.sass', `@use 'vars'\n${'.a\n  color: red\n'.repeat(1000)}`));
+    clean(withFile(css, '@import "a.css"'));
+  });
+});
+
+describe('no stylesheet preprocessors (round 5)', () => {
+  it('.scss, .sass, .less, .styl and .pcss files are refused as file-type, whatever they hold', () => {
+    for (const ext of ['scss', 'sass', 'less', 'styl', 'stylus', 'pcss', 'postcss', 'SCSS']) {
+      expectRule(withFile(`products/a/src/s.${ext}`, '.a { color: red; }\n'), `products/a/src/s.${ext}`, 'file-type');
+      expectRule(baseRepo({ [`packages/ui/src/s.${ext}`]: '' }), `packages/ui/src/s.${ext}`, 'file-type');
+    }
+    assert.match(checkRepo(withFile('products/a/src/s.scss', '')).problems.find(p => p.rule === 'file-type').message, /preprocessors are not part of the stack; write plain CSS/);
+  });
+  it('the gate reproductions are refused before any Sass is read', () => {
+    const f1 = withFile('products/a/src/s.scss', '@use "sass:meta";\n.a { @include meta.load-css("theme", $with: (bg: image-set("../../b/src/x.png" 1x))); }\n');
+    expectRule(f1, 'products/a/src/s.scss', 'file-type');
+    expectRule(withFile('products/a/src/s.sass', '@import theme, ../../b/src/evil\n'), 'products/a/src/s.sass', 'file-type');
+  });
+  it('a preprocessor dependency fails (stack), in a project or the root', () => {
+    for (const name of ['sass', 'sass-embedded', 'less', 'stylus', 'node-sass', 'Sass']) {
+      expectRule(baseRepo({ 'products/a/package.json': pkgA({ devDependencies: { [name]: '1.0.0' } }) }), 'products/a/package.json', 'stack');
+    }
+    expectRule(baseRepo({ 'package.json': { name: 'root', private: true, workspaces: ['packages/*', 'products/*'], devDependencies: { sass: '1.0.0' } } }), 'package.json', 'stack');
+  });
+  it('markup that marks preprocessor source fails (stack)', () => {
+    const html = 'products/a/index.html';
+    for (const src of ['<style lang="scss">a{}</style>', "<style lang='less'>a{}</style>", '<style media="all" lang="postcss">a{}</style>', '<STYLE LANG="Stylus">a{}</STYLE>',
+      '<style type="text/less">a{}</style>', '<link rel="stylesheet/less" href="a.less">']) {
+      expectRule(withFile(html, `${src}\n`), html, 'stack');
+    }
+    clean(withFile(html, '<style lang="en">a{}</style><link rel="stylesheet" href="a.css"><p lang="scss">x</p>\n'));
+    assert.deepEqual(preprocessorMarkupProblems(`<style${' '.repeat(MARKUP_LIMITS.tag + 10)}lang="scss">`), []);
+  });
+  it('the markup backstop is linear', () => {
+    const N = 2 * (1 << 20);
+    for (const input of ['<style '.repeat(N / 7), '<link'.repeat(N / 5) + ' ', `<style ${'a'.repeat(N)}`]) {
+      linearBudget();
+      const start = performance.now();
+      preprocessorMarkupProblems(input);
+      assert.ok(performance.now() - start < linearBudget());
+    }
   });
 });
 
@@ -271,14 +276,25 @@ describe('turbo config (R3)', () => {
     assert.notDeepEqual(problems({ extends: ['//'], tasks: { check: { cache: true } } }, false), []);
     assert.notDeepEqual(problems({ extends: ['//'], tasks: { '@x/a#check': { cache: true } } }, false), []);
     assert.notDeepEqual(problems({ extends: ['//'], tasks: { check: { outputs: ['x'] } } }, false), []);
-    assert.deepEqual(problems({ extends: ['//'], tasks: { check: { cache: false }, build: { outputs: ['dist/**'] } } }, false), []);
+    assert.deepEqual(problems({ extends: ['//'], tasks: { build: { outputs: ['dist/**'] } } }, false), []);
   });
   it('inputs and outputs stay in the project, and inputs cannot exclude everything', () => {
     for (const task of [{ inputs: [] }, { inputs: ['!**'] }, { inputs: 'x' }, { inputs: ['../x'] }, { inputs: ['/etc/x'] }, { inputs: ['!../x'] }, { outputs: ['../../products/b/**'] },
       { outputs: ['/tmp/x'] }, { outputs: ['$TURBO_ROOT$/x'] }, { outputs: ['C:\\x'] }, { env: ['X'] }, { passThroughEnv: ['X'] }, { persistent: true }]) {
       assert.notDeepEqual(problems({ extends: ['//'], tasks: { build: task } }, false), [], JSON.stringify(task));
     }
-    assert.deepEqual(problems({ extends: ['//'], tasks: { build: { inputs: ['$TURBO_DEFAULT$', '!dist/**'], outputs: ['dist/**'] } } }, false), []);
+    assert.deepEqual(problems({ extends: ['//'], tasks: { bundle: { inputs: ['$TURBO_DEFAULT$', '!dist/**'], outputs: ['dist/**'] } } }, false), []);
+  });
+  it('a project config may only add outputs to the standard tasks, and add tasks of its own (round 5)', () => {
+    for (const task of ['build', 'check', 'lint', 'test']) {
+      for (const change of [{ dependsOn: [] }, { inputs: ['src/**'] }, { cache: false }, { env: ['X'] }, { passThroughEnv: ['X'] }]) {
+        const out = problems({ extends: ['//'], tasks: { [task]: change } }, false);
+        assert.ok(out.some(m => /may only add outputs/.test(m)), `${task} ${JSON.stringify(change)}: ${out}`);
+      }
+    }
+    assert.ok(problems({ extends: ['//'], tasks: { '@x/a#build': { outputs: ['dist/**'] } } }, false).some(m => /no package#task/.test(m)));
+    assert.deepEqual(problems({ extends: ['//'], tasks: { build: { outputs: ['dist/**'], outputLogs: 'errors-only' }, bundle: { dependsOn: ['build'], inputs: ['src/**'], outputs: ['out/**'] } } }, false), []);
+    expectRule(baseRepo({ 'products/a/turbo.json': { extends: ['//'], tasks: { test: { dependsOn: [] } } } }), 'products/a/turbo.json', 'turbo-config');
   });
   it('package configs extend the root and set nothing global', () => {
     assert.notDeepEqual(problems({ tasks: {} }, false), []);
