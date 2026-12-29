@@ -5,6 +5,7 @@ This repository owns product code and the shared design system. The rules in the
 - Develop on a feature branch in a git worktree and open a pull request against `main`.
 - CI gates and review rules come from the harness. Do not copy, weaken or bypass them. This repository may only make them stricter.
 - Product decisions and specifications live in [docs/products/](docs/products/portfolio.md), one folder per product. Architecture principles are in [docs/architecture.md](docs/architecture.md). A product's code lives in `products/<name>/`, described in [products/README.md](products/README.md).
+- Dependencies: install from the lockfile only (`npm ci --ignore-scripts`, never `npm install` in CI or scripts), exact versions in every `package.json`, and no release younger than 14 days. Install scripts stay off (`.npmrc`). A package that needs an install script, or a security fix that cannot wait 14 days, is listed in `.studio/dependencies.json` only with the Product Director's approval. See the harness's `docs/product-repos.md` (Dependency policy).
 - Production deploys, schema migrations, spending, public publishing and security exceptions need the Product Director.
 - Keep secrets, customer data and local databases out of Git.
 - The Director's original notes and all harness documentation live in the [studio repository](https://github.com/OneBitForward/studio), not here. Superseded planning documents live in the git history.
