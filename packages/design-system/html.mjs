@@ -154,9 +154,12 @@ function safeId(id, what) {
  * characters. Throws a TypeError for anything else.
  *
  * With { external: false } only same-origin forms pass:
- *   a path ("/health", "health/studio", "./a", "../a"), a query ("?status=fail")
- *   or a fragment ("#checks"). Refused: "//host" (protocol-relative) and any
- *   scheme ("https:", "javascript:", "foo:bar").
+ *   a path ("/health", "health/studio"), a query ("?status=fail") or a
+ *   fragment ("#checks"). Refused: "//host" (protocol-relative), any scheme
+ *   ("https:", "javascript:", "foo:bar"), and a path with "//" anywhere or a
+ *   "." or ".." segment (also as %2e), such as "/.//host" or "../a". A browser
+ *   keeps those same-origin, but a server that echoes one into a Location
+ *   header may not; never echo an href into a redirect.
  * With { external: true } (the default) these also pass:
  *   "http://..." and "https://..." (the scheme must be followed by "//", so
  *   "https:evil.test" is refused) and "mailto:...", plus "//host".
@@ -171,6 +174,9 @@ export function safeHref(value, options) {
   const scheme = /^([^/?#:]*):/.exec(value);
   if (external !== true) {
     if (scheme || value.startsWith('//')) throw new TypeError('A same-origin link must be a path, a ?query or a #fragment; pass external: true for other sites');
+    const end = value.search(/[?#]/);
+    const path = end === -1 ? value : value.slice(0, end);
+    if (path.includes('//') || /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) throw new TypeError('A same-origin link must not contain "//" or a "." or ".." segment in its path');
     return value;
   }
   if (!scheme) return value;
@@ -201,17 +207,22 @@ const badgeHtml = (variant, iconName, label) => `<span${attribute('class', varia
 export const COPY_SIZES = Object.freeze(['sm', 'md', 'lg']);
 export const COPY_TIPS = Object.freeze(['center', 'start', 'end']);
 
-// Text that must never be copied: bidi controls and marks, zero-width and other
-// invisible characters, C0 and C1 controls (tab and an interior line feed are
-// allowed), line and paragraph separators, and a line feed at the end (a pasted
-// trailing newline runs a command in a terminal). dist/copy.js refuses the same.
-// eslint-disable-next-line no-control-regex
-const UNSAFE_COPY = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\n$/;
+// Characters that must never be copied: control characters other than tab and
+// line feed (Cc), format characters such as bidi controls and zero-width joiners
+// (Cf), line and paragraph separators (Zl, Zp), every default-ignorable code
+// point (variation selectors included, so an emoji with U+FE0F is refused) and
+// the blank braille pattern U+2800. dist/copy.js uses the identical pattern.
+const UNSAFE_COPY = /[^\P{Cc}\t\n]|[\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
-/** Throw when text holds a character the copy button refuses. */
-function copyableText(text, what) {
+// True when the last line is empty or only whitespace after a line feed (a pasted
+// trailing newline runs a command in a terminal). trimEnd keeps this linear.
+const endsWithBlankLine = value => value.slice(value.trimEnd().length).includes('\n');
+
+/** Throw when text holds a character the copy button refuses; with lines: false, any line feed. */
+function copyableText(text, what, { lines = true } = {}) {
   const value = String(text);
-  if (UNSAFE_COPY.test(value)) throw new TypeError(`${what} holds a hidden or control character, or ends with a line break; it would not copy what the user sees`);
+  if (UNSAFE_COPY.test(value) || endsWithBlankLine(value)) throw new TypeError(`${what} holds a hidden or control character, or ends with a blank line; it would not copy what the user sees`);
+  if (!lines && value.includes('\n')) throw new TypeError(`${what} has more than one line: many terminals run each line on paste. Pass multiline: true if that is intended`);
   return value;
 }
 
@@ -219,7 +230,8 @@ function copyableText(text, what) {
  * A copy-to-clipboard button. dist/copy.js does the copying. It copies the text
  * of the element whose id is target (that element must carry the
  * data-ob-copy-source attribute and hold text only), or the literal text.
- * Text with hidden or control characters, or a trailing line break, is refused.
+ * Text with hidden or control characters, or a blank last line, is refused;
+ * interior line feeds are allowed here (see command() for commands).
  * iconOnly needs name (the accessible name); a labelled button may add context,
  * read only by screen readers. tip aligns the tooltip: center (default), start
  * or end (use end for a button at the inline end of a row or cell). The button
@@ -247,19 +259,23 @@ export function copyButton(input) {
 
 /**
  * A command with a header label and a copy button (ob-copy) that copies
- * exactly the command text. Needs dist/copy.js.
+ * exactly the command text. Needs dist/copy.js. One line only, unless
+ * multiline: true: many terminals run a pasted multi-line command line by line,
+ * so a second line must be a deliberate choice. The code element then carries
+ * data-ob-copy-multiline, which dist/copy.js requires before copying a line feed
+ * from a command block.
  */
 export function command(text, options) {
-  const { id, label = 'Command', wrap = false } = own(options);
+  const { id, label = 'Command', wrap = false, multiline = false } = own(options);
   safeId(id, 'A command block');
   if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('A command block needs the command text');
-  copyableText(text, 'A command');
+  copyableText(text, 'A command', { lines: multiline === true });
   return `<div${attribute('class', wrap === true ? 'ob-command ob-command--wrap' : 'ob-command')}>
   <div class="ob-command__header">
     <span class="ob-command__label">${escape(label)}</span>
     ${copyButton({ id: `${id}-copy`, target: `${id}-code`, size: 'sm', tip: 'end', context: `command: ${String(label)}` })}
   </div>
-  <pre class="ob-command__pre"><code class="ob-command__code"${attribute('id', `${id}-code`)} data-ob-copy-source>${escape(text)}</code></pre>
+  <pre class="ob-command__pre"><code class="ob-command__code"${attribute('id', `${id}-code`)} data-ob-copy-source${flag('data-ob-copy-multiline', multiline)}>${escape(text)}</code></pre>
 </div>`;
 }
 

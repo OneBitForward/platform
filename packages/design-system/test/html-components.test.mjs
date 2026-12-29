@@ -62,16 +62,46 @@ describe('0.2.0 renderers', () => {
 
   it('refuse copy text and commands with hidden or control characters or a trailing line break', () => {
     const bad = { 'RLO': 'ls\u202e', 'LRI': 'a\u2066', 'PDI': 'a\u2069', 'ZWSP': 'a\u200b', 'ZWJ': 'a\u200d', 'word joiner': 'a\u2060', 'BOM': '\ufeffa', 'NUL': 'a\u0000',
-      'ESC': 'a\u001b[2J', 'DEL': 'a\u007f', 'NEL': 'a\u0085', 'CSI': 'a\u009b', 'CR': 'a\rb', 'trailing LF': 'ls\n', 'two trailing LF': 'a\n\n', 'LS': 'a\u2028', 'PS': 'a\u2029', 'soft hyphen': 'a\u00ad', 'LRM': 'a\u200e', 'ALM': 'a\u061c', 'MVS': 'a\u180e' };
+      'ESC': 'a\u001b[2J', 'DEL': 'a\u007f', 'NEL': 'a\u0085', 'CSI': 'a\u009b', 'CR': 'a\rb', 'trailing LF': 'ls\n', 'two trailing LF': 'a\n\n', 'LS': 'a\u2028', 'PS': 'a\u2029', 'soft hyphen': 'a\u00ad', 'LRM': 'a\u200e', 'ALM': 'a\u061c', 'MVS': 'a\u180e',
+      'blank last line (spaces)': 'a\n  ', 'blank last line (tab)': 'a\n\t', 'whitespace then LF': 'a \n', 'emoji with variation selector': 'ok \u2764\ufe0f', 'VS16 alone': 'a\ufe0f',
+      'combining grapheme joiner': 'a\u034fb', 'Hangul filler': 'a\u3164b', 'halfwidth Hangul filler': 'a\uffa0', 'tag character': 'a\u{e0041}', 'Arabic number sign (Cf)': 'a\u0600', 'braille blank': 'a\u2800b',
+      'invisible times': 'a\u2062b', 'interlinear annotation': 'a\ufff9b', 'Mongolian FVS': 'a\u180bb' };
     for (const [label, text] of Object.entries(bad)) {
       assert.throws(() => command(text, { id: 'c' }), /hidden or control character/, label);
       assert.throws(() => copyButton({ id: 'c', text }), /hidden or control character/, label);
       assert.throws(() => check({ title: 't', command: { id: 'c', text } }), /hidden or control character/, label);
     }
-    for (const ok of ['a\tb', 'npm ci \\\n  --omit=dev', '\nleading', 'café 東京', 'a\u00a0b', '']) {
-      assert.match(command(ok, { id: 'c' }), /ob-command__code/, JSON.stringify(ok));
-      assert.match(copyButton({ id: 'c', text: ok }), /data-ob-copy-text/);
+    for (const ok of ['a\tb', 'npm ci \\\n  --omit=dev', '\nleading', 'café 東京', 'a\u00a0b', '', 'a\nb ', '\u2764 heart', 'a\u2801b']) {
+      assert.match(command(ok, { id: 'c', multiline: true }), /ob-command__code/, JSON.stringify(ok));
+      assert.match(copyButton({ id: 'c', text: ok }), /data-ob-copy-text/); // plain copy text keeps interior line feeds
     }
+  });
+
+  it('render one-line commands unless multiline: true, and mark multi-line ones for copy.js', () => {
+    for (const text of ['npm ci\nnpm test', '\nleading', 'a\nb']) {
+      assert.throws(() => command(text, { id: 'c' }), /more than one line/, JSON.stringify(text));
+      assert.throws(() => command(text, { id: 'c', multiline: 'yes' }), /more than one line/);
+      assert.throws(() => check({ title: 't', command: { id: 'c', text } }), /more than one line/);
+    }
+    const multi = command('npm ci \\\n  --omit=dev', { id: 'm', multiline: true });
+    assert.match(multi, /<code class="ob-command__code" id="m-code" data-ob-copy-source data-ob-copy-multiline>/);
+    assert.doesNotMatch(command('npm ci', { id: 'one' }), /multiline/);
+    assert.throws(() => command('a\n', { id: 'c', multiline: true }), /blank line/);
+    valid(multi);
+    Object.prototype.multiline = true; // eslint-disable-line no-extend-native
+    try {
+      assert.throws(() => command('a\nb', { id: 'c' }), /more than one line/);
+    } finally {
+      delete Object.prototype.multiline;
+    }
+  });
+
+  it('check the blank last line in linear time on 1 MB', () => {
+    const started = performance.now();
+    for (const text of [`a${'\n'.repeat(1024 * 1024)}x`, `a${' \n'.repeat(512 * 1024)}x`, `a${' '.repeat(1024 * 1024)}`]) {
+      try { copyButton({ id: 'c', text }); } catch { /* refused or not, only the time matters */ }
+    }
+    assert.ok(performance.now() - started < 1000);
   });
 
   it('refuse ids that would shadow what the scripts read (DOM clobbering)', () => {
@@ -95,7 +125,7 @@ describe('0.2.0 renderers', () => {
     assert.match(command('x', { id: 'w', wrap: true }), /^<div class="ob-command ob-command--wrap">/);
     assert.match(command('x', { id: 'w', wrap: 'yes' }), /^<div class="ob-command">/);
     // The text is kept exactly (leading newline and markup included) so the copy is exact.
-    assert.match(command('\n<b>&\'"</b>', { id: 'e' }), /<code class="ob-command__code" id="e-code" data-ob-copy-source>\n&lt;b&gt;&amp;&#39;&quot;&lt;\/b&gt;<\/code>/);
+    assert.match(command('\n<b>&\'"</b>', { id: 'e', multiline: true }), /<code class="ob-command__code" id="e-code" data-ob-copy-source data-ob-copy-multiline>\n&lt;b&gt;&amp;&#39;&quot;&lt;\/b&gt;<\/code>/);
     assert.throws(() => command('x', {}), /needs an id/);
     assert.throws(() => command('x', { id: 'a b' }), /needs an id/);
     assert.throws(() => command('x', { id: '1a' }), /needs an id/);
@@ -220,7 +250,11 @@ describe('0.2.0 renderers', () => {
 
   it('accept only safe link targets', () => {
     for (const ok of ['/health', 'health/studio', '#top', '?status=fail', 'https://example.com/a?b=c#d', 'http://localhost:3000/', 'HTTPS://example.com', 'mailto:team@example.com', '//cdn.example.com/x', './a:b', '../up', '/a%20b']) assert.equal(safeHref(ok), ok, ok);
-    for (const ok of ['/health', 'health/studio', '#top', '?status=fail', './a:b', '../up', '/a/b?c=d#e', '/%2F%2Fevil.test']) assert.equal(safeHref(ok, { external: false }), ok, ok);
+    for (const ok of ['/health', 'health/studio', '#top', '?status=fail', '/a/b?c=d#e', '/%2F%2Fevil.test', '/a.b/c', '/.well-known/x', '/a/...', '?next=//x', '#/../x', '/a?b=/./c']) assert.equal(safeHref(ok, { external: false }), ok, ok);
+    for (const bad of ['/.//evil.test', '/a//b', '///evil.test', '/./a', '/a/./b', '/a/../b', '/a/..', '../up', './a', '.', '..', '/%2e/a', '/%2E%2E/a', '/.%2e/a', '/a/%2e', 'a//b?c']) {
+      assert.throws(() => safeHref(bad, { external: false }), TypeError, bad);
+    }
+    for (const ok of ['./a:b', '../up', '/a//b']) assert.equal(safeHref(ok), ok); // the default mode does not apply the path rule
     const refusedEverywhere = ['javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'java\tscript:alert(1)', 'java\nscript:x', 'javascript\u0000:x', 'data:text/html,x', 'vbscript:x', 'file:///etc/passwd', 'blob:https://x.test/1',
       '\\\\evil\\share', '/\\evil.com', '\\/evil.com', 'https://a b', '', 'x'.repeat(2049), null, 5, { toString: () => '/ok' }, ['/ok'],
       // Never safe to drop into an attribute by itself.
@@ -278,12 +312,12 @@ describe('0.2.0 renderers under attack', () => {
     { __proto__: { label: '<img>' } },
     JSON.parse('{"__proto__": {"label": "\\"><x>", "status": "fail\\" onclick=\\"x"}}'),
   ];
-  const ATTRIBUTES = new Set(['class', 'type', 'role', 'id', 'name', 'value', 'href', 'disabled', 'checked', 'open', 'data-ob-copy-target', 'data-ob-copy-text', 'data-ob-copy-source',
+  const ATTRIBUTES = new Set(['class', 'type', 'role', 'id', 'name', 'value', 'href', 'disabled', 'checked', 'open', 'data-ob-copy-target', 'data-ob-copy-text', 'data-ob-copy-source', 'data-ob-copy-multiline',
     'aria-describedby', 'aria-hidden', 'aria-pressed', 'aria-current', 'aria-label', 'aria-labelledby']);
   const TAGS = new Set(['div', 'span', 'button', 'svg', 'use', 'pre', 'code', 'a', 'ul', 'li', 'details', 'summary', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'section', 'nav', 'fieldset', 'legend', 'label', 'input']);
   const UNKNOWN = ['role', 'type', 'class', 'style', 'onclick', 'onerror', 'kind', 'variant', 'aria', 'srcdoc', 'formaction', '"><x y="', 'constructor', '__proto__', 'toString', 'valueOf'];
   const renderers = {
-    command: [o => command(o.text ?? 'npm ci', { id: 'c', ...o }), ['text', 'id', 'label', 'wrap']],
+    command: [o => command(o.text ?? 'npm ci', { id: 'c', ...o }), ['text', 'id', 'label', 'wrap', 'multiline']],
     copyText: [o => copyButton({ id: 'c', text: 't', ...o }), ['id', 'text', 'iconOnly', 'name', 'context', 'size', 'tip']],
     copyTarget: [o => copyButton({ id: 'c', target: 'x', ...o }), ['id', 'target', 'iconOnly', 'name', 'context', 'size', 'tip']],
     copyIcon: [o => copyButton({ id: 'c', text: 't', iconOnly: true, name: 'Copy', ...o }), ['id', 'text', 'name', 'size']],

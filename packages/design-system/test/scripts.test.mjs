@@ -210,7 +210,8 @@ describe('copy.js', () => {
   }
 
   it('refuses hidden and control characters and a trailing line break, from a target or literal text, and selects nothing', async () => {
-    const bad = ['ls\u202e', 'a\u2066b', 'a\u2069', 'a\u200bb', 'a\u200d', 'a\u2060', '\ufeffls', 'a\u0000', 'a\u001b[31m', 'a\u007f', 'a\u0085', 'a\u009b', 'a\rb', 'ls\n', 'a\n\n', 'a\u2028b', 'a\u00adb', 'a\u200eb', 'a\u061c'];
+    const bad = ['ls\u202e', 'a\u2066b', 'a\u2069', 'a\u200bb', 'a\u200d', 'a\u2060', '\ufeffls', 'a\u0000', 'a\u001b[31m', 'a\u007f', 'a\u0085', 'a\u009b', 'a\rb', 'ls\n', 'a\n\n', 'a\u2028b', 'a\u00adb', 'a\u200eb', 'a\u061c',
+      'a\n  ', 'a\n\t', 'a \n', 'ok \u2764\ufe0f', 'a\u034fb', 'a\u3164', 'a\u{e0041}', 'a\u0600', 'a\u2800b', 'a\u2062b'];
     for (const text of bad) {
       for (const source of ['target', 'text']) {
         const writes = [];
@@ -231,9 +232,33 @@ describe('copy.js', () => {
     assert.deepEqual(writes, ['a\tb', 'a\nb', ' a ', 'café — 東京', 'a\u00a0b']);
   });
 
+  it('copies one line from a command block unless the block is marked multi-line', async () => {
+    const writes = [];
+    const s = sandbox({ clipboard: writer(writes) });
+    const block = new FakeElement(['ob-command']);
+    const single = s.code('one', 'npm ci\nnpm test');
+    block.append(single);
+    const c1 = copyControl(s.root, { target: 'one' });
+    s.click(c1.button);
+    await s.flush();
+    assert.deepEqual(writes, []);
+    assert.equal(c1.tip.textContent, 'Copy is not available here');
+    const multi = s.code('two', 'npm ci \\\n  --omit=dev');
+    multi.setAttribute('data-ob-copy-multiline', '');
+    block.append(multi);
+    s.click(copyControl(s.root, { target: 'two' }).button);
+    s.code('plain', 'a\nb'); // outside a command block: interior line feeds are fine
+    s.click(copyControl(s.root, { target: 'plain' }).button);
+    const oneLine = s.code('three', 'npm ci');
+    block.append(oneLine);
+    s.click(copyControl(s.root, { target: 'three' }).button);
+    await s.flush();
+    assert.deepEqual(writes, ['npm ci \\\n  --omit=dev', 'a\nb', 'npm ci']);
+  });
+
   it('refuses the same characters as command() in html.mjs, which never renders them', () => {
-    const pattern = COPY.match(/var UNSAFE = (\/.+\/);/)[1];
-    const html = readFileSync(join(PACKAGE_DIR, 'html.mjs'), 'utf8').match(/const UNSAFE_COPY = (\/.+\/);/)[1];
+    const pattern = COPY.match(/var UNSAFE = (\/.+\/u);/)[1];
+    const html = readFileSync(join(PACKAGE_DIR, 'html.mjs'), 'utf8').match(/const UNSAFE_COPY = (\/.+\/u);/)[1];
     assert.equal(pattern, html);
     assert.throws(() => command('ls\u202e', { id: 'c' }), /hidden or control character/);
   });

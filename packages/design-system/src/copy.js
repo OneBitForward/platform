@@ -10,8 +10,9 @@
 // text only and not be a script, style, template, textarea or input; otherwise
 // the copy is refused ("Copy is not available here") and nothing is selected.
 // Text with bidi controls, zero-width or other invisible characters, C0 or C1
-// controls (tab and an interior line feed are allowed) or a trailing line break
-// is refused the same way, so the clipboard only ever gets what the user sees.
+// controls (tab and an interior line feed are allowed) or a blank last line is
+// refused the same way, and so is a line feed in a command block that is not
+// marked data-ob-copy-multiline, so the clipboard only ever gets what the user sees.
 // The clipboard write happens inside the click handler (user activation). The
 // button's content never changes: the icons swap by CSS through data-state, the
 // tooltip and the status region get fixed messages through textContent. The only
@@ -28,9 +29,10 @@
   var UNAVAILABLE = 'Copying is not available in this browser';
   var SHOW_MS = 2000;
   var FAILED_MS = 4000;
-  // The same characters command() in html.mjs refuses.
-  // eslint-disable-next-line no-control-regex
-  var UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\n$/;
+  // The same characters command() in html.mjs refuses: controls other than tab
+  // and line feed, format and default-ignorable characters, line and paragraph
+  // separators and U+2800.
+  var UNSAFE = /[^\P{Cc}\t\n]|[\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
   var NOT_A_SOURCE = /^(?:script|style|template|textarea|input)$/i;
   var timers = new WeakMap();
   var roots = new WeakSet();
@@ -84,6 +86,17 @@
       (typeof target.checkVisibility !== 'function' || target.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
   }
 
+  // A blank last line after a line feed: a pasted trailing newline runs a command.
+  function endsWithBlankLine(text) {
+    return text.slice(text.trimEnd().length).indexOf('\n') !== -1;
+  }
+
+  // A command block copies one line unless its renderer marked it multi-line.
+  function multilineCommand(target, text) {
+    return !!target && text.indexOf('\n') !== -1 && typeof target.closest === 'function' &&
+      !!target.closest('.ob-command') && !target.hasAttribute('data-ob-copy-multiline');
+  }
+
   function copy(button) {
     var id = button.getAttribute('data-ob-copy-target');
     var target = null;
@@ -98,7 +111,7 @@
       text = button.getAttribute('data-ob-copy-text');
       if (text === null) return;
     }
-    if (typeof text !== 'string' || UNSAFE.test(text)) { show(button, 'failed', REFUSED); return; }
+    if (typeof text !== 'string' || UNSAFE.test(text) || endsWithBlankLine(text) || multilineCommand(target, text)) { show(button, 'failed', REFUSED); return; }
     // With a target the user can still copy by hand; literal text has nothing to select.
     var failed = function () {
       if (target) { selectText(target); show(button, 'failed', MANUAL); } else show(button, 'failed', UNAVAILABLE);
