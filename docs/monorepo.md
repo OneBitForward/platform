@@ -232,7 +232,7 @@ It sees:
 - `require`, including escaped identifiers such as `requir\u0065`;
 - imports inside template expressions.
 
-The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, and bounded regular-expression backstops for literal specifiers that a mis-parse could hide. Tests feed 2 MB inputs (the file size cap) of each hostile shape the gates found and require each to finish in under 1 s. The slowest took under 200 ms during a full parallel test run on a laptop. Text that looks like an import inside a comment or a string also counts (fail closed).
+The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, and bounded regular-expression backstops for literal specifiers that a mis-parse could hide. Tests feed 2 MB inputs (the file size cap) of each hostile shape the gates found. Each must finish in 1 s, or in 5 times a benign 2 MB script measured in the same run, whichever is longer (coverage instrumentation on a small CI runner is several times slower). On a laptop the slowest took under 200 ms during a full parallel test run. The quadratic cases fixed in review took 5 to 8 s. Text that looks like an import inside a comment or a string also counts (fail closed).
 
 **Limits.** These are not seen:
 

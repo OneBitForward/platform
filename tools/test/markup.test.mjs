@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { checkRepo, MARKUP_LIMITS, markupSpecifiers, srcsetUrls } from '../boundaries.mjs';
-import { baseRepo, cleanup } from './helpers.mjs';
+import { baseRepo, cleanup, linearBudget } from './helpers.mjs';
 
 after(cleanup);
 
@@ -191,10 +191,11 @@ describe('markup: linear time on 2 MB hostile inputs (B2 item 2)', () => {
     ['svg file', rep('<rect fill="url(#a)"/>'), { svg: true }], ['long value', `<img alt="${'a'.repeat(N)}">`], ['unterminated comment', `<!--${'-'.repeat(N)}`],
   ]) {
     it(`${name} under 1 s`, () => {
+      linearBudget();
       const start = performance.now();
       markupSpecifiers(input, opts);
       const ms = performance.now() - start;
-      assert.ok(ms < 1000, `${name} took ${ms.toFixed(0)} ms`);
+      assert.ok(ms < linearBudget(), `${name} took ${ms.toFixed(0)} ms (budget ${linearBudget().toFixed(0)} ms)`);
     });
   }
 });

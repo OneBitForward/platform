@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { scriptSpecifiers } from '../boundaries.mjs';
 
 const made = [];
 
@@ -58,4 +59,22 @@ export function baseRepo(overrides = {}) {
     else files[k] = v;
   }
   return fixture(files);
+}
+
+let budget = null;
+/**
+ * The time a 2 MB hostile input may take: 1 s, or 5 times a benign 2 MB script measured in this process,
+ * whichever is larger. Coverage instrumentation and small CI runners slow everything several times; a
+ * quadratic scan is still slower than the budget by far (the cases the gates found took 5 to 8 s on a laptop).
+ */
+export function linearBudget() {
+  if (budget === null) {
+    const N = 2 * (1 << 20);
+    const benign = "import { x } from './a.mjs';\nconst y = x + 1;\n".repeat(Math.ceil(N / 46)).slice(0, N);
+    scriptSpecifiers(benign); // warm up
+    const start = performance.now();
+    scriptSpecifiers(benign);
+    budget = Math.max(1000, 5 * (performance.now() - start));
+  }
+  return budget;
 }

@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MAX_CYCLES, parseJsonc, scriptSpecifiers, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
-import { baseRepo, cleanup, SCRIPTS, TURBO } from './helpers.mjs';
+import { baseRepo, cleanup, linearBudget, SCRIPTS, TURBO } from './helpers.mjs';
 
 after(cleanup);
 
@@ -418,10 +418,11 @@ describe('linear time on 2 MB inputs, the file size cap (R4)', () => {
   const N = 2 * (1 << 20);
   const rep = s => s.repeat(Math.ceil(N / s.length)).slice(0, N);
   const timed = (name, fn) => it(`${name} under 1 s`, () => {
+    linearBudget();
     const start = performance.now();
     fn();
     const ms = performance.now() - start;
-    assert.ok(ms < 1000, `${name} took ${ms.toFixed(0)} ms`);
+    assert.ok(ms < linearBudget(), `${name} took ${ms.toFixed(0)} ms (budget ${linearBudget().toFixed(0)} ms)`);
   });
   timed('many distinct dynamic imports', () => {
     let s = '';
