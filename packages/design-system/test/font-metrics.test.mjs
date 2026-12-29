@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { advance, fallbackOverrides, fontMetrics, glyphMapper, main, PACKAGE_DIR, parseArgs, readFont, readSfnt, readWoff2 } from '../scripts/font-metrics.mjs';
+import { advance, codepoints, codepointsSha256, fallbackOverrides, featureTags, fontDetails, fontMetrics, glyphMapper, inRanges, main, PACKAGE_DIR, parseArgs, readFont, readSfnt, readWoff2, unicodeRanges } from '../scripts/font-metrics.mjs';
 
-const inter = readFileSync(join(PACKAGE_DIR, 'fonts/inter-variable.woff2'));
-const fraunces = readFileSync(join(PACKAGE_DIR, 'fonts/fraunces-variable.woff2'));
+const inter = readFileSync(join(PACKAGE_DIR, 'fonts/inter-latin.woff2'));
+const fraunces = readFileSync(join(PACKAGE_DIR, 'fonts/fraunces-latin.woff2'));
 
 /** Pack tables into a plain sfnt (TrueType) file, 4-byte aligned. */
 function makeSfnt(tables, flavor = '\0\x01\0\0') {
@@ -50,7 +50,7 @@ describe('font tables', () => {
     assert.equal(f.family, 'Fraunces');
     assert.equal(f.unitsPerEm, 2000);
     assert.deepEqual(Object.keys(f.axes).sort(), ['SOFT', 'WONK', 'opsz', 'wght']);
-    const italic = fontMetrics(readFileSync(join(PACKAGE_DIR, 'fonts/inter-variable-italic.woff2')));
+    const italic = fontMetrics(readFileSync(join(PACKAGE_DIR, 'fonts/inter-italic-latin.woff2')));
     assert.equal(italic.unitsPerEm, 2048);
   });
 
@@ -135,6 +135,61 @@ describe('font tables', () => {
     const plain = new Map([...tables].filter(([tag]) => tag !== 'glyf' && tag !== 'loca'));
     plain.set('cmap', cmapWith(10, empty));
     assert.throws(() => fontMetrics(makeSfnt(plain)), /no glyph for " "/);
+  });
+});
+
+describe('coverage readers', () => {
+  it('lists every mapped code point for cmap format 4 and format 12, skipping unmapped ones and U+FFFF', () => {
+    const segX2 = 6;
+    const format4 = Buffer.concat([u16([4, 0, 0, segX2, 0, 0, 0]), u16([0x43, 0x62, 0xffff]), u16([0]), u16([0x41, 0x61, 0xffff]), u16([0, -0x5f, 1]), u16([6, 0, 0]), u16([10, 0, 12])]);
+    assert.deepEqual(codepoints(cmapWith(1, format4)), [0x41, 0x43, 0x61, 0x62]);
+    const format12 = Buffer.concat([u16([12, 0]), u32([40, 0, 2]), u32([0x20, 0x22, 3]), u32([0x1f600, 0x1f601, 900])]);
+    assert.deepEqual(codepoints(cmapWith(10, format12)), [0x20, 0x21, 0x22, 0x1f600, 0x1f601]);
+    // Subtables of other platforms are ignored.
+    const mac = Buffer.concat([u16([0, 2, 1, 0]), u32([20]), u16([3, 1]), u32([20]), format12]);
+    assert.deepEqual(codepoints(mac), [0x20, 0x21, 0x22, 0x1f600, 0x1f601]);
+  });
+
+  it('refuses cmap ranges that are reversed, beyond Unicode or too large to list', () => {
+    const group = (start, end) => cmapWith(10, Buffer.concat([u16([12, 0]), u32([28, 0, 1]), u32([start, end, 1])]));
+    assert.throws(() => codepoints(group(0x50, 0x40)), /^Error: font: bad cmap range/);
+    assert.throws(() => codepoints(group(0x10fff0, 0x110005)), /bad cmap range/);
+    assert.throws(() => codepoints(group(0, 0x40000)), /cmap range too large/);
+    const many = cmapWith(10, Buffer.concat([u16([12, 0]), u32([16 + 12 * 8, 0, 8]), ...Array.from({ length: 8 }, (_, i) => u32([i * 0x20000, i * 0x20000 + 0x1ffff, 1]))]));
+    assert.throws(() => codepoints(many), /too many code points/);
+    assert.throws(() => codepoints(Buffer.alloc(2)), /^Error: font: damaged or unsupported file/);
+  });
+
+  it('reads layout feature tags from GSUB and GPOS', () => {
+    const layout = Buffer.concat([u16([1, 0, 0, 10, 0]), u16([3]), Buffer.from('tnum'), u16([0]), Buffer.from('kern'), u16([0]), Buffer.from('tnum'), u16([0])]);
+    assert.deepEqual(featureTags(layout), ['kern', 'tnum']);
+    assert.deepEqual(featureTags(undefined), []);
+    assert.throws(() => featureTags(Buffer.alloc(3)), /^Error: font: /);
+  });
+
+  it('reports the OFL name fields, axes, features and coverage of a shipped file', () => {
+    const d = fontDetails(inter);
+    assert.equal(d.family, 'Inter Variable');
+    assert.match(d.copyright, /^Copyright 2016 The Inter Project Authors/);
+    assert.match(d.licence, /SIL Open Font License, Version 1\.1/);
+    assert.match(d.licenceUrl, /scripts\.sil\.org\/OFL/);
+    assert.deepEqual(Object.keys(d.axes).sort(), ['opsz', 'wght']);
+    assert.ok(d.features.includes('tnum') && d.features.includes('kern'));
+    assert.ok(d.codepoints.includes(0x41) && !d.codepoints.includes(0x219));
+    const { tables } = readWoff2(inter);
+    const nameless = new Map([...tables].filter(([tag]) => !['glyf', 'loca', 'name'].includes(tag)));
+    assert.throws(() => fontDetails(makeSfnt(nameless)), /missing name table/);
+  });
+
+  it('parses the strict manifest unicode-range form and nothing else', () => {
+    assert.deepEqual(unicodeRanges('U+0000-00FF, U+0131, U+10FFFF'), [[0, 0xff], [0x131, 0x131], [0x10ffff, 0x10ffff]]);
+    for (const bad of ['', 'U+00FF-0000', 'U+0041, U+0041', 'U+0100, U+0041', 'U+0000-00FF,U+0131', 'u+0041', 'U+41', 'U+00??', 'U+0041 ', 'U+0041;', 'U+110000', 'U+0041-110000', 42, null, 'U+0041, '.repeat(300)]) {
+      assert.throws(() => unicodeRanges(bad), /^Error: font: /, JSON.stringify(bad));
+    }
+    const ranges = unicodeRanges('U+0041-005A, U+0100');
+    assert.deepEqual([0x40, 0x41, 0x5a, 0x5b, 0x100].map(c => inRanges(ranges, c)), [false, true, true, false, true]);
+    assert.equal(codepointsSha256([0x41, 0x219]), codepointsSha256([0x41, 0x219]));
+    assert.notEqual(codepointsSha256([0x41, 0x219]), codepointsSha256([0x41, 0x21]));
   });
 });
 

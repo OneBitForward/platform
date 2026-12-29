@@ -1,5 +1,5 @@
-// Reads the few font tables the build needs (head, hhea, OS/2, hmtx, cmap,
-// fvar, name) from a WOFF2 or TrueType file, with Node built-ins only
+// Reads the few font tables the build and the tests need (head, hhea, OS/2,
+// hmtx, cmap, fvar, name, and the feature lists of GSUB and GPOS) from a WOFF2 or TrueType file, with Node built-ins only
 // (zlib's Brotli decoder for WOFF2). It never changes a font file.
 //
 // The build uses it to derive metric-compatible fallback faces: an @font-face
@@ -13,6 +13,7 @@
 // operating system) and stores only its numbers in fonts/fallbacks.json, so
 // the build is reproducible on a machine that does not have that font.
 
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -180,6 +181,95 @@ export function glyphMapper(cmap) {
     }
     return 0;
   };
+}
+
+const MAX_CODEPOINTS = 0x30000;
+const UNICODE_RANGE = /^U\+([0-9A-F]{4,6})(?:-([0-9A-F]{4,6}))?$/;
+
+/**
+ * Parse a unicode-range as the manifest writes it ("U+0000-00FF, U+0131"):
+ * upper-case hex, four to six digits, no wildcards, ascending and not
+ * overlapping. Returns [[start, end], ...].
+ */
+export function unicodeRanges(text) {
+  if (typeof text !== 'string' || text.length > 2000) fail('unicode-range must be a string of at most 2000 characters');
+  let last = -1;
+  return text.split(', ').map(item => {
+    const m = UNICODE_RANGE.exec(item);
+    if (!m) fail(`bad unicode-range item ${JSON.stringify(item.slice(0, 40))}`);
+    const start = parseInt(m[1], 16);
+    const end = m[2] === undefined ? start : parseInt(m[2], 16);
+    if (end < start || end > 0x10ffff || start <= last) fail(`unicode-range item ${item} is out of order, reversed or beyond U+10FFFF`);
+    last = end;
+    return [start, end];
+  });
+}
+
+/** True when a code point is inside one of the ranges. */
+export const inRanges = (ranges, code) => ranges.some(([start, end]) => code >= start && code <= end);
+
+/** A stable fingerprint of a code point list: sha256 of the upper-case hex values joined by commas. */
+export const codepointsSha256 = list => createHash('sha256').update(list.map(c => c.toString(16).toUpperCase()).join(',')).digest('hex');
+
+/** Every code point the cmap maps to a glyph, ascending (the same Unicode subtable glyphMapper reads). */
+export function codepoints(cmap) {
+  return guarded(() => {
+    const glyphOf = glyphMapper(cmap);
+    const count = cmap.readUInt16BE(2);
+    const spans = [];
+    for (let i = 0; i < count; i += 1) {
+      const offset = cmap.readUInt32BE(8 + i * 8);
+      const platform = cmap.readUInt16BE(4 + i * 8);
+      if (platform !== 3 && platform !== 0) continue;
+      const format = cmap.readUInt16BE(offset);
+      if (format === 12) {
+        for (let g = 0; g < cmap.readUInt32BE(offset + 12); g += 1) spans.push([cmap.readUInt32BE(offset + 16 + g * 12), cmap.readUInt32BE(offset + 20 + g * 12)]);
+      } else if (format === 4) {
+        const segX2 = cmap.readUInt16BE(offset + 6);
+        for (let s = 0; s < segX2; s += 2) spans.push([cmap.readUInt16BE(offset + 14 + segX2 + 2 + s), cmap.readUInt16BE(offset + 14 + s)]);
+      }
+    }
+    const found = new Set();
+    for (const [start, end] of spans) {
+      if (end < start || end > 0x10ffff) fail('bad cmap range');
+      if (end - start > MAX_CODEPOINTS) fail('cmap range too large');
+      for (let code = start; code <= end; code += 1) if (code !== 0xffff && glyphOf(code)) found.add(code);
+      if (found.size > MAX_CODEPOINTS) fail('too many code points');
+    }
+    return [...found].sort((a, b) => a - b);
+  });
+}
+
+/** OpenType layout feature tags in a GSUB or GPOS table, sorted and without repeats. */
+export function featureTags(layout) {
+  if (!layout) return [];
+  return guarded(() => {
+    const list = layout.readUInt16BE(6);
+    const tags = new Set();
+    for (let i = 0; i < layout.readUInt16BE(list); i += 1) tags.add(layout.toString('latin1', list + 2 + i * 6, list + 6 + i * 6));
+    return [...tags].sort();
+  });
+}
+
+/**
+ * What a shipped file holds, for the coverage tests: the name records the OFL
+ * requires (copyright, licence, licence URL), the family, the axes, the
+ * layout features and every mapped code point.
+ */
+export function fontDetails(buf) {
+  return guarded(() => {
+    const { tables } = readFontTables(buf);
+    const name = table(tables, 'name');
+    return {
+      family: nameRecord(name, 16) ?? nameRecord(name, 1),
+      copyright: nameRecord(name, 0),
+      licence: nameRecord(name, 13),
+      licenceUrl: nameRecord(name, 14),
+      axes: fvarAxes(tables.get('fvar')),
+      features: [...new Set([...featureTags(tables.get('GSUB')), ...featureTags(tables.get('GPOS'))])].sort(),
+      codepoints: codepoints(table(tables, 'cmap')),
+    };
+  });
 }
 
 // English letter frequencies (per cent, rounded) plus the word space: the text

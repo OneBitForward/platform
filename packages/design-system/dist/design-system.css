@@ -37,7 +37,7 @@
     --ob-size-content: 1240px;
     --ob-size-reading: 700px;
     --ob-font-family-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", "Arial", sans-serif;
-    --ob-font-family-rounded: "Plus Jakarta Sans", "Avenir Next", "Nunito Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Roboto", sans-serif;
+    --ob-font-family-rounded: "Plus Jakarta Sans", "Plus Jakarta Sans Fallback", "Avenir Next", "Nunito Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Roboto", sans-serif;
     --ob-font-family-serif: "Fraunces", "Fraunces Fallback", "Iowan Old Style", "Palatino Linotype", "Palatino", "Georgia", ui-serif, serif;
     --ob-font-family-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Menlo", "Consolas", "Liberation Mono", monospace;
     --ob-font-size-xs: 0.75rem;

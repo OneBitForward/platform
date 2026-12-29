@@ -215,3 +215,6 @@
 .demo-typeface__sample { font-size: var(--ob-font-size-body); line-height: var(--ob-line-height-body); }
 .demo-typeface__numbers { display: flex; flex-wrap: wrap; gap: var(--ob-space-4); color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-sm); }
 .demo-typeface__tabular { color: var(--ob-color-text); font-variant-numeric: tabular-nums; }
+.demo-typeface__locale { display: grid; gap: var(--ob-space-1); font-size: var(--ob-font-size-body); }
+.demo-typeface__locale-label { color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-xs); }
+.demo-typeface__locale-heading { font-family: var(--ob-font-display); font-size: var(--ob-font-size-xl); font-weight: var(--ob-font-weight-heading); letter-spacing: var(--ob-letter-spacing-heading); }

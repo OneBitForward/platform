@@ -291,6 +291,7 @@
       "rounded": {
         "$value": [
           "Plus Jakarta Sans",
+          "Plus Jakarta Sans Fallback",
           "Avenir Next",
           "Nunito Sans",
           "Segoe UI",
@@ -300,7 +301,7 @@
           "Roboto",
           "sans-serif"
         ],
-        "$description": "Headings in the soft character. Plus Jakarta Sans is not bundled yet, so the fallback stack is used."
+        "$description": "Headings in the soft character. Plus Jakarta Sans is self-hosted (dist/fonts/); Plus Jakarta Sans Fallback is a metric-matched local font declared in the fonts stylesheets."
       },
       "serif": {
         "$value": [

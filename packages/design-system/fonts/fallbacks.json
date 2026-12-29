@@ -24,7 +24,12 @@
     "Inter": {
       "averageAdvance": 966.59,
       "at": "wght 400, opsz 14 (body text)",
-      "measuredFrom": "fonts/inter-variable.woff2, default instance"
+      "measuredFrom": "fonts/inter-latin.woff2, default instance (subsetting keeps the advances)"
+    },
+    "Plus Jakarta Sans": {
+      "averageAdvance": 475.57,
+      "at": "wght 700 (a soft heading)",
+      "measuredFrom": "The upstream static instance PlusJakartaSans-Bold.ttf from the same release (ttf/). Its Regular instance measures 461.61, the same as the variable file default instance, so the statics match the variable font."
     },
     "Fraunces": {
       "averageAdvance": 923.78,

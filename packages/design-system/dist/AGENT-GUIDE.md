@@ -29,7 +29,7 @@ Characters: `crisp`, `soft`, `editorial` (default `crisp`). Accents: `ember`, `b
 ```html
 <head>
   <script src="/design-system/theme-init.js"></script>
-  <link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/design-system/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/design-system/fonts-inter.css">
   <link rel="stylesheet" href="/design-system/design-system.css">
   <script src="/design-system/copy.js" defer></script>
@@ -59,11 +59,18 @@ Everything works under `Content-Security-Policy: default-src 'self'`: no inline 
 /design-system/fonts-inter.css     fonts for crisp
 /design-system/fonts-soft.css      fonts for soft
 /design-system/fonts-editorial.css fonts for editorial
-/design-system/fonts/inter-variable.woff2 Inter
-/design-system/fonts/inter-variable-italic.woff2 Inter italic
-/design-system/fonts/fraunces-variable.woff2 Fraunces
-/design-system/fonts/fraunces-variable-italic.woff2 Fraunces italic
+/design-system/fonts/inter-latin.woff2 Inter, latin
+/design-system/fonts/inter-latin-ext.woff2 Inter, latin-ext
+/design-system/fonts/inter-italic-latin.woff2 Inter italic, latin
+/design-system/fonts/inter-italic-latin-ext.woff2 Inter italic, latin-ext
+/design-system/fonts/plus-jakarta-sans-latin.woff2 Plus Jakarta Sans, latin
+/design-system/fonts/plus-jakarta-sans-latin-ext.woff2 Plus Jakarta Sans, latin-ext
+/design-system/fonts/fraunces-latin.woff2 Fraunces, latin
+/design-system/fonts/fraunces-latin-ext.woff2 Fraunces, latin-ext
+/design-system/fonts/fraunces-italic-latin.woff2 Fraunces italic, latin
+/design-system/fonts/fraunces-italic-latin-ext.woff2 Fraunces italic, latin-ext
 /design-system/fonts/OFL-Inter.txt Inter licence (ship it with the files)
+/design-system/fonts/OFL-PlusJakartaSans.txt Plus Jakarta Sans licence (ship it with the files)
 /design-system/fonts/OFL-Fraunces.txt Fraunces licence (ship it with the files)
 ```
 
@@ -79,37 +86,44 @@ If you serve the masks somewhere else, repoint them in CSS with an absolute URL;
 
 ## Fonts
 
-Self-hosted typefaces. The files are in dist/fonts/, copied unchanged from the official upstream releases (see fonts/SOURCES.json). The font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses. Each family is under the SIL Open Font License 1.1; its licence text (`fonts/OFL-Inter.txt`, `fonts/OFL-Fraunces.txt`) ships in `dist/fonts/` and must stay next to the files.
+Self-hosted typefaces in dist/fonts/, subset with fonttools from the official upstream releases (see fonts/SOURCES.json). Each face comes as a latin file and a latin-ext file. The font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses. Each family is under the SIL Open Font License 1.1; its licence text (`fonts/OFL-Inter.txt`, `fonts/OFL-PlusJakartaSans.txt`, `fonts/OFL-Fraunces.txt`) ships in `dist/fonts/` and must stay next to the files.
 
 | Family | Used for | Files | Weights |
 | --- | --- | --- | --- |
-| Inter 4.1 | Interface text and body text in every character. | `fonts/inter-variable.woff2` (normal), `fonts/inter-variable-italic.woff2` (italic) | 100–900 |
-| Fraunces 1.000 | Headings in the editorial character. | `fonts/fraunces-variable.woff2` (normal), `fonts/fraunces-variable-italic.woff2` (italic) | 100–900 |
-| Plus Jakarta Sans | Headings in the soft character. | not bundled yet | Upstream ships only TrueType variable fonts. Until a WOFF2 is approved, soft headings use the fallback stack. |
+| Inter 4.1 | Interface text and body text in every character. | `fonts/inter-latin.woff2` (normal, latin), `fonts/inter-latin-ext.woff2` (normal, latin-ext), `fonts/inter-italic-latin.woff2` (italic, latin), `fonts/inter-italic-latin-ext.woff2` (italic, latin-ext) | 100–900 |
+| Plus Jakarta Sans 2.7.1 | Headings in the soft character. | `fonts/plus-jakarta-sans-latin.woff2` (normal, latin), `fonts/plus-jakarta-sans-latin-ext.woff2` (normal, latin-ext) | 200–800 |
+| Fraunces 1.000 | Headings in the editorial character. | `fonts/fraunces-latin.woff2` (normal, latin), `fonts/fraunces-latin-ext.woff2` (normal, latin-ext), `fonts/fraunces-italic-latin.woff2` (italic, latin), `fonts/fraunces-italic-latin-ext.woff2` (italic, latin-ext) | 100–900 |
+
+| Subset | Covers | unicode-range |
+| --- | --- | --- |
+| `latin` | Basic Latin, Latin-1 Supplement, general punctuation, the euro sign, arrows and a few maths signs. Enough for English, French, German, Spanish, Italian and Portuguese. | `U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+2248, U+2260, U+2264-2265, U+FEFF, U+FFFD` |
+| `latin-ext` | Latin Extended-A and B, Latin Extended Additional and the other currency signs. For Romanian, Polish, Czech, Hungarian, Turkish and other European languages. | `U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF` |
+
+Each face is declared once per subset with its `unicode-range`. The browser downloads a file only when text on the page has a character in its range: an English page loads only the `latin` files, and a Romanian or Polish word on the page adds the matching `latin-ext` file. Characters in neither subset (Greek, Cyrillic, Vietnamese) use the fallback stack. Kerning between two characters from different files is not applied, as with every split web font.
 
 Load the stylesheet for your character, and nothing else. A crisp product never downloads Fraunces. A browser downloads a face only when text on the page uses it, so the italic files cost nothing until you set italic text.
 
 | Character | Stylesheet | Families | Preload |
 | --- | --- | --- | --- |
-| `crisp` | `fonts-inter.css` | Inter | `fonts/inter-variable.woff2` |
-| `soft` | `fonts-soft.css` | Inter | `fonts/inter-variable.woff2` |
-| `editorial` | `fonts-editorial.css` | Inter, Fraunces | `fonts/inter-variable.woff2` |
+| `crisp` | `fonts-inter.css` | Inter | `fonts/inter-latin.woff2` |
+| `soft` | `fonts-soft.css` | Inter, Plus Jakarta Sans | `fonts/inter-latin.woff2` |
+| `editorial` | `fonts-editorial.css` | Inter, Fraunces | `fonts/inter-latin.woff2` |
 
 `fonts.css` declares every bundled family, for a page that shows several characters (such as the gallery).
 
 ```html
 <head>
-  <link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/design-system/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/design-system/fonts-inter.css">
   <link rel="stylesheet" href="/design-system/design-system.css">
 </head>
 ```
 
-Preload exactly one file: `fonts/inter-variable.woff2`, the face nearly every line of text uses. Keep `crossorigin` even on your own origin, because fonts are fetched in CORS mode and a preload without it is downloaded twice. Do not preload the italic or the heading faces; `font-display: swap` shows the fallback until they arrive.
+Preload exactly one file: `fonts/inter-latin.woff2`, the face nearly every line of text uses. Keep `crossorigin` even on your own origin, because fonts are fetched in CORS mode and a preload without it is downloaded twice. Do not preload the italic or the heading faces; `font-display: swap` shows the fallback until they arrive.
 
 Serve `.woff2` as `font/woff2` with `X-Content-Type-Options: nosniff`, from the same origin as the page. Under `default-src 'self'` fonts need nothing more; with a narrower policy add `font-src 'self'`. The stylesheets point at `fonts/<file>` relative to themselves, so keep `fonts/` next to them; there are no `data:` URLs and no other origins. Long-lived caching is safe: a new font version comes with a new package version.
 
-Layout shift: each stylesheet also declares a metric-matched local fallback (`Inter Fallback` from Arial, `Fraunces Fallback` from Georgia) with `size-adjust` and `ascent-override`, `descent-override` and `line-gap-override` derived from the font files, and the font tokens list it straight after the web font. Text keeps nearly the same size and line breaks when the web font arrives. Without a fonts stylesheet the fallback names are unknown and the system fonts are used, so nothing breaks.
+Layout shift: each stylesheet also declares a metric-matched local fallback (`Inter Fallback` from Arial, `Plus Jakarta Sans Fallback` from Arial, `Fraunces Fallback` from Georgia) with `size-adjust` and `ascent-override`, `descent-override` and `line-gap-override` derived from the font files, and the font tokens list it straight after the web font. Text keeps nearly the same size and line breaks when the web font arrives. Without a fonts stylesheet the fallback names are unknown and the system fonts are used, so nothing breaks.
 
 Never load fonts from another origin: no Google Fonts `<link>` or `@import`, no font CDN, no `https://` URL in `@font-face`. The validator reports these as `remote-font`.
 
@@ -199,7 +213,7 @@ Use tokens through `var()`. Never copy their values.
 | `--ob-size-content` | Maximum width of page content. | `1240px` | same |
 | `--ob-size-reading` | Maximum width of long-form reading text. | `700px` | same |
 | `--ob-font-family-sans` | Interface text in every character. Inter is self-hosted (dist/fonts/); Inter Fallback is a metric-matched local font declared in the fonts stylesheets; the rest is the system fallback. | `"Inter", "Inter Fallback", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", "Arial", sans-serif` | same |
-| `--ob-font-family-rounded` | Headings in the soft character. Plus Jakarta Sans is not bundled yet, so the fallback stack is used. | `"Plus Jakarta Sans", "Avenir Next", "Nunito Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Roboto", sans-serif` | same |
+| `--ob-font-family-rounded` | Headings in the soft character. Plus Jakarta Sans is self-hosted (dist/fonts/); Plus Jakarta Sans Fallback is a metric-matched local font declared in the fonts stylesheets. | `"Plus Jakarta Sans", "Plus Jakarta Sans Fallback", "Avenir Next", "Nunito Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Roboto", sans-serif` | same |
 | `--ob-font-family-serif` | Headings in the editorial character. Fraunces is self-hosted (dist/fonts/); Fraunces Fallback is a metric-matched local font declared in the fonts stylesheets. | `"Fraunces", "Fraunces Fallback", "Iowan Old Style", "Palatino Linotype", "Palatino", "Georgia", ui-serif, serif` | same |
 | `--ob-font-family-mono` | Code, commands and keyboard keys. | `ui-monospace, "SF Mono", "JetBrains Mono", "Menlo", "Consolas", "Liberation Mono", monospace` | same |
 | `--ob-font-size-xs` | 12px. Hints, badges, table headers. | `0.75rem` | same |

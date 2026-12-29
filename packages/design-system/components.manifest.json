@@ -1412,7 +1412,19 @@
     }
   ],
   "fonts": {
-    "description": "Self-hosted typefaces. The files are in dist/fonts/, copied unchanged from the official upstream releases (see fonts/SOURCES.json). The font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses.",
+    "description": "Self-hosted typefaces in dist/fonts/, subset with fonttools from the official upstream releases (see fonts/SOURCES.json). Each face comes as a latin file and a latin-ext file. The font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses.",
+    "subsets": [
+      {
+        "name": "latin",
+        "use": "Basic Latin, Latin-1 Supplement, general punctuation, the euro sign, arrows and a few maths signs. Enough for English, French, German, Spanish, Italian and Portuguese.",
+        "unicodeRange": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+2248, U+2260, U+2264-2265, U+FEFF, U+FFFD"
+      },
+      {
+        "name": "latin-ext",
+        "use": "Latin Extended-A and B, Latin Extended Additional and the other currency signs. For Romanian, Polish, Czech, Hungarian, Turkish and other European languages.",
+        "unicodeRange": "U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+      }
+    ],
     "families": [
       {
         "family": "Inter",
@@ -1422,19 +1434,71 @@
         "licence": "fonts/OFL-Inter.txt",
         "faces": [
           {
-            "file": "fonts/inter-variable.woff2",
+            "file": "fonts/inter-latin.woff2",
             "style": "normal",
-            "weight": "100 900"
+            "weight": "100 900",
+            "subset": "latin"
           },
           {
-            "file": "fonts/inter-variable-italic.woff2",
+            "file": "fonts/inter-latin-ext.woff2",
+            "style": "normal",
+            "weight": "100 900",
+            "subset": "latin-ext"
+          },
+          {
+            "file": "fonts/inter-italic-latin.woff2",
             "style": "italic",
-            "weight": "100 900"
+            "weight": "100 900",
+            "subset": "latin"
+          },
+          {
+            "file": "fonts/inter-italic-latin-ext.woff2",
+            "style": "italic",
+            "weight": "100 900",
+            "subset": "latin-ext"
           }
         ],
-        "preload": "fonts/inter-variable.woff2",
+        "preload": "fonts/inter-latin.woff2",
         "fallback": {
           "family": "Inter Fallback",
+          "metrics": "Arial",
+          "regular": [
+            "Arial",
+            "ArialMT",
+            "Arimo",
+            "Liberation Sans"
+          ],
+          "bold": [
+            "Arial Bold",
+            "Arial-BoldMT",
+            "Arimo Bold",
+            "Liberation Sans Bold"
+          ]
+        }
+      },
+      {
+        "family": "Plus Jakarta Sans",
+        "token": "--ob-font-family-rounded",
+        "use": "Headings in the soft character.",
+        "version": "2.7.1",
+        "licence": "fonts/OFL-PlusJakartaSans.txt",
+        "faces": [
+          {
+            "file": "fonts/plus-jakarta-sans-latin.woff2",
+            "style": "normal",
+            "weight": "200 800",
+            "subset": "latin"
+          },
+          {
+            "file": "fonts/plus-jakarta-sans-latin-ext.woff2",
+            "style": "normal",
+            "weight": "200 800",
+            "subset": "latin-ext"
+          }
+        ],
+        "preload": null,
+        "fallback": {
+          "family": "Plus Jakarta Sans Fallback",
           "metrics": "Arial",
           "regular": [
             "Arial",
@@ -1458,14 +1522,28 @@
         "licence": "fonts/OFL-Fraunces.txt",
         "faces": [
           {
-            "file": "fonts/fraunces-variable.woff2",
+            "file": "fonts/fraunces-latin.woff2",
             "style": "normal",
-            "weight": "100 900"
+            "weight": "100 900",
+            "subset": "latin"
           },
           {
-            "file": "fonts/fraunces-variable-italic.woff2",
+            "file": "fonts/fraunces-latin-ext.woff2",
+            "style": "normal",
+            "weight": "100 900",
+            "subset": "latin-ext"
+          },
+          {
+            "file": "fonts/fraunces-italic-latin.woff2",
             "style": "italic",
-            "weight": "100 900"
+            "weight": "100 900",
+            "subset": "latin"
+          },
+          {
+            "file": "fonts/fraunces-italic-latin-ext.woff2",
+            "style": "italic",
+            "weight": "100 900",
+            "subset": "latin-ext"
           }
         ],
         "preload": null,
@@ -1489,6 +1567,7 @@
         "file": "fonts.css",
         "families": [
           "Inter",
+          "Plus Jakarta Sans",
           "Fraunces"
         ],
         "characters": [],
@@ -1507,12 +1586,13 @@
       {
         "file": "fonts-soft.css",
         "families": [
-          "Inter"
+          "Inter",
+          "Plus Jakarta Sans"
         ],
         "characters": [
           "soft"
         ],
-        "use": "For soft products. Inter now, and Plus Jakarta Sans when its files ship, with no change to the product."
+        "use": "Inter and Plus Jakarta Sans. For soft products."
       },
       {
         "file": "fonts-editorial.css",
@@ -1524,14 +1604,6 @@
           "editorial"
         ],
         "use": "Inter and Fraunces. For editorial products."
-      }
-    ],
-    "pending": [
-      {
-        "family": "Plus Jakarta Sans",
-        "token": "--ob-font-family-rounded",
-        "use": "Headings in the soft character.",
-        "reason": "Upstream ships only TrueType variable fonts. Until a WOFF2 is approved, soft headings use the fallback stack."
       }
     ]
   }

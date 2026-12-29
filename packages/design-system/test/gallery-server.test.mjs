@@ -44,7 +44,7 @@ after(() => new Promise(r => server.close(r)));
 
 describe('gallery server', () => {
   it('serves the fonts as font/woff2 with nosniff, the fonts stylesheet and the licences, also under the host policy', async () => {
-    const font = await get('/dist/fonts/inter-variable.woff2');
+    const font = await get('/dist/fonts/inter-latin.woff2');
     assert.equal(font.status, 200);
     assert.equal(font.headers['content-type'], 'font/woff2');
     assert.equal(font.headers['x-content-type-options'], 'nosniff');
@@ -55,14 +55,14 @@ describe('gallery server', () => {
       assert.equal(css.status, 200, path);
       assert.equal(css.headers['content-type'], 'text/css; charset=utf-8', path);
     }
-    const licence = await get('/dist/fonts/OFL-Inter.txt');
+    const licence = await get('/dist/fonts/OFL-PlusJakartaSans.txt');
     assert.equal(licence.headers['content-type'], 'text/plain; charset=utf-8');
     assert.match(licence.body, /SIL OPEN FONT LICENSE/);
     const strict = createGalleryServer({ csp: 'host' });
     await new Promise(r => strict.listen(0, '127.0.0.1', r));
     try {
       const res = await new Promise((resolvePromise, reject) => {
-        const req = request({ host: '127.0.0.1', port: strict.address().port, path: '/dist/fonts/fraunces-variable.woff2', method: 'HEAD' }, resolvePromise);
+        const req = request({ host: '127.0.0.1', port: strict.address().port, path: '/dist/fonts/plus-jakarta-sans-latin-ext.woff2', method: 'HEAD' }, resolvePromise);
         req.on('error', reject);
         req.end();
       });

@@ -14,7 +14,7 @@ import { formatRatio } from '../lib/color.mjs';
 import { accentSummary, contrastReport } from '../lib/contrast.mjs';
 import { cssValue, DERIVED_TOKENS, formatValue, loadTokens, MODES, PREFIX, readTokenFiles, resolveToken } from '../lib/tokens.mjs';
 import { THEME_INIT_SCRIPT, THEME_STORAGE_KEY, THEME_SWITCH_SCRIPT } from '../theme.mjs';
-import { fallbackOverrides, fontMetrics } from './font-metrics.mjs';
+import { fallbackOverrides, fontMetrics, unicodeRanges } from './font-metrics.mjs';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LAYERS = '@layer reset, tokens, base, components, utilities, product;';
@@ -56,6 +56,7 @@ const WEIGHT_RANGE = /^[1-9]00 [1-9]00$/;
 const FONT_VERSION = /^\d{1,4}(?:\.\d{1,4}){0,3}$/;
 const TOKEN_NAME = /^--ob-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CHARACTER_NAME = /^[a-z]{1,20}$/;
+const SUBSET_NAME = /^[a-z]{1,20}(?:-[a-z]{1,20})?$/;
 // Text that is written into generated CSS comments, HTML or Markdown: an allowlist, never escaped.
 // No "*", "/", "<", ">", backtick, quote, "|", "[", "]", "{", "}", "@", ";" or backslash.
 export const SAFE_TEXT = /^[A-Za-z0-9 ,.()-]{1,200}$/;
@@ -68,6 +69,27 @@ function checkFontManifest(fonts) {
   const text = (value, pattern, what) => { if (typeof value !== 'string' || !pattern.test(value)) bad(`bad ${what} ${JSON.stringify(value)}`); };
   const names = new Set();
   text(fonts.description, SAFE_PROSE, 'description');
+  // Subsets: strict unicode-range text, and no code point in two subsets, so a
+  // page in one subset never downloads the files of another.
+  const subsets = new Set();
+  const claimed = [];
+  for (const subset of fonts.subsets) {
+    text(subset.name, SUBSET_NAME, 'subset name');
+    text(subset.use, SAFE_TEXT, 'subset use');
+    if (subsets.has(subset.name)) bad(`bad subset name ${subset.name}, declared twice`);
+    subsets.add(subset.name);
+    let ranges;
+    try {
+      ranges = unicodeRanges(subset.unicodeRange);
+    } catch (cause) {
+      bad(`bad unicode-range of subset ${subset.name}: ${cause.message}`);
+    }
+    for (const [start, end] of ranges) {
+      if (claimed.some(([s, e]) => start <= e && end >= s)) bad(`bad subset ${subset.name} overlaps another subset at U+${start.toString(16).toUpperCase()}`);
+    }
+    claimed.push(...ranges);
+  }
+  if (!subsets.size) bad('bad subsets: no subsets');
   for (const f of fonts.families) {
     text(f.family, FAMILY_NAME, 'family name');
     text(f.fallback.family, FAMILY_NAME, 'family name');
@@ -80,16 +102,18 @@ function checkFontManifest(fonts) {
       text(face.file, FONT_FILE, 'font file');
       if (!['normal', 'italic'].includes(face.style)) bad(`bad face style ${JSON.stringify(face.style)}`);
       text(face.weight, WEIGHT_RANGE, 'face weight');
+      if (!subsets.has(face.subset)) bad(`bad face subset ${JSON.stringify(face.subset)} in ${face.file}`);
     }
+    // Every style of a family comes in every subset, once, with one weight range.
+    for (const style of new Set(f.faces.map(face => face.style))) {
+      const of = f.faces.filter(face => face.style === style);
+      if (of.length !== subsets.size || new Set(of.map(face => face.subset)).size !== subsets.size) bad(`${f.family} ${style} needs exactly one file per subset`);
+      if (new Set(of.map(face => face.weight)).size !== 1) bad(`${f.family} ${style} files need the same weight range`);
+    }
+    if (!f.faces.some(face => face.style === 'normal')) bad(`${f.family} has no normal face`);
     if (f.preload !== null && !f.faces.some(face => face.file === f.preload)) bad(`${f.family} preloads a file it does not declare`);
     for (const local of [...f.fallback.regular, ...f.fallback.bold]) text(local, LOCAL_NAME, 'local font name');
     names.add(f.family);
-  }
-  for (const f of fonts.pending) {
-    text(f.family, FAMILY_NAME, 'family name');
-    text(f.use, SAFE_TEXT, 'use');
-    text(f.reason, SAFE_TEXT, 'reason');
-    text(f.token, TOKEN_NAME, 'token');
   }
   for (const sheet of fonts.stylesheets) {
     text(sheet.file, /^fonts(?:-[a-z]+)?\.css$/, 'stylesheet name');
@@ -126,7 +150,9 @@ export function loadFonts(root, manifest) {
       if (recorded.get(face.file) !== sha256Hex(data)) throw new Error(`${face.file} does not match its sha256 in fonts/SOURCES.json. Record where it came from before shipping it.`);
       files.push([face.file, data]);
     }
-    const regular = files.find(([name]) => name === family.faces.find(face => face.style === 'normal').file)[1];
+    // Vertical metrics come from the normal face of the first subset (latin).
+    const first = family.faces.find(face => face.style === 'normal' && face.subset === fonts.subsets[0].name);
+    const regular = files.find(([name]) => name === first.file)[1];
     const web = { ...fontMetrics(regular), averageAdvance: fallbacks.web[family.family]?.averageAdvance };
     const local = fallbacks.fonts[family.fallback.metrics];
     if (!local) throw new Error(`fonts/fallbacks.json has no metrics for ${family.fallback.metrics}`);
@@ -149,7 +175,8 @@ export function buildFontsCss({ manifest, fonts, version }, sheet) {
   const parts = [header(version), `/* ${sheet.use} ${credits}: SIL Open Font License 1.1. Keep fonts/ next to this file. */`];
   for (const f of families) {
     for (const face of f.faces) {
-      parts.push(fontFace([`font-family: "${f.family}";`, `src: url("${face.file}") format("woff2");`, `font-weight: ${face.weight};`, `font-style: ${face.style};`, 'font-display: swap;']));
+      const range = manifest.fonts.subsets.find(s => s.name === face.subset).unicodeRange;
+      parts.push(fontFace([`font-family: "${f.family}";`, `src: url("${face.file}") format("woff2");`, `font-weight: ${face.weight};`, `font-style: ${face.style};`, 'font-display: swap;', `unicode-range: ${range};`]));
     }
     const o = fonts.metrics.get(f.family);
     const overrides = [`size-adjust: ${o.sizeAdjust};`, `ascent-override: ${o.ascentOverride};`, `descent-override: ${o.descentOverride};`, `line-gap-override: ${o.lineGapOverride};`];
@@ -487,9 +514,12 @@ function fontsGuide(model, manifest) {
   p('## Fonts');
   p(`${fonts.description} Each family is under the SIL Open Font License 1.1; its licence text (\`${fonts.families.map(f => f.licence).join('`, `')}\`) ships in \`dist/fonts/\` and must stay next to the files.`);
   out.push('| Family | Used for | Files | Weights |', '| --- | --- | --- | --- |');
-  for (const f of fonts.families) out.push(`| ${f.family} ${f.version} | ${mdCell(f.use)} | ${f.faces.map(face => `\`${face.file}\` (${face.style})`).join(', ')} | ${f.faces[0].weight.replace(' ', '–')} |`);
-  for (const f of fonts.pending) out.push(`| ${f.family} | ${mdCell(f.use)} | not bundled yet | ${mdCell(f.reason)} |`);
+  for (const f of fonts.families) out.push(`| ${f.family} ${f.version} | ${mdCell(f.use)} | ${f.faces.map(face => `\`${face.file}\` (${face.style}, ${face.subset})`).join(', ')} | ${f.faces[0].weight.replace(' ', '–')} |`);
   out.push('');
+  out.push('| Subset | Covers | unicode-range |', '| --- | --- | --- |');
+  for (const s of fonts.subsets) out.push(`| \`${s.name}\` | ${mdCell(s.use)} | \`${s.unicodeRange}\` |`);
+  out.push('');
+  p(`Each face is declared once per subset with its \`unicode-range\`. The browser downloads a file only when text on the page has a character in its range: an English page loads only the \`${fonts.subsets[0].name}\` files, and a Romanian or Polish word on the page adds the matching \`${fonts.subsets[1].name}\` file. Characters in neither subset (Greek, Cyrillic, Vietnamese) use the fallback stack. Kerning between two characters from different files is not applied, as with every split web font.`);
   p('Load the stylesheet for your character, and nothing else. A crisp product never downloads Fraunces. A browser downloads a face only when text on the page uses it, so the italic files cost nothing until you set italic text.');
   out.push('| Character | Stylesheet | Families | Preload |', '| --- | --- | --- | --- |');
   for (const c of model.characters) {
@@ -525,7 +555,7 @@ export function buildGuide({ model, manifest }) {
   p(`Characters: ${model.characters.map(c => `\`${c}\``).join(', ')} (default \`${model.defaults.character}\`). Accents: ${model.accents.map(a => `\`${a}\``).join(', ')} (default \`${model.defaults.accent}\`).`);
 
   p('## Loading the system');
-  p('```html\n<head>\n  <script src="/design-system/theme-init.js"></script>\n  <link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>\n  <link rel="stylesheet" href="/design-system/fonts-inter.css">\n  <link rel="stylesheet" href="/design-system/design-system.css">\n  <script src="/design-system/copy.js" defer></script>\n  <script src="/design-system/theme-switch.js" defer></script>\n</head>\n<body>\n  <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->\n</body>\n```');
+  p('```html\n<head>\n  <script src="/design-system/theme-init.js"></script>\n  <link rel="preload" href="/design-system/' + manifest.fonts.families.find(f => f.preload).preload + '" as="font" type="font/woff2" crossorigin>\n  <link rel="stylesheet" href="/design-system/fonts-inter.css">\n  <link rel="stylesheet" href="/design-system/design-system.css">\n  <script src="/design-system/copy.js" defer></script>\n  <script src="/design-system/theme-switch.js" defer></script>\n</head>\n<body>\n  <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->\n</body>\n```');
   p('Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; `design-system.css` references only the mask files in `masks/` and the fonts stylesheets only the font files in `fonts/`, relative to themselves. Pick the fonts stylesheet for your character (see Fonts below; `fonts-inter.css` is the crisp one). `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.');
 
   p('## How a CSP-strict host serves the files');
@@ -533,7 +563,7 @@ export function buildGuide({ model, manifest }) {
   const column = path => path.padEnd(35) + (path.length >= 35 ? ' ' : '');
   const layout = ['/design-system/design-system.css   (or tokens.css + components.css, side by side)', '/design-system/theme-init.js       in <head>, before the stylesheet', '/design-system/theme-switch.js     only if you show the theme switch', '/design-system/copy.js             only if you show copy buttons or command blocks', '/design-system/icons.svg           paste once into <body>, or reference as /design-system/icons.svg#ob-icon-<name>', ...manifest.masks.map(mk => `/design-system/${mk.file}`.padEnd(35) + mk.use),
     ...manifest.fonts.stylesheets.map(sh => column(`/design-system/${sh.file}`) + (sh.characters.length ? `fonts for ${sh.characters.join(', ')}` : 'every bundled family')),
-    ...manifest.fonts.families.flatMap(f => f.faces.map(face => column(`/design-system/${face.file}`) + `${f.family}${face.style === 'italic' ? ' italic' : ''}`)),
+    ...manifest.fonts.families.flatMap(f => f.faces.map(face => column(`/design-system/${face.file}`) + `${f.family}${face.style === 'italic' ? ' italic' : ''}, ${face.subset}`)),
     ...manifest.fonts.families.map(f => column(`/design-system/${f.licence}`) + `${f.family} licence (ship it with the files)`)];
   p(['```text', ...layout, '```'].join('\n'));
   p('Serve `.svg` as `image/svg+xml`, `.css` as `text/css`, `.js` as `text/javascript` and `.woff2` as `font/woff2`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src \'self\'`, the scripts `script-src \'self\'`, the stylesheets `style-src \'self\'` and the fonts `font-src \'self\'`.');
@@ -649,13 +679,13 @@ function accentRows(model) {
 </tr>`).join('\n');
 }
 
-/** Which typeface a character token resolves to: a bundled family, a pending one, or null. */
-function typefaceOf(model, manifest, character, role) {
+/** The bundled family a character token resolves to. Every character's typefaces must ship. */
+export function typefaceOf(model, manifest, character, role) {
   const token = model.list.find(t => t.id === `character.${character}.font.${role}`);
   const cssName = model.byPath.get(token.value.slice(1, -1)).cssName;
   const bundled = manifest.fonts.families.find(f => f.token === cssName);
-  if (bundled) return { name: bundled.family, bundled: true };
-  return { name: manifest.fonts.pending.find(f => f.token === cssName).family, bundled: false };
+  if (!bundled) throw new Error(`The ${character} character uses ${cssName} for ${role}, which no bundled font family provides.`);
+  return bundled.family;
 }
 
 const WEIGHTS = ['regular', 'medium', 'semibold', 'bold'];
@@ -665,9 +695,8 @@ function typefacesHtml(model, manifest) {
   const cards = model.characters.map(c => {
     const display = typefaceOf(model, manifest, c, 'display');
     const ui = typefaceOf(model, manifest, c, 'ui');
-    const label = f => `${escapeHtml(f.name)}${f.bundled ? '' : ' (not bundled yet: fallback stack)'}`;
-    return `  <article class="demo-typeface" data-character="${c}" data-typeface-display="${escapeHtml(display.name)}">
-    <p class="demo-typeface__label"><code>${c}</code> Headings: ${label(display)}. Text: ${label(ui)}.</p>
+    return `  <article class="demo-typeface" data-character="${c}" data-typeface-display="${escapeHtml(display)}">
+    <p class="demo-typeface__label"><code>${c}</code> Headings: ${escapeHtml(display)}. Text: ${escapeHtml(ui)}.</p>
     <p class="demo-typeface__display">Calm tools for busy days</p>
     <h3>Heading at the heading weight</h3>
     <ul class="demo-typeface__weights">
@@ -675,11 +704,13 @@ ${WEIGHTS.map(w => `      <li class="demo-weight-${w}"><span>Aa Gg Rr 0123</span
     </ul>
     <p class="demo-typeface__sample">Every product shares one calm foundation. The character changes shape and feel, never colour: <em>a quiet italic</em> for emphasis, <strong>a firm bold</strong> for what matters, and figures that line up in tables.</p>
     <p class="demo-typeface__numbers"><span>Tabular</span><span class="demo-typeface__tabular">1,234.50</span><span class="demo-typeface__tabular">98,071.25</span></p>
+    <p class="demo-typeface__locale" lang="ro"><span class="demo-typeface__locale-label">Română</span><span class="demo-typeface__locale-heading">Știință și țară</span><span>Învățământ, oraș, mâine: ăâîșț ĂÂÎȘȚ</span></p>
+    <p class="demo-typeface__locale" lang="pl"><span class="demo-typeface__locale-label">Polski</span><span class="demo-typeface__locale-heading">Zażółć gęślą jaźń</span><span>Łódź, źródło, pięć: ąćęłńóśźż</span></p>
   </article>`;
   });
   return `<section class="demo-section" id="foundation-typefaces" data-foundation="typefaces">
   <h2>Typefaces</h2>
-  <p class="demo-lead">The real faces, self-hosted from dist/fonts/ and loaded by dist/fonts.css. Each card is fixed to one character, whatever the switches above say.</p>
+  <p class="demo-lead">The real faces, self-hosted from dist/fonts/ and loaded by dist/fonts.css. Each card is fixed to one character, whatever the switches above say. The Romanian and Polish lines use the latin-ext files; the rest of the page needs only the latin files.</p>
   <div class="demo-typefaces">
 ${cards.join('\n')}
   </div>
@@ -723,7 +754,7 @@ ${indent(accentRows(model), '        ')}
 </section>
 <section class="demo-section" id="foundation-type" data-foundation="type">
   <h2>Type</h2>
-  <p class="demo-lead">Interface text uses Inter. Headings follow the character: Inter for crisp, Plus Jakarta Sans for soft (not bundled yet, so a fallback), Fraunces for editorial.</p>
+  <p class="demo-lead">Interface text uses Inter. Headings follow the character: Inter for crisp, Plus Jakarta Sans for soft, Fraunces for editorial. All three are self-hosted.</p>
   <div class="demo-type">
 ${[...sizes].reverse().map(t => `    <div class="demo-type__row"><code>${short(t)}</code><span class="demo-type__sample demo-${short(t)}">One bit at a time</span></div>`).join('\n')}
   </div>
@@ -811,7 +842,7 @@ ${indent(c.examples.map(e => exampleBlock(c, e)).join('\n'), '    ')}
 <script src="gallery.js"></script>
 <script src="../dist/copy.js" defer></script>
 <script src="../dist/theme-switch.js" defer></script>
-<link rel="preload" href="../dist/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../dist/${manifest.fonts.families.find(f => f.preload).preload}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../dist/fonts.css">
 <link rel="stylesheet" href="../dist/design-system.css">
 <link rel="stylesheet" href="foundations.css">

@@ -180,17 +180,17 @@ New names are added to the baseline in the same change.
 
 ## Fonts
 
-Inter for interface text, Plus Jakarta Sans for soft headings, Fraunces for editorial headings. Inter 4.1 and Fraunces 1.000 ship in `dist/fonts/` as variable WOFF2 files, unchanged from their official releases, with their SIL Open Font License texts. Plus Jakarta Sans is not bundled yet (upstream publishes only TrueType), so soft headings use a fallback stack.
+Inter for interface text, Plus Jakarta Sans for soft headings, Fraunces for editorial headings. Inter 4.1, Plus Jakarta Sans 2.7.1 and Fraunces 1.000 ship in `dist/fonts/` as variable WOFF2 files with their SIL Open Font License texts. They are subset reproducibly from the official releases into a `latin` and a `latin-ext` file per face, chosen by `unicode-range`, so an English page downloads only the `latin` files and Romanian or Polish text still renders in the real typeface.
 
 Load the fonts stylesheet for your character before `design-system.css`, and preload Inter:
 
 ```html
-<link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/design-system/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/design-system/fonts-inter.css">
 <link rel="stylesheet" href="/design-system/design-system.css">
 ```
 
-A crisp product never downloads Fraunces. Each stylesheet also declares a metric-matched local fallback, so text barely moves when the web font arrives. Where the files come from, their hashes, sizes and the update procedure are in [fonts/README.md](fonts/README.md) and [fonts/SOURCES.json](fonts/SOURCES.json); the serving rules are in the agent guide.
+A crisp product never downloads Fraunces. Each stylesheet also declares a metric-matched local fallback, so text barely moves when the web font arrives. Where the files come from, how they are prepared (`scripts/fonts-prepare.mjs`, fonttools from the studio Brewfile), their hashes, sizes, how to add a script such as Greek or Cyrillic, and the update procedure are in [fonts/README.md](fonts/README.md) and [fonts/SOURCES.json](fonts/SOURCES.json); the serving rules are in the agent guide.
 
 ## Migrating from `base.css`
 
