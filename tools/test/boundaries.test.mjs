@@ -52,23 +52,23 @@ describe('boundaries: tags', () => {
   });
   it('rejects workspaces outside products/ and packages/', () => {
     const root = baseRepo({
-      'package.json': { name: 'root', workspaces: ['packages/*', 'products/*', 'apps/*'] },
+      'package.json': { name: '@x/root', workspaces: ['packages/*', 'products/*', 'apps/*'] },
       'apps/web/package.json': { name: '@x/web', studio: { type: 'product', scope: 'web' } },
     });
     expectRule(root, 'apps/web/package.json', 'tag');
   });
   it('expands prefix and suffix patterns and object workspaces', () => {
-    const root = baseRepo({ 'package.json': { name: 'root', workspaces: { packages: ['packages/u*', 'products/*'] } } });
+    const root = baseRepo({ 'package.json': { name: '@x/root', workspaces: { packages: ['packages/u*', 'products/*'] } } });
     assert.deepEqual(rules(root), []);
-    const none = baseRepo({ 'package.json': { name: 'root' } });
+    const none = baseRepo({ 'package.json': { name: '@x/root' } });
     assert.equal(checkRepo(none).projects.length, 0);
   });
   it('refuses unsupported workspace patterns', () => {
     for (const pattern of ['packages/**', '../x/*', '/abs/*', 'a/*b*', 'p/{a,b}', 'packages/./x']) {
-      const root = baseRepo({ 'package.json': { name: 'root', workspaces: [pattern] } });
+      const root = baseRepo({ 'package.json': { name: '@x/root', workspaces: [pattern] } });
       assert.throws(() => checkRepo(root), /unsupported workspace pattern/, pattern);
     }
-    assert.throws(() => checkRepo(baseRepo({ 'package.json': { name: 'root', workspaces: { packages: 'x' } } })), /must be a list/);
+    assert.throws(() => checkRepo(baseRepo({ 'package.json': { name: '@x/root', workspaces: { packages: 'x' } } })), /must be a list/);
   });
 });
 
@@ -184,7 +184,9 @@ describe('boundaries: imports', () => {
   });
   it('new URL(path, import.meta.url) out of the project fails', () => {
     expectRule(productA("const u = new URL('../../b/src/index.mjs', import.meta.url);\n"), file, 'outside-project');
-    assert.deepEqual(rules(productA("const u = new URL('./local.mjs', import.meta.url);\nconst w = new URL('https://x.test/', import.meta.url);\nconst v = new URL(href);\n")), []);
+    assert.deepEqual(rules(productA("const u = new URL('./local.mjs', import.meta.url);\nconst v = new URL(href);\nconst w = new URL('./a', location.href);\n")), []);
+    // Only ./ and ../ inside new URL(…, import.meta.url): a URL or a bare name there is refused.
+    expectRule(productA("const w = new URL('https://x.test/', import.meta.url);\n"), file, 'non-literal-import');
   });
   it('package.json imports (#specifiers) are checked', () => {
     const pkg = imports => ({ name: '@x/a', studio: { type: 'product', scope: 'a' }, scripts: SCRIPTS, dependencies: { '@x/ui': '*' }, imports });

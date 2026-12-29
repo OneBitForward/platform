@@ -39,7 +39,7 @@ describe('new-product: names', () => {
 
 describe('new-product: files', () => {
   it('produces a private product package with exact dependencies, tags and every task', () => {
-    const { pkg, files } = productFiles('meals');
+    const { pkg, files } = productFiles('meals', '@onebitforward');
     assert.equal(pkg.name, '@onebitforward/meals');
     assert.equal(pkg.private, true);
     assert.deepEqual(pkg.studio, { type: 'product', scope: 'meals' });
@@ -59,13 +59,40 @@ describe('new-product: files', () => {
   });
   it('adds the workspace to the lockfile in npm order and refuses duplicates', () => {
     const lock = { lockfileVersion: 3, packages: { '': { name: 'r' }, 'node_modules/@onebitforward/design-system': { resolved: 'packages/design-system', link: true }, 'node_modules/zzz': {}, 'packages/design-system': {} } };
-    const { pkg } = productFiles('meals');
+    const { pkg } = productFiles('meals', '@onebitforward');
     const out = addToLockfile(lock, 'meals', pkg);
     assert.deepEqual(Object.keys(out.packages), ['', 'node_modules/@onebitforward/design-system', 'node_modules/@onebitforward/meals', 'node_modules/zzz', 'packages/design-system', 'products/meals']);
     assert.throws(() => addToLockfile(out, 'meals', pkg), /already has/);
     assert.throws(() => addToLockfile({ lockfileVersion: 2, packages: {} }, 'meals', pkg), /lockfileVersion 3/);
     assert.throws(() => addToLockfile(null, 'meals', pkg), /lockfileVersion 3/);
     assert.throws(() => addToLockfile({ lockfileVersion: 3, packages: { '': {} } }, 'meals', pkg), /no @onebitforward\/design-system/);
+  });
+  it('takes the scope it is given (the root package.json scope), never a second copy', () => {
+    const { pkg, files } = productFiles('meals', '@acme');
+    assert.equal(pkg.name, '@acme/meals');
+    assert.deepEqual(pkg.dependencies, { '@acme/design-system': '*' });
+    assert.match(pkg.scripts.lint, /import\('@acme\/design-system\/validate'\)/);
+    assert.doesNotMatch(files.map(([, c]) => c).join('\n'), /@onebitforward/);
+    for (const scope of [undefined, '', 'acme']) assert.throws(() => productFiles('meals', scope), /needs the repository scope/);
+  });
+});
+
+describe('new-product: the root package.json scope', () => {
+  it('refuses to run without a scoped root name, and refuses the root name itself', () => {
+    const root = copyRepo();
+    const errors = [];
+    assert.equal(main(['platform'], { root, ...quiet, error: m => errors.push(m) }), 2, 'the root is @onebitforward/platform');
+    assert.match(errors[0], /root package's name/);
+    const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    for (const name of ['onebitforward-platform', '@OneBitForward/platform', undefined]) {
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ ...rootPkg, name }));
+      assert.equal(main(['meals'], { root, ...quiet, error: m => errors.push(m) }), 2, String(name));
+      assert.match(errors.at(-1), /must be @<scope>\/<name>/);
+    }
+    writeFileSync(join(root, 'package.json'), '{');
+    assert.equal(main(['meals'], { root, ...quiet, error: m => errors.push(m) }), 2);
+    assert.match(errors.at(-1), /package\.json cannot be read/);
+    assert.equal(existsSync(join(root, 'products/meals')), false);
   });
 });
 

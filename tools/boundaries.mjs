@@ -11,8 +11,9 @@
 // Rules:
 //   tag                  missing or invalid `studio` field, wrong folder for the type, duplicate name
 //   layout               a file in products/ or packages/ that belongs to no project (only *.md may sit there)
-//   conformance          a project without build/check/lint/test scripts, a product without README.md, or a
-//                        script that calls turbo directly (tools/run-tasks.mjs is the only way to run it)
+//   conformance          a project without build/check/lint/test scripts, a product without README.md, a
+//                        script that calls turbo directly (tools/run-tasks.mjs is the only way to run it), or
+//                        a package name that is not <root scope>/<studio.scope> (see repoScope)
 //   product-to-product   a product depends on or imports another product
 //   shared-to-product    a shared package depends on or imports a product
 //   cycle                workspace dependencies that form a cycle
@@ -1410,9 +1411,10 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
   if (kind === 'asset' || kind === 'style' || kind === 'glob') {
     if (kind === 'style' || kind === 'asset') {
       // Bundlers may read a bare name as a package (always for @import; as a fallback for url() and markup
-      // URLs). A workspace package name is checked as a package; any other @scope name must be a declared
-      // dependency. The relative reading is checked below as well.
-      const parts = spec.startsWith('@') || kind === 'style' ? splitBare(spec) : null;
+      // URLs). A spec whose first segment (or @scope/name) is any workspace package name, scoped or not, is
+      // checked as a package; any other @scope name must be a declared dependency. The relative reading is
+      // checked below as well.
+      const parts = splitBare(spec.split(/[?#]/)[0]);
       if (parts && ctx.byLower.has(parts.name.toLowerCase())) {
         const problem = checkBare(ctx, project, spec, STYLE_CONDITIONS);
         if (problem) return problem;
@@ -1433,8 +1435,12 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
     return relativePath(spec);
   }
   if (kind === 'url') {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(spec) || spec.startsWith('//')) return null;
-    if (spec.startsWith('/')) return absoluteProblem(spec, inPrototype);
+    // new URL(spec, import.meta.url), also as a worker, worklet or service-worker argument. Vite resolves a
+    // spec not starting with . through its resolver, with a node_modules fallback, so a bare or @scope name
+    // (or a site-root path, or a URL) would be read as a package or left to the server: only ./ and ../.
+    if (!spec.startsWith('./') && !spec.startsWith('../')) {
+      return { rule: 'non-literal-import', message: `new URL(${JSON.stringify(spec.slice(0, 60))}, import.meta.url): bundlers may read this as a package or a site-root path; write ./ or ../` };
+    }
     return resolvesWithin(projectAbs, fileAbs, spec) ? null : { rule: 'outside-project', message: `new URL(${JSON.stringify(spec)}, import.meta.url) leaves ${project.dir}` };
   }
   if (spec === 'module' || spec === 'node:module') return { rule: 'unsafe-loader', message: `${spec} can register loaders and create require functions; imports through it cannot be checked` };
@@ -1862,12 +1868,43 @@ function listFiles(root, tops, useGit) {
 }
 
 /** Runs every rule. Returns { projects, problems } with problems sorted by file and line. */
+/**
+ * The organisation scope every workspace name carries: the scope of the root package.json name, which must be
+ * @scope/name in lower case. Returns '@scope', or null. The generator takes the scope from here too.
+ */
+export function repoScope(rootPkg) {
+  const m = typeof rootPkg?.name === 'string' ? /^(@[a-z0-9][a-z0-9._-]*)\/[a-z0-9][a-z0-9._-]*$/.exec(rootPkg.name) : null;
+  return m ? m[1] : null;
+}
+
+/**
+ * Every workspace package is named <scope>/<studio.scope>, with the root's scope, exactly (case included), and
+ * no workspace takes the root's own name. Bare-name readings of CSS url(), markup URLs and new URL() rely on
+ * workspace names being scoped (an unscoped name looks like a relative folder).
+ */
+function scopeProblems(ctx, rootPkg) {
+  const scope = repoScope(rootPkg);
+  if (!scope) return [{ file: 'package.json', line: 1, rule: 'conformance', message: 'the root package.json name must be @<scope>/<name> in lower case; every workspace package name carries that scope' }];
+  const problems = [];
+  for (const p of ctx.projects) {
+    const want = p.scope ? `${scope}/${p.scope}` : null;
+    if (want ? p.name !== want : !p.name.startsWith(`${scope}/`)) {
+      problems.push({ file: `${p.dir}/package.json`, line: 1, rule: 'conformance', message: `the package name must be ${want ?? `${scope}/<studio.scope>`} (the root package.json's scope), not ${p.name}` });
+    }
+    if (p.name.toLowerCase() === rootPkg.name.toLowerCase()) {
+      problems.push({ file: `${p.dir}/package.json`, line: 1, rule: 'conformance', message: `${p.name} is the root package's name` });
+    }
+  }
+  return problems;
+}
+
 export function checkRepo(root, { git } = {}) {
   const absRoot = resolve(root);
   const { projects, problems } = loadProjects(absRoot);
   const ctx = { root: absRoot, projects, byLower: new Map(projects.map(p => [p.name.toLowerCase(), p])), configsSeen: new Set() };
 
   const rootPkg = readJson(join(absRoot, 'package.json'));
+  problems.push(...scopeProblems(ctx, rootPkg));
   problems.push(...dependencySpecProblems(ctx, 'package.json', rootPkg, null));
   for (const name of ['turbo.lock', 'microfrontends.json', 'microfrontends.jsonc']) {
     if (existsLink(join(absRoot, name))) problems.push({ file: name, line: 1, rule: 'turbo-config', message: `${name} is not allowed: it configures turbo outside turbo.json` });

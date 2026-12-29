@@ -4,7 +4,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { emptyConfigDir, isInert, main, parseArgs, planAffected, toolVersions, turboArgs, turboBinary, turboEnv } from '../run-tasks.mjs';
+import { emptyConfigDir, isInert, main, parseArgs, planAffected, statusPaths, toolVersions, turboArgs, turboBinary, turboEnv } from '../run-tasks.mjs';
 import { baseRepo, cleanup, fixture, track } from './helpers.mjs';
 
 after(cleanup);
@@ -33,7 +33,7 @@ const healthy = (diff = '', untracked = '') => ({
 /** A fixture with the pinned turbo and a fake platform package for darwin-arm64. */
 function withTurbo(version = '2.11.14', native = version) {
   const root = baseRepo({
-    'package.json': { name: 'root', workspaces: ['packages/*', 'products/*'], devDependencies: { turbo: '2.11.14' } },
+    'package.json': { name: '@x/root', workspaces: ['packages/*', 'products/*'], devDependencies: { turbo: '2.11.14' } },
     'node_modules/turbo/package.json': { version },
     'node_modules/@turbo/darwin-arm64/package.json': { version: native },
     'node_modules/@turbo/darwin-arm64/bin/turbo': '#!/bin/sh\n',
@@ -195,6 +195,26 @@ describe('run-tasks: affected or full', () => {
   });
 });
 
+describe('run-tasks: git status -z records', () => {
+  it('reads rename and copy records as two paths, the second one bare', () => {
+    assert.deepEqual(statusPaths(' M products/a/x.mjs\0R  products/a/n.mjs\0ab products/a/o.mjs\0?? y\0'), ['products/a/x.mjs', 'products/a/n.mjs', 'ab products/a/o.mjs', 'y']);
+    assert.deepEqual(statusPaths('C  products/a/copy.mjs\0M  orig.mjs\0 R new.mjs\0old.mjs\0'), ['products/a/copy.mjs', 'M  orig.mjs', 'new.mjs', 'old.mjs']);
+    assert.deepEqual(statusPaths('RM products/a/n.mjs\0products/b/o.mjs\0'), ['products/a/n.mjs', 'products/b/o.mjs']);
+    assert.deepEqual(statusPaths('R  dangling.mjs'), ['dangling.mjs']);
+    assert.deepEqual(statusPaths('R  a\0\0'), ['a']);
+    assert.deepEqual(statusPaths('odd\0XY \0'), ['odd', 'XY ']);
+    assert.deepEqual(statusPaths(''), []);
+  });
+  it('a rename into or out of a project means a full run', () => {
+    const root = baseRepo();
+    for (const status of ['R  docs/n.md\0products/a/o.mjs\0', 'R  products/a/n.mjs\0docs/o.md\0']) {
+      const plan = planAffected(root, fakeGit({ ...healthy('products/a/x.mjs\0'), status }));
+      assert.equal(plan.mode, 'full', status);
+      assert.match(plan.reason, /uncommitted or untracked changes inside a project/);
+    }
+  });
+});
+
 describe('run-tasks: with real git', () => {
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   it('finds the merge-base in a full clone and falls back in a shallow one', () => {
@@ -220,6 +240,16 @@ describe('run-tasks: with real git', () => {
     const shallow = track(join(tmpdir(), `platform-shallow-${process.pid}-${Date.now()}`));
     execFileSync('git', ['clone', '-q', '--depth', '1', `file://${origin}`, shallow], { stdio: 'ignore' });
     assert.match(planAffected(shallow).reason, /shallow/);
+
+    // A staged rename: git writes `R  <new>\0<old>\0`; the old path is bare, even when it looks like a record.
+    const renamed = baseRepo({ 'ab c.txt': 'x\n' });
+    git(renamed, 'init', '-q');
+    git(renamed, 'add', '-A');
+    git(renamed, 'commit', '-qm', 'base');
+    git(renamed, 'mv', 'ab c.txt', 'products/a/src/c.txt');
+    git(renamed, 'mv', 'products/b/src/index.mjs', 'products/b/src/main.mjs');
+    const status = git(renamed, '-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all');
+    assert.deepEqual(statusPaths(status).sort(), ['ab c.txt', 'products/a/src/c.txt', 'products/b/src/index.mjs', 'products/b/src/main.mjs']);
 
     const plain = fixture({ 'package.json': { name: 'x', workspaces: [] } });
     assert.equal(planAffected(plain, () => { throw new Error('not a repo'); }).mode, 'full');

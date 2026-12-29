@@ -4,7 +4,8 @@
 //
 // <name>: 2 to 32 characters, lower-case letters, digits and single hyphens, starting with a letter and not
 // ending with a hyphen, and not in RESERVED. It becomes the folder products/<name>, the package
-// @onebitforward/<name>, the tag scope and the subdomain <name>.onebitforward.com.
+// <scope>/<name> (the scope of the root package.json name, see repoScope in boundaries.mjs), the tag scope
+// and the subdomain <name>.onebitforward.com.
 //
 // It writes the product layout (see docs/monorepo.md):
 //   package.json, README.md, src/domain/index.mjs (pure domain code), src/app/ (UI), src/worker/ (Cloudflare),
@@ -17,11 +18,11 @@
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadProjects } from './boundaries.mjs';
+import { loadProjects, repoScope } from './boundaries.mjs';
 
-export const SCOPE = '@onebitforward';
 export const DOMAIN = 'onebitforward.com';
-export const DESIGN_SYSTEM = '@onebitforward/design-system';
+/** The design system package of a scope ('@scope/design-system'). */
+export const designSystemOf = scope => `${scope}/design-system`;
 /** Subdomains kept for the company and infrastructure; a product cannot take them. The one list (docs link here). */
 export const RESERVED = Object.freeze(['www', 'api', 'app', 'admin', 'mail', 'email', 'smtp', 'status', 'docs', 'cdn', 'static', 'assets', 'auth', 'login', 'account', 'billing', 'support', 'help', 'blog', 'dev', 'staging', 'test', 'preview', 'ds']);
 export const LOCK_NAME = 'package-lock.json.new-product.lock';
@@ -38,7 +39,11 @@ export function nameError(name) {
   return null;
 }
 
-export function productFiles(name) {
+/** The files of a new product `name` in the organisation `scope` ('@scope', from repoScope). */
+export function productFiles(name, scope) {
+  if (typeof scope !== 'string' || !scope.startsWith('@')) throw new Error('productFiles needs the repository scope');
+  const SCOPE = scope;
+  const DESIGN_SYSTEM = designSystemOf(scope);
   const subdomain = `${name}.${DOMAIN}`;
   const pkg = {
     name: `${SCOPE}/${name}`,
@@ -51,7 +56,7 @@ export function productFiles(name) {
     scripts: {
       build: 'node -e "console.log(\'nothing to build yet\')"',
       check: 'node --check src/domain/index.mjs',
-      lint: 'node -e "import(\'@onebitforward/design-system/validate\').then(m => { process.exitCode = m.main([\'.\']) })"',
+      lint: `node -e "import('${DESIGN_SYSTEM}/validate').then(m => { process.exitCode = m.main(['.']) })"`,
       test: 'node --test',
     },
     dependencies: { [DESIGN_SYSTEM]: '*' },
@@ -153,6 +158,7 @@ export function addToLockfile(lock, name, pkg) {
   if (!lock || lock.lockfileVersion !== 3 || !lock.packages || typeof lock.packages !== 'object') throw new Error('package-lock.json is not lockfileVersion 3');
   const dirKey = `products/${name}`;
   const linkKey = `node_modules/${pkg.name}`;
+  const DESIGN_SYSTEM = designSystemOf(pkg.name.split('/')[0]);
   if (Object.hasOwn(lock.packages, dirKey) || Object.hasOwn(lock.packages, linkKey)) throw new Error(`package-lock.json already has ${dirKey} or ${linkKey}`);
   if (!Object.hasOwn(lock.packages, `node_modules/${DESIGN_SYSTEM}`)) throw new Error(`package-lock.json has no ${DESIGN_SYSTEM} workspace`);
   const entries = Object.entries(lock.packages).filter(([k]) => k !== '');
@@ -225,13 +231,20 @@ export function acquireLock(root, timeoutMs = 10_000, { writePid = fd => writeFi
 
 function create(root, name, log) {
   const productsDir = join(root, 'products');
+  let rootPkg;
+  try { rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')); } catch (e) {
+    return { code: 2, message: `package.json cannot be read: ${e.message}` };
+  }
+  const scope = repoScope(rootPkg);
+  if (!scope) return { code: 2, message: 'the root package.json name must be @<scope>/<name>; products are named with its scope' };
+  if (rootPkg.name === `${scope}/${name}`) return { code: 2, message: `${name} is the root package's name` };
   const { projects } = loadProjects(root);
-  const clash = projects.find(p => p.scope === name || p.name === `${SCOPE}/${name}` || p.dir.endsWith(`/${name}`));
+  const clash = projects.find(p => p.scope === name || p.name.toLowerCase() === `${scope}/${name}` || p.dir.endsWith(`/${name}`));
   if (clash) return { code: 2, message: `${name} is already used by ${clash.dir}` };
   const dir = join(productsDir, name);
   if (lstatOrNull(dir)) return { code: 2, message: `products/${name} already exists` };
   const lockPath = join(root, 'package-lock.json');
-  const { pkg, files } = productFiles(name);
+  const { pkg, files } = productFiles(name, scope);
   let lock;
   try {
     lock = addToLockfile(JSON.parse(readFileSync(lockPath, 'utf8')), name, pkg);

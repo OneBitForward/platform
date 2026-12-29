@@ -337,7 +337,7 @@ describe('every specifier is in normal form (round 8)', () => {
       assert.ok(got.some(p => p.file === 'products/a/package.json' && p.rule === 'conformance' && /reaches outside the project/.test(p.message)), cmd);
     }
     clean(baseRepo({ 'products/a/package.json': pkgA({ scripts: { ...SCRIPTS, build: 'node scripts/build.mjs --check', lint: 'node validate.mjs demo' } }) }));
-    clean(baseRepo({ 'package.json': { name: 'root', private: true, workspaces: ['packages/*', 'products/*'], scripts: { x: 'node tools/../tools/x.mjs' } } }));
+    clean(baseRepo({ 'package.json': { name: '@x/root', private: true, workspaces: ['packages/*', 'products/*'], scripts: { x: 'node tools/../tools/x.mjs' } } }));
   });
 });
 
@@ -435,7 +435,7 @@ describe('no stylesheet preprocessors (round 5)', () => {
     for (const name of ['sass', 'sass-embedded', 'less', 'stylus', 'node-sass', 'Sass']) {
       expectRule(baseRepo({ 'products/a/package.json': pkgA({ devDependencies: { [name]: '1.0.0' } }) }), 'products/a/package.json', 'stack');
     }
-    expectRule(baseRepo({ 'package.json': { name: 'root', private: true, workspaces: ['packages/*', 'products/*'], devDependencies: { sass: '1.0.0' } } }), 'package.json', 'stack');
+    expectRule(baseRepo({ 'package.json': { name: '@x/root', private: true, workspaces: ['packages/*', 'products/*'], devDependencies: { sass: '1.0.0' } } }), 'package.json', 'stack');
   });
   it('markup that marks preprocessor source fails (stack)', () => {
     const html = 'products/a/index.html';
@@ -547,7 +547,7 @@ describe('turbo config (R3)', () => {
     expectRule(baseRepo({ 'products/a/turbo.json': '{ nope' }), 'products/a/turbo.json', 'turbo-config');
     expectRule(baseRepo({ 'products/a/src/turbo.json': { extends: ['//'] } }), 'products/a/src/turbo.json', 'turbo-config');
     expectRule(baseRepo({ 'products/a/package.json': pkgA({ turbo: { tasks: {} } }) }), 'products/a/package.json', 'turbo-config');
-    expectRule(baseRepo({ 'package.json': { name: 'root', workspaces: ['packages/*', 'products/*'], turbo: {} } }), 'package.json', 'turbo-config');
+    expectRule(baseRepo({ 'package.json': { name: '@x/root', workspaces: ['packages/*', 'products/*'], turbo: {} } }), 'package.json', 'turbo-config');
     clean(baseRepo({ 'products/a/turbo.json': { extends: ['//'], tasks: { build: { outputs: ['dist/**'] } } } }));
   });
 });
@@ -566,7 +566,7 @@ describe('conformance (A6)', () => {
   });
   it('no script calls turbo directly', () => {
     expectRule(baseRepo({ 'products/a/package.json': pkgA({ scripts: { ...SCRIPTS, dev: 'npx turbo run dev' } }) }), 'products/a/package.json', 'conformance');
-    expectRule(baseRepo({ 'package.json': { name: 'root', workspaces: ['packages/*', 'products/*'], scripts: { x: 'turbo run build' } } }), 'package.json', 'conformance');
+    expectRule(baseRepo({ 'package.json': { name: '@x/root', workspaces: ['packages/*', 'products/*'], scripts: { x: 'turbo run build' } } }), 'package.json', 'conformance');
   });
   it('the edge policy is one table', () => {
     assert.deepEqual(EDGE_POLICY, { product: ['shared'], shared: ['shared'] });
@@ -659,7 +659,7 @@ describe('dependency specs, entry fields and tsconfig types (C)', () => {
     for (const field of ['overrides', 'resolutions', 'bundleDependencies', 'bundledDependencies']) {
       expectRule(baseRepo({ [pj]: pkgA({ [field]: field.startsWith('bundle') ? ['@x/ui'] : { x: '1.0.0' } }) }), pj, 'dependency-spec');
     }
-    const root = { name: 'root', private: true, workspaces: ['packages/*', 'products/*'] };
+    const root = { name: '@x/root', private: true, workspaces: ['packages/*', 'products/*'] };
     expectRule(baseRepo({ 'package.json': { ...root, overrides: { x: 'file:../b' } } }), 'package.json', 'dependency-spec');
     expectRule(baseRepo({ 'package.json': { ...root, overrides: { x: { y: 'github:a/b' } } } }), 'package.json', 'dependency-spec');
     expectRule(baseRepo({ 'package.json': { ...root, resolutions: { x: '1.0.0' } } }), 'package.json', 'dependency-spec');
@@ -683,7 +683,7 @@ describe('dependency specs, entry fields and tsconfig types (C)', () => {
 
 describe('the root package.json and products (round 4)', () => {
   it('a root dependency on a product fails; on a package it is fine', () => {
-    const root = pkgs => baseRepo({ 'package.json': { name: 'root', private: true, workspaces: ['packages/*', 'products/*'], devDependencies: pkgs } });
+    const root = pkgs => baseRepo({ 'package.json': { name: '@x/root', private: true, workspaces: ['packages/*', 'products/*'], devDependencies: pkgs } });
     expectRule(root({ '@x/b': '*' }), 'package.json', 'root-to-product');
     clean(root({ '@x/ui': '*' }));
   });
