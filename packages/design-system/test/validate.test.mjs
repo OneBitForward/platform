@@ -134,7 +134,7 @@ describe('validator rules', () => {
       ['<link rel="icon" href="favicon.svg">', 'x.html'],
     ];
     for (const [text, file] of ok) assert.deepEqual(rulesOf(text, file), [], text);
-    assert.ok(FONT_HOSTS.includes('fonts.googleapis.com') && FONT_HOSTS.includes('fonts.gstatic.com'));
+    assert.deepEqual(FONT_HOSTS.slice(0, 2), ['fonts.googleapis.com', 'fonts.gstatic.com']);
   });
 
   it('flags data: URLs in @import, image-set strings, line-continued schemes, JSX style objects and script strings', () => {
