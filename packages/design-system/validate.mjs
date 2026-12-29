@@ -15,6 +15,9 @@
 //   data-url           a data: URL in CSS url(), image-set(), src() or @import, in a style attribute or
 //                      JSX style object, or in a script string holding url(data:...): a strict
 //                      Content-Security-Policy blocks it
+//   remote-font        a font loaded from another origin: an https:// or // URL in @font-face src,
+//                      an @import or <link> of a font service such as Google Fonts, or a
+//                      <link rel="preload" as="font"> of another origin
 //   select-arrow       appearance: none on a select (hand-rolled dropdown arrows)
 //   missing-attribute  a component used without the attributes the manifest requires
 //   root-attribute     data-character, data-accent or data-theme with a value that does not exist
@@ -74,6 +77,19 @@ export function hasDataUrl(text, { quoted = false } = {}) {
   const value = decodeCssEscapes(text.replace(CSS_CONTINUATION, ''));
   return DATA_URL.test(value) || ((quoted || IMAGE_SET.test(value)) && QUOTED_DATA.test(value));
 }
+// Fonts from another origin. Linear, like DATA_URL: the optional quote group
+// carries its own \s*, and the scheme class stops at "(" and ":".
+const REMOTE_URL = /url\(\s*(?:["']\s*)?(?:[a-z][\w+.-]*:)?\/\//i;
+const REMOTE_HREF = /^\s*["']?(?:[a-z][\w+.-]*:)?\/\//i;
+/** Font services a product must not load from at run time (matched as "//host", so only in a URL). */
+export const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'use.typekit.net', 'p.typekit.net', 'fonts.bunny.net', 'fonts.cdnfonts.com',
+  'api.fontshare.com', 'cdn.fontshare.com', 'fast.fonts.net', 'use.fontawesome.com', 'ka-f.fontawesome.com'];
+const fontHostIn = text => {
+  const lower = text.toLowerCase();
+  return FONT_HOSTS.find(host => lower.includes(`//${host}`));
+};
+const SELF_HOST = 'Self-host it: serve the design system\'s dist/fonts/ from your own origin and load the fonts stylesheet for your character (see AGENT-GUIDE.md, Fonts).';
+
 // Host-overridable custom properties: a host may repoint these (in CSS) to where it serves the files.
 const HOST_PROPERTY = /^--ob-mask-[a-z0-9-]+$/;
 const LINKISH = /(^|[\s,>+~(&])(a|button)(?=$|[\s,.:#[>+~)])|\blink\b|btn|button|\[href|:link|:visited|role=["']?button/i;
@@ -112,8 +128,8 @@ const sha256 = path => `sha256-${createHash('sha256').update(readFileSync(path))
 
 /** A predicate for a vendored copy's own files: listed by name, in its folder, with the shipped content. */
 export function vendoredFiles(folder, files) {
-  // A plain file name, or one level down in masks/ (the shipped mask images). Never "..".
-  const own = new Map(Object.entries(files).filter(([name]) => /^(?:masks\/)?[\w-]+(?:\.[\w-]+)+$/.test(name)).map(([name, hash]) => [join(resolve(folder), ...name.split('/')), hash]));
+  // A plain file name, or one level down in masks/ or fonts/ (the shipped mask images and font files). Never "..".
+  const own = new Map(Object.entries(files).filter(([name]) => /^(?:(?:masks|fonts)\/)?[\w-]+(?:\.[\w-]+)+$/.test(name)).map(([name, hash]) => [join(resolve(folder), ...name.split('/')), hash]));
   return path => {
     const hash = own.get(resolve(path));
     return hash !== undefined && sha256(path) === hash;
@@ -294,6 +310,9 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
   const at = d.offset;
   if (property.startsWith('--ob-') && !isHostProperty(property, ctx)) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
   if (hasDataUrl(d.value)) reportDataUrl(ctx, at, `"${property || 'declaration'}"`);
+  if (property === 'src' && /^@font-face\b/i.test(d.context) && REMOTE_URL.test(decodeCssEscapes(d.value.replace(CSS_CONTINUATION, '')))) {
+    ctx.report(at, 'remote-font', `@font-face loads a font from another origin. ${SELF_HOST}`);
+  }
   if (colourIn(value, property)) ctx.report(at, 'raw-colour', `raw colour in "${property}: ${value.trim().slice(0, 80)}". Use a --ob-color-* token.`);
   if (/^text-decoration(-line)?$/.test(property) && /underline/i.test(value) && (inlineTag ? /^(a|button)$/i.test(inlineTag) : LINKISH.test(d.context))) {
     ctx.report(at, 'underline', 'links and buttons are never underlined.');
@@ -308,7 +327,11 @@ function checkCss(text, base, ctx, options = {}) {
   const { preludes, declarations, imports } = scanCss(text, options);
   // @import "data:..." needs no url(): any quoted data: URL in the prelude counts.
   // A "{" inside the URL (url(data:text/css,a{})) makes the scanner read the @import as a block prelude.
-  for (const i of [...imports, ...preludes.filter(p => isImport(p.text))]) if (hasDataUrl(i.text, { quoted: true })) reportDataUrl(ctx, base + i.offset, '@import');
+  for (const i of [...imports, ...preludes.filter(p => isImport(p.text))]) {
+    if (hasDataUrl(i.text, { quoted: true })) reportDataUrl(ctx, base + i.offset, '@import');
+    const host = fontHostIn(decodeCssEscapes(i.text.replace(CSS_CONTINUATION, '')));
+    if (host) ctx.report(base + i.offset, 'remote-font', `@import loads fonts from ${host}. ${SELF_HOST}`);
+  }
   for (const p of preludes) {
     if (p.text.startsWith('@')) continue;
     for (const match of decodeCssEscapes(p.text).matchAll(/\.(ob-[\w-]+)/g)) ctx.className(match[1], base + p.offset);
@@ -414,6 +437,12 @@ function checkMarkup(text, ctx) {
       if (value !== undefined && allowed && !attrSource.includes(`${name}={`) && !allowed.includes(value)) {
         ctx.report(index, 'root-attribute', `${name}="${value}" does not exist. Use one of ${allowed.join(', ')}.`);
       }
+    }
+    if (tag.toLowerCase() === 'link' && attrs.has('href')) {
+      const href = attrs.get('href');
+      const host = fontHostIn(href);
+      if (host) ctx.report(index, 'remote-font', `<link> loads from the font service ${host}. ${SELF_HOST}`);
+      else if (/^font$/i.test(attrs.get('as') ?? '') && REMOTE_HREF.test(href)) ctx.report(index, 'remote-font', `<link rel="preload" as="font"> points at another origin. ${SELF_HOST}`);
     }
     const classValue = attrs.get('class') ?? '';
     const classes = classValue.match(CLASS_TOKEN) ?? [];

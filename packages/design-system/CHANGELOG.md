@@ -4,6 +4,33 @@ All notable changes to `@onebitforward/design-system`. Versions follow semantic 
 
 Convention: every release lists its changes under **Breaking**, **Added**, **Changed**, **Deprecated** and **Fixed** (omit empty sections). Anything that removes or renames a public name (an `--ob-*` custom property or an `ob-*` class), changes a component's required HTML, or changes the manifest `schemaVersion` goes under **Breaking**, with the replacement. Removing a name first means deprecating it in `api-baseline.json` with a replacement for at least one minor release; the validator warns on deprecated names.
 
+## 0.3.0
+
+### Breaking
+
+- No public name is removed or renamed. One validator change can turn a passing product into a failing one: loading fonts from another origin is now an error (`remote-font`). That covers an `https://` or `//` URL in an `@font-face` `src`, an `@import` or `<link>` of a font service such as Google Fonts, and a `<link rel="preload" as="font">` of another origin. Serve `dist/fonts/` from your own origin instead.
+
+### Added
+
+- Bundled typefaces, self-hosted and CSP-safe: Inter 4.1 (interface and body text) and Fraunces 1.000 (editorial headings) as variable WOFF2 files in `dist/fonts/`, byte for byte the files from the official upstream releases (`rsms/inter` v4.1 and `undercasetype/Fraunces` 1.000). They are not converted and not subset. Each ships with its SIL Open Font License text (`OFL-Inter.txt`, `OFL-Fraunces.txt`); neither licence declares a Reserved Font Name. `fonts/SOURCES.json` records the repository, tag, commit, release asset and sha256 of every file. The build refuses a font file whose hash is not recorded there.
+- Font stylesheets, separate from `design-system.css`: `fonts-inter.css` for crisp, `fonts-soft.css` for soft and `fonts-editorial.css` for editorial, plus `fonts.css` with every family. Each uses relative `url("fonts/…")`, `font-display: swap` and the full weight range (100–900), and declares only the standard axes. A crisp product never downloads Fraunces.
+- Metric-matched fallback faces, `Inter Fallback` (Arial, Arimo or Liberation Sans) and `Fraunces Fallback` (Georgia or Gelasio). They use `size-adjust`, `ascent-override`, `descent-override` and `line-gap-override`, derived from the font files by the new `scripts/font-metrics.mjs` (Node built-ins only), to limit layout shift while the web fonts load.
+- Agent guide section "Fonts": which stylesheet each character loads, the file layout, the MIME type `font/woff2` with `nosniff`, the CSP (`default-src 'self'` is enough; otherwise `font-src 'self'`), and which single file to preload (`fonts/inter-variable.woff2`, with `crossorigin`).
+- Package exports `./fonts.css`, `./fonts-inter.css`, `./fonts-soft.css`, `./fonts-editorial.css` and `./fonts/*`, and a `files` list. `api-baseline.json` lists the font stylesheets and family names.
+- Gallery: loads every family and shows a "Typefaces" section with one card per character: its heading face, the four weights, a sample paragraph with italic and bold, and tabular figures. The gallery server serves `.ttf` (`font/ttf`) and `.txt`, along with `.woff2`.
+- A vendored copy of `dist/` treats `fonts/<name>` one level down as its own, exactly like `masks/<name>`: exact names from the rules, never `..`, absolute or deeper.
+
+Size: the font files add 1,171,020 bytes. `fonts/` and `dist/fonts/` hold identical copies, which Git stores once; the two licence texts add about 8.8 KB per copy. Download per character, without italics: crisp and soft 352,240 bytes (Inter); editorial 547,308 bytes (Inter and Fraunces). Italic text adds 387,976 bytes (Inter) or 235,736 bytes (Fraunces). Each fonts stylesheet is under 2.4 KB.
+
+### Changed
+
+- The font family tokens list the metric-matched fallback straight after the web font: `--ob-font-family-sans` starts `"Inter", "Inter Fallback"`, and `--ob-font-family-serif` starts `"Fraunces", "Fraunces Fallback"`. Without a fonts stylesheet these names are unknown and the system fonts are used, as before.
+- The manifest has a `fonts` section. Its never-do rule `third-party-fonts` is now `remote-font`, matching the validator rule.
+
+### Not included
+
+- Plus Jakarta Sans (soft headings). Upstream release 2.7.1 publishes only TrueType variable fonts, and no trusted converter is installed. Soft headings keep using the fallback stack until the Product Director decides. `fonts-soft.css` already exists, so soft products need no change when the family ships.
+
 ## 0.2.0
 
 ### Breaking

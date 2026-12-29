@@ -29,6 +29,8 @@ Characters: `crisp`, `soft`, `editorial` (default `crisp`). Accents: `ember`, `b
 ```html
 <head>
   <script src="/design-system/theme-init.js"></script>
+  <link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/design-system/fonts-inter.css">
   <link rel="stylesheet" href="/design-system/design-system.css">
   <script src="/design-system/copy.js" defer></script>
   <script src="/design-system/theme-switch.js" defer></script>
@@ -38,11 +40,11 @@ Characters: `crisp`, `soft`, `editorial` (default `crisp`). Accents: `ember`, `b
 </body>
 ```
 
-Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; it references only the mask files in `masks/`, relative to itself. `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.
+Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; `design-system.css` references only the mask files in `masks/` and the fonts stylesheets only the font files in `fonts/`, relative to themselves. Pick the fonts stylesheet for your character (see Fonts below; `fonts-inter.css` is the crisp one). `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.
 
 ## How a CSP-strict host serves the files
 
-Everything works under `Content-Security-Policy: default-src 'self'`: no inline script, no inline style, no `data:` URL, no third-party request. Serve this layout from your own origin, keeping the folder structure, because the stylesheets find the masks by the relative URL `masks/<name>.svg`:
+Everything works under `Content-Security-Policy: default-src 'self'`: no inline script, no inline style, no `data:` URL, no third-party request. Serve this layout from your own origin, keeping the folder structure, because the stylesheets find the masks by the relative URL `masks/<name>.svg` and the fonts by `fonts/<file>`:
 
 ```text
 /design-system/design-system.css   (or tokens.css + components.css, side by side)
@@ -53,9 +55,19 @@ Everything works under `Content-Security-Policy: default-src 'self'`: no inline 
 /design-system/masks/chevron.svg   The ob-select arrow.
 /design-system/masks/check.svg     The ob-checkbox tick.
 /design-system/masks/separator.svg The ob-breadcrumb separator.
+/design-system/fonts.css           every bundled family
+/design-system/fonts-inter.css     fonts for crisp
+/design-system/fonts-soft.css      fonts for soft
+/design-system/fonts-editorial.css fonts for editorial
+/design-system/fonts/inter-variable.woff2 Inter
+/design-system/fonts/inter-variable-italic.woff2 Inter italic
+/design-system/fonts/fraunces-variable.woff2 Fraunces
+/design-system/fonts/fraunces-variable-italic.woff2 Fraunces italic
+/design-system/fonts/OFL-Inter.txt Inter licence (ship it with the files)
+/design-system/fonts/OFL-Fraunces.txt Fraunces licence (ship it with the files)
 ```
 
-Serve `.svg` as `image/svg+xml`, `.css` as `text/css` and `.js` as `text/javascript`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src 'self'`, the scripts `script-src 'self'` and the stylesheet `style-src 'self'`.
+Serve `.svg` as `image/svg+xml`, `.css` as `text/css`, `.js` as `text/javascript` and `.woff2` as `font/woff2`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src 'self'`, the scripts `script-src 'self'`, the stylesheets `style-src 'self'` and the fonts `font-src 'self'`.
 
 If you serve the masks somewhere else, repoint them in CSS with an absolute URL; these are the only `--ob-*` properties a product may set: `--ob-mask-chevron`, `--ob-mask-check`, `--ob-mask-separator`.
 
@@ -64,6 +76,42 @@ If you serve the masks somewhere else, repoint them in CSS with an absolute URL;
   :root { --ob-mask-chevron: url("/static/ui/chevron.svg"); }
 }
 ```
+
+## Fonts
+
+Self-hosted typefaces. The files are in dist/fonts/, copied unchanged from the official upstream releases (see fonts/SOURCES.json). The @font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses. Each family is under the SIL Open Font License 1.1; its licence text (`fonts/OFL-Inter.txt`, `fonts/OFL-Fraunces.txt`) ships in `dist/fonts/` and must stay next to the files.
+
+| Family | Used for | Files | Weights |
+| --- | --- | --- | --- |
+| Inter 4.1 | Interface text and body text in every character. | `fonts/inter-variable.woff2` (normal), `fonts/inter-variable-italic.woff2` (italic) | 100–900 |
+| Fraunces 1.000 | Headings in the editorial character. | `fonts/fraunces-variable.woff2` (normal), `fonts/fraunces-variable-italic.woff2` (italic) | 100–900 |
+| Plus Jakarta Sans | Headings in the soft character. | not bundled yet | Upstream ships only TrueType variable fonts. Until a WOFF2 is approved, soft headings use the fallback stack. |
+
+Load the stylesheet for your character, and nothing else. A crisp product never downloads Fraunces. A browser downloads a face only when text on the page uses it, so the italic files cost nothing until you set italic text.
+
+| Character | Stylesheet | Families | Preload |
+| --- | --- | --- | --- |
+| `crisp` | `fonts-inter.css` | Inter | `fonts/inter-variable.woff2` |
+| `soft` | `fonts-soft.css` | Inter | `fonts/inter-variable.woff2` |
+| `editorial` | `fonts-editorial.css` | Inter, Fraunces | `fonts/inter-variable.woff2` |
+
+`fonts.css` declares every bundled family, for a page that shows several characters (such as the gallery).
+
+```html
+<head>
+  <link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/design-system/fonts-inter.css">
+  <link rel="stylesheet" href="/design-system/design-system.css">
+</head>
+```
+
+Preload exactly one file: `fonts/inter-variable.woff2`, the face nearly every line of text uses. Keep `crossorigin` even on your own origin, because fonts are fetched in CORS mode and a preload without it is downloaded twice. Do not preload the italic or the heading faces; `font-display: swap` shows the fallback until they arrive.
+
+Serve `.woff2` as `font/woff2` with `X-Content-Type-Options: nosniff`, from the same origin as the page. Under `default-src 'self'` fonts need nothing more; with a narrower policy add `font-src 'self'`. The stylesheets point at `fonts/<file>` relative to themselves, so keep `fonts/` next to them; there are no `data:` URLs and no other origins. Long-lived caching is safe: a new font version comes with a new package version.
+
+Layout shift: each stylesheet also declares a metric-matched local fallback (`Inter Fallback` from Arial, `Fraunces Fallback` from Georgia) with `size-adjust` and `ascent-override`, `descent-override` and `line-gap-override` derived from the font files, and the font tokens list it straight after the web font. Text keeps nearly the same size and line breaks when the web font arrives. Without a fonts stylesheet the fallback names are unknown and the system fonts are used, so nothing breaks.
+
+Never load fonts from another origin: no Google Fonts `<link>` or `@import`, no font CDN, no `https://` URL in `@font-face`. The validator reports these as `remote-font`.
 
 ## Copy buttons and the theme switch
 
@@ -150,9 +198,9 @@ Use tokens through `var()`. Never copy their values.
 | `--ob-size-focus-offset` | Gap between an element and its focus ring. | `2px` | same |
 | `--ob-size-content` | Maximum width of page content. | `1240px` | same |
 | `--ob-size-reading` | Maximum width of long-form reading text. | `700px` | same |
-| `--ob-font-family-sans` | Interface text in every character. Self-host Inter; the rest is the fallback. | `"Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", "Arial", sans-serif` | same |
-| `--ob-font-family-rounded` | Headings in the soft character. | `"Plus Jakarta Sans", "Avenir Next", "Nunito Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Roboto", sans-serif` | same |
-| `--ob-font-family-serif` | Headings in the editorial character. | `"Fraunces", "Iowan Old Style", "Palatino Linotype", "Palatino", "Georgia", ui-serif, serif` | same |
+| `--ob-font-family-sans` | Interface text in every character. Inter is self-hosted (dist/fonts/); Inter Fallback is a metric-matched local font declared in the fonts stylesheets; the rest is the system fallback. | `"Inter", "Inter Fallback", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", "Arial", sans-serif` | same |
+| `--ob-font-family-rounded` | Headings in the soft character. Plus Jakarta Sans is not bundled yet, so the fallback stack is used. | `"Plus Jakarta Sans", "Avenir Next", "Nunito Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Roboto", sans-serif` | same |
+| `--ob-font-family-serif` | Headings in the editorial character. Fraunces is self-hosted (dist/fonts/); Fraunces Fallback is a metric-matched local font declared in the fonts stylesheets. | `"Fraunces", "Fraunces Fallback", "Iowan Old Style", "Palatino Linotype", "Palatino", "Georgia", ui-serif, serif` | same |
 | `--ob-font-family-mono` | Code, commands and keyboard keys. | `ui-monospace, "SF Mono", "JetBrains Mono", "Menlo", "Consolas", "Liberation Mono", monospace` | same |
 | `--ob-font-size-xs` | 12px. Hints, badges, table headers. | `0.75rem` | same |
 | `--ob-font-size-sm` | 13px. Secondary text, labels, small buttons. | `0.8125rem` | same |
@@ -1199,9 +1247,9 @@ Stroke icons in `dist/icons.svg`, drawn in the current text colour. Reference th
 
 `validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.
 
-Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
+Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, unknown `data-character`/`data-accent`/`data-theme` values, and fonts loaded from another origin (`remote-font`: an `https://` or `//` URL in `@font-face` `src`, an `@import` or `<link>` of a font service such as Google Fonts, Adobe Fonts or Bunny Fonts, and a `<link rel="preload" as="font">` of another origin). Deprecated names give a warning.
 
-Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.
+Not detected: fonts loaded by script (`new FontFace()`), an `@import` of another origin that is not a known font service, colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.
 
 ## Never do this
 
@@ -1214,7 +1262,7 @@ Not detected: colours built at run time (string concatenation, numbers passed to
 - Never use emoji as icons. Use the icons in icons.svg.
 - Never show status by colour alone. Pair it with an icon and a word.
 - Never let end users change the character or the accent. They choose only light, dark or system.
-- Never load fonts or other assets from a third-party server at run time. Self-host them.
+- Never load fonts or other assets from a third-party server at run time (no Google Fonts, no font CDN, no https:// URL in @font-face). Serve dist/fonts/ from your own origin and load the fonts stylesheet for your character.
 - Never leave out the attributes a component requires (listed under each component).
 - Never use data: URLs in CSS (url(), image-set(), src()). A strict Content-Security-Policy blocks them; serve the image as a file from your own origin.
 

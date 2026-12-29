@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "classes": [
     "ob-avatar",
     "ob-avatar--lg",
@@ -523,16 +523,24 @@
     "classes": {}
   },
   "files": {
-    "validate.mjs": "sha256-jqTLTxdCfynyyRb2+JmpEXMD3V1dv9bHMiZ37h+e/gs=",
-    "design-system.css": "sha256-uPK/p6ZZOTGNS5j1FGQvD/7UA/yq2GpNbZGIEvoFzmw=",
-    "tokens.css": "sha256-YpHxaILqR1wv+isjUuUP1MPicpVE2MS9p+teP+wTBSI=",
-    "components.css": "sha256-bb/BaoiDqCCZJptwZnqMUEMNonrPBOpEG7Zi/4EvEx0=",
+    "validate.mjs": "sha256-BYrk8Tta6CWNBfx8wIxyywxAmYWEbxEKtYjToLlxegM=",
+    "design-system.css": "sha256-mwYesEe4dxwoMPoFFLNgCdnI7yF6bHUyadG7cZAkV5E=",
+    "tokens.css": "sha256-kxI9JOQMzUJnqnDNRW4W/LogJWsWyfqqvDDCWna15FY=",
+    "components.css": "sha256-xCyBibBJ6tE8nFGgY1GSOj5ouewNA55jVH22wg+mdxw=",
     "theme-init.js": "sha256-Gb/6bVLhdfh/9b37lHo5Vvx48YTjdo/5BA8X/8t7I7Y=",
     "theme-switch.js": "sha256-61lJwYq9L10/OgWb9jPRHijq0fbiWYa2Htvytgr85LI=",
     "copy.js": "sha256-UPq1p7Qy51sTIcVpKRiDvUUQAcUy7kYPxB92jGcIzyI=",
     "icons.svg": "sha256-a9swTAUs2Ajp1kmKkCh3QvxuxluvDwrZd5WYQVne+HM=",
+    "fonts.css": "sha256-a83DWKzAtgoCMzCGCazLhJrwd12Q6+PvlYiH4z185lU=",
+    "fonts-inter.css": "sha256-LR/+5pQeXNBzOlpW/YrEP5Djgpt8FA9Zc1eGbkvMlLA=",
+    "fonts-soft.css": "sha256-0iYWNWlsLE2z55hBWohfye4nrfw6MCCj0p9dOIFI5e0=",
+    "fonts-editorial.css": "sha256-N2vic9iQNQnP9RBVbsTZCqWYMFAdHZjsj5wQEF9ZrVc=",
     "masks/check.svg": "sha256-YhUmWVKWYZRsLhc9/iDOtWjepmdQA3ipi/sVqUqRubM=",
     "masks/chevron.svg": "sha256-+/9fmRQf7FUM86ZGb4yzKWEKt7u7t2YhR9/njU/P70Q=",
-    "masks/separator.svg": "sha256-zyXqp2tVlhWiKfbHpk6pyehBa5K3ED6rVCkpKJ4JWi8="
+    "masks/separator.svg": "sha256-zyXqp2tVlhWiKfbHpk6pyehBa5K3ED6rVCkpKJ4JWi8=",
+    "fonts/inter-variable.woff2": "sha256-aTt31PMu6bi/yZVYm1+tXpmt8oMnOGYfVAL5l4QpqOM=",
+    "fonts/inter-variable-italic.woff2": "sha256-5WT2UpFttsE5Vw/vuVJKd8TUjzDJKSjenbGba1x6Jio=",
+    "fonts/fraunces-variable.woff2": "sha256-JeQg2MFUMD4IMi6nfwiZfEqt51ZT7xhCV3Ktpaus0M4=",
+    "fonts/fraunces-variable-italic.woff2": "sha256-sC6mN1iZnMFmXl1YujAOkghvQOQUot5u0d+UlJfci6k="
   }
 }

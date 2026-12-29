@@ -1,0 +1,121 @@
+{
+  "description": "Where every shipped font file comes from. Files are copied unchanged from the official upstream release (not converted, not subset), so sha256Upstream equals sha256Shipped. A build test checks the shipped hashes.",
+  "retrieved": "2026-12-29",
+  "families": [
+    {
+      "family": "Inter",
+      "repository": "https://github.com/rsms/inter",
+      "tag": "v4.1",
+      "commit": "e3a3d4c57d5ecc01453a575621882a384c1995a3",
+      "released": "2024-11-16",
+      "method": "gh release download v4.1 -R rsms/inter (asset Inter-4.1.zip); licence from git clone --depth 1 --branch v4.1",
+      "asset": {
+        "name": "Inter-4.1.zip",
+        "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+      },
+      "licence": {
+        "name": "SIL Open Font License 1.1",
+        "file": "OFL-Inter.txt",
+        "upstreamPath": "LICENSE.txt",
+        "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+        "reservedFontName": null
+      },
+      "fontVersion": "4.001",
+      "converted": false,
+      "subset": false,
+      "tool": null,
+      "axes": {
+        "wght": [
+          100,
+          900
+        ],
+        "opsz": [
+          14,
+          32
+        ]
+      },
+      "files": [
+        {
+          "file": "inter-variable.woff2",
+          "upstreamPath": "Inter-4.1.zip: web/InterVariable.woff2",
+          "bytes": 352240,
+          "sha256Upstream": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
+          "sha256Shipped": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3"
+        },
+        {
+          "file": "inter-variable-italic.woff2",
+          "upstreamPath": "Inter-4.1.zip: web/InterVariable-Italic.woff2",
+          "bytes": 387976,
+          "sha256Upstream": "e564f652916db6c139570fefb9524a77c4d48f30c92928de9db19b6b5c7a262a",
+          "sha256Shipped": "e564f652916db6c139570fefb9524a77c4d48f30c92928de9db19b6b5c7a262a"
+        }
+      ]
+    },
+    {
+      "family": "Fraunces",
+      "repository": "https://github.com/undercasetype/Fraunces",
+      "tag": "1.000",
+      "commit": "0bf87f6ff449871aade3921b27a9b0a04b33dba4",
+      "released": "2020-10-29",
+      "method": "gh release download 1.000 -R undercasetype/Fraunces (asset UnderCaseType_Fraunces_1.000.zip); licence from git clone --depth 1 --branch 1.000",
+      "asset": {
+        "name": "UnderCaseType_Fraunces_1.000.zip",
+        "sha256": "8d8b81dfaeb89433f5c908e1d8d0a4b202bd627bd80d4cd5ff56f311fdcad19f"
+      },
+      "licence": {
+        "name": "SIL Open Font License 1.1",
+        "file": "OFL-Fraunces.txt",
+        "upstreamPath": "OFL.txt",
+        "sha256": "bdf4c22802eaf804f998195871c6b8938aac2ac14b2d78a8bd66a6f1eced833b",
+        "reservedFontName": null
+      },
+      "fontVersion": "1.000",
+      "converted": false,
+      "subset": false,
+      "tool": null,
+      "axes": {
+        "wght": [
+          100,
+          900
+        ],
+        "opsz": [
+          9,
+          144
+        ],
+        "SOFT": [
+          0,
+          100
+        ],
+        "WONK": [
+          0,
+          1
+        ]
+      },
+      "files": [
+        {
+          "file": "fraunces-variable.woff2",
+          "upstreamPath": "UnderCaseType_Fraunces_1.000.zip: UnderCaseType_Fraunces_1.000/Fonts - Web/Fraunces[SOFT,WONK,opsz,wght].woff2",
+          "bytes": 195068,
+          "sha256Upstream": "25e420d8c154303e08322ea77f08997c4aade75653ef18425772ada5abacd0ce",
+          "sha256Shipped": "25e420d8c154303e08322ea77f08997c4aade75653ef18425772ada5abacd0ce"
+        },
+        {
+          "file": "fraunces-variable-italic.woff2",
+          "upstreamPath": "UnderCaseType_Fraunces_1.000.zip: UnderCaseType_Fraunces_1.000/Fonts - Web/Fraunces-Italic[SOFT,WONK,opsz,wght].woff2",
+          "bytes": 235736,
+          "sha256Upstream": "b02ea63758999cc1665e5d58ba300e92086f40e414a2de6ed1df949497dc8ba9",
+          "sha256Shipped": "b02ea63758999cc1665e5d58ba300e92086f40e414a2de6ed1df949497dc8ba9"
+        }
+      ]
+    }
+  ],
+  "notShipped": [
+    {
+      "family": "Plus Jakarta Sans",
+      "repository": "https://github.com/tokotype/PlusJakartaSans",
+      "tag": "2.7.1",
+      "commit": "489ca9f6588fcf460c8c2fe1ec70c3d610363c98",
+      "reason": "The release (PlusJakartaSans-2.7.1.zip) and the tagged repository ship only TrueType variable fonts (PlusJakartaSans[wght].ttf, 182180 bytes; PlusJakartaSans-Italic[wght].ttf, 188592 bytes), no WOFF2, and no trusted converter is installed. Waiting for a decision: ship the TrueType files as they are, approve a local converter, or stay on the fallback. Until then soft headings use the fallback stack."
+    }
+  ]
+}

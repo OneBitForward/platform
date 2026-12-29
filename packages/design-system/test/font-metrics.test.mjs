@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { advance, fallbackOverrides, fontMetrics, glyphMapper, main, PACKAGE_DIR, parseArgs, readFont, readSfnt, readWoff2 } from '../scripts/font-metrics.mjs';
+
+const inter = readFileSync(join(PACKAGE_DIR, 'fonts/inter-variable.woff2'));
+const fraunces = readFileSync(join(PACKAGE_DIR, 'fonts/fraunces-variable.woff2'));
+
+/** Pack tables into a plain sfnt (TrueType) file, 4-byte aligned. */
+function makeSfnt(tables, flavor = '\0\x01\0\0') {
+  const entries = [...tables];
+  const headerSize = 12 + entries.length * 16;
+  const header = Buffer.alloc(headerSize);
+  header.write(flavor, 0, 'latin1');
+  header.writeUInt16BE(entries.length, 4);
+  const bodies = [];
+  let offset = headerSize;
+  entries.forEach(([tag, data], i) => {
+    header.write(tag, 12 + i * 16, 'latin1');
+    header.writeUInt32BE(offset, 12 + i * 16 + 8);
+    header.writeUInt32BE(data.length, 12 + i * 16 + 12);
+    const padded = Buffer.alloc(Math.ceil(data.length / 4) * 4);
+    data.copy(padded);
+    bodies.push(padded);
+    offset += padded.length;
+  });
+  return Buffer.concat([header, ...bodies]);
+}
+
+const u16 = values => Buffer.concat(values.map(v => { const b = Buffer.alloc(2); b.writeUInt16BE(v & 0xffff); return b; }));
+const u32 = values => Buffer.concat(values.map(v => { const b = Buffer.alloc(4); b.writeUInt32BE(v); return b; }));
+
+/** A cmap table with one Windows subtable. */
+function cmapWith(encoding, subtable) {
+  return Buffer.concat([u16([0, 1, 3, encoding]), u32([12]), subtable]);
+}
+
+describe('font tables', () => {
+  it('reads the shipped WOFF2 files: units, vertical metrics, axes and names', () => {
+    const m = fontMetrics(inter);
+    assert.equal(m.family, 'Inter Variable');
+    assert.match(m.version, /^Version 4\.001/);
+    assert.equal(m.unitsPerEm, 2048);
+    assert.deepEqual([m.ascender, m.descender, m.lineGap], [1984, -494, 0]);
+    assert.deepEqual(m.axes.wght, { min: 100, default: 400, max: 900 });
+    assert.deepEqual(m.axes.opsz, { min: 14, default: 14, max: 32 });
+    assert.ok(m.averageAdvance > 900 && m.averageAdvance < 1100);
+    const f = fontMetrics(fraunces);
+    assert.equal(f.family, 'Fraunces');
+    assert.equal(f.unitsPerEm, 2000);
+    assert.deepEqual(Object.keys(f.axes).sort(), ['SOFT', 'WONK', 'opsz', 'wght']);
+    const italic = fontMetrics(readFileSync(join(PACKAGE_DIR, 'fonts/inter-variable-italic.woff2')));
+    assert.equal(italic.unitsPerEm, 2048);
+  });
+
+  it('gives the same metrics for the same tables packed as TrueType', () => {
+    const { flavor, tables } = readWoff2(inter);
+    assert.equal(flavor, '\0\x01\0\0');
+    assert.equal(tables.get('glyf').transformed, true);
+    const plain = new Map([...tables].filter(([tag]) => tag !== 'glyf' && tag !== 'loca'));
+    const sfnt = makeSfnt(plain);
+    assert.deepEqual(fontMetrics(sfnt), fontMetrics(inter));
+    assert.deepEqual([...readSfnt(sfnt).tables.keys()].sort(), [...plain.keys()].sort());
+    assert.equal(readFont(makeSfnt(plain, 'OTTO')).flavor, 'OTTO');
+    // Without a name table there is no family or version; without OS/2 there are no metrics.
+    const nameless = new Map(plain);
+    nameless.delete('name');
+    assert.equal(fontMetrics(makeSfnt(nameless)).family, null);
+    const noOs2 = new Map(plain);
+    noOs2.delete('OS/2');
+    assert.throws(() => fontMetrics(makeSfnt(noOs2)), /missing OS\/2 table/);
+  });
+
+  it('reads advances from plain and WOFF2-transformed hmtx tables', () => {
+    const plain = u16([500, 10, 600, 20]);
+    assert.equal(advance(plain, 2, 0), 500);
+    assert.equal(advance(plain, 2, 1), 600);
+    assert.equal(advance(plain, 2, 7), 600, 'glyphs past numberOfHMetrics take the last advance');
+    const transformed = Object.assign(Buffer.concat([Buffer.from([0]), u16([700, 800])]), { transformed: true });
+    assert.equal(advance(transformed, 2, 0), 700);
+    assert.equal(advance(transformed, 2, 5), 800);
+  });
+
+  it('maps code points through cmap format 4 (deltas and glyph arrays) and format 12', () => {
+    // Segments: A-C through the glyph array, a-b by delta, then the 0xFFFF terminator.
+    const segX2 = 6;
+    const format4 = Buffer.concat([u16([4, 0, 0, segX2, 0, 0, 0]), u16([0x43, 0x62, 0xffff]), u16([0]), u16([0x41, 0x61, 0xffff]), u16([0, -0x5f, 1]), u16([6, 0, 0]), u16([10, 0, 12])]);
+    const map4 = glyphMapper(cmapWith(1, format4));
+    assert.deepEqual([0x40, 0x41, 0x42, 0x43, 0x50, 0x61, 0x62, 0x63].map(map4), [0, 10, 0, 12, 0, 2, 3, 0]);
+    const format12 = Buffer.concat([u16([12, 0]), u32([40, 0, 2]), u32([0x20, 0x7e, 3]), u32([0x1f600, 0x1f601, 900])]);
+    const map12 = glyphMapper(cmapWith(10, format12));
+    assert.deepEqual([0x1f, 0x20, 0x61, 0x7e, 0x7f, 0x1f601].map(map12), [0, 3, 68, 97, 0, 901]);
+    const symbol = Buffer.concat([u16([0, 1, 3, 0]), u32([12]), u16([6, 0, 0, 0, 0])]);
+    assert.throws(() => glyphMapper(symbol), /no Unicode cmap subtable/);
+  });
+
+  it('refuses damaged or unsupported files with a clear error', () => {
+    const woff2 = Buffer.from(inter);
+    const cases = [
+      ['not a Buffer', () => readFont('wOF2'), /expected a Buffer/],
+      ['over 8 MB', () => readFont(Buffer.alloc(8 * 1024 * 1024 + 1)), /larger than 8 MB/],
+      ['short WOFF2', () => readWoff2(Buffer.from('wOF2')), /not a WOFF2 file/],
+      ['collection', () => { const b = Buffer.from(woff2); b.write('ttcf', 4, 'latin1'); return readWoff2(b); }, /collections are not supported/],
+      ['truncated directory', () => readWoff2(woff2.subarray(0, 52)), /truncated/],
+      ['leading zero in UIntBase128', () => { const b = Buffer.from(woff2); b[49] = 0x80; return readWoff2(b); }, /UIntBase128/],
+      ['compressed data past the end', () => { const b = Buffer.from(woff2); b.writeUInt32BE(0x7fffffff, 20); return readWoff2(b); }, /truncated compressed data/],
+      ['unknown sfnt', () => readSfnt(Buffer.from('abcdefghijklmnop')), /not a TrueType or OpenType file/],
+      ['short sfnt', () => readSfnt(Buffer.from('abc')), /not a TrueType or OpenType file/],
+      ['sfnt directory past the end', () => { const b = Buffer.alloc(12); b.write('true', 0, 'latin1'); b.writeUInt16BE(4, 4); return readSfnt(b); }, /truncated table directory/],
+      ['sfnt table past the end', () => { const b = makeSfnt(new Map([['head', Buffer.alloc(54)]])); b.writeUInt32BE(9999, 12 + 12); return readSfnt(b); }, /runs past the file/],
+      ['missing head', () => fontMetrics(makeSfnt(new Map([['hhea', Buffer.alloc(36)]]))), /missing head table/],
+    ];
+    for (const [label, run, error] of cases) assert.throws(run, error, label);
+  });
+
+  it('refuses a font with no glyph for the weighting text', () => {
+    const { tables } = readWoff2(inter);
+    const empty = Buffer.concat([u16([12, 0]), u32([28, 0, 1]), u32([0x4e00, 0x4e01, 5])]);
+    const plain = new Map([...tables].filter(([tag]) => tag !== 'glyf' && tag !== 'loca'));
+    plain.set('cmap', cmapWith(10, empty));
+    assert.throws(() => fontMetrics(makeSfnt(plain)), /no glyph for " "/);
+  });
+});
+
+describe('fallback overrides', () => {
+  it('scales the fallback to the web font width and expresses vertical metrics at that scale', () => {
+    const web = { unitsPerEm: 2000, ascender: 1800, descender: -400, lineGap: 100, averageAdvance: 1100 };
+    const local = { unitsPerEm: 1000, ascender: 900, descender: -200, lineGap: 0, averageAdvance: 500 };
+    assert.deepEqual(fallbackOverrides(web, local), { sizeAdjust: '110.00%', ascentOverride: '81.82%', descentOverride: '18.18%', lineGapOverride: '4.55%' });
+    assert.throws(() => fallbackOverrides({ ...web, averageAdvance: undefined }, local), /averageAdvance/);
+    assert.throws(() => fallbackOverrides(web, null), /unitsPerEm/);
+    assert.throws(() => fallbackOverrides(web, { ...local, unitsPerEm: 0 }), /unitsPerEm/);
+  });
+});
+
+describe('font-metrics command', () => {
+  const io = () => {
+    const out = { logs: [], errors: [], writes: [] };
+    return [out, { log: m => out.logs.push(m), error: m => out.errors.push(m), write: (path, text) => out.writes.push([path, text]) }];
+  };
+
+  it('parses its arguments strictly', () => {
+    assert.deepEqual(parseArgs(['a.woff2']), { files: ['a.woff2'] });
+    assert.deepEqual(parseArgs(['--record', 'Arial=/x/Arial.ttf']), { record: [['Arial', '/x/Arial.ttf']] });
+    for (const bad of [[], ['--record'], ['--record', 'Arial'], ['--record', '=x'], ['--record', 'Arial='], ['--record', '../x=a'], ['--record', `${'a'.repeat(60)}=x`]]) {
+      assert.throws(() => parseArgs(bad), TypeError, JSON.stringify(bad));
+    }
+  });
+
+  it('prints metrics for font files', () => {
+    const [out, handlers] = io();
+    assert.equal(main(['inter.woff2'], { ...handlers, read: () => inter }), 0);
+    assert.equal(JSON.parse(out.logs[0])['inter.woff2'].unitsPerEm, 2048);
+  });
+
+  it('records fallback metrics as numbers only, keeping the web section', () => {
+    const [out, handlers] = io();
+    const previous = JSON.stringify({ fonts: { Old: { unitsPerEm: 1 } }, web: { Inter: { averageAdvance: 1 } } });
+    const read = (path, encoding) => (encoding ? previous : inter);
+    assert.equal(main(['--record', 'Sample=/somewhere/sample.woff2'], { ...handlers, root: '/pkg', read }), 0);
+    const [path, text] = out.writes[0];
+    assert.equal(path, join('/pkg', 'fonts', 'fallbacks.json'));
+    const data = JSON.parse(text);
+    assert.deepEqual(Object.keys(data.fonts), ['Old', 'Sample']);
+    assert.deepEqual(Object.keys(data.fonts.Sample), ['family', 'version', 'unitsPerEm', 'ascender', 'descender', 'lineGap', 'averageAdvance']);
+    assert.deepEqual(data.web, { Inter: { averageAdvance: 1 } });
+    assert.doesNotMatch(text, /somewhere/, 'no local paths are stored');
+    // A missing or broken previous file starts fresh.
+    const [fresh, freshHandlers] = io();
+    const missing = (p, encoding) => { if (encoding) throw new Error('ENOENT'); return inter; };
+    assert.equal(main(['--record', 'Sample=a'], { ...freshHandlers, read: missing }), 0);
+    assert.deepEqual(JSON.parse(fresh.writes[0][1]).web, {});
+  });
+
+  it('exits 2 with a message on bad input', () => {
+    const [out, handlers] = io();
+    assert.equal(main([], handlers), 2);
+    assert.match(out.errors[0], /Usage/);
+    assert.equal(main(['x'], { ...handlers, read: () => Buffer.from('nope') }), 2);
+    assert.match(out.errors[1], /not a TrueType or OpenType file/);
+  });
+});

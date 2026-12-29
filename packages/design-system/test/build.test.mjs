@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { assertCspSafe, build, cssHasDataUrl, buildTokensCss, hostProperties, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { assertCspSafe, build, cssHasDataUrl, buildTokensCss, FONT_FILE, hostProperties, isFontsCss, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
+import { fallbackOverrides, fontMetrics } from '../scripts/font-metrics.mjs';
 import { loadTokens, readTokenFiles } from '../lib/tokens.mjs';
 
 const outputs = build();
@@ -16,6 +19,8 @@ const guide = outputs.get('dist/AGENT-GUIDE.md');
 const manifestClasses = new Set(manifest.components.flatMap(c => [...c.classes, ...Object.values(c.variants).flat()]));
 const cssClasses = new Set([...outputs.get('dist/components.css').replace(/url\([^)]*\)/g, '').matchAll(/\.(ob-[\w-]+)/g)].map(m => m[1]));
 const pkg = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
+// Generated text files; the font files are Buffers.
+const texts = [...outputs].filter(([, content]) => typeof content === 'string');
 const temps = [];
 after(() => temps.forEach(dir => rmSync(dir, { recursive: true, force: true })));
 
@@ -23,8 +28,8 @@ describe('build output', () => {
   it('is deterministic', () => {
     const again = build();
     assert.deepEqual([...again.keys()], [...outputs.keys()]);
-    for (const [path, content] of outputs) assert.equal(again.get(path), content, path);
-    assert.doesNotMatch([...outputs.values()].join('\n'), /\b20\d\d-\d\d-\d\dT\d\d:/); // no timestamps
+    for (const [path, content] of outputs) assert.deepEqual(again.get(path), content, path);
+    assert.doesNotMatch(texts.map(([, c]) => c).join('\n'), /\b20\d\d-\d\d-\d\dT\d\d:/); // no timestamps
   });
 
   it('is committed and up to date (run npm run design-system:build after changing tokens or src)', () => {
@@ -36,7 +41,7 @@ describe('build output', () => {
       assert.ok(outputs.get(file).includes('@layer reset, tokens, base, components, utilities, product;'), file);
       assert.ok(outputs.get(file).startsWith(`/* @onebitforward/design-system ${pkg.version}. `), file);
     }
-    for (const [path, content] of outputs) {
+    for (const [path, content] of texts) {
       if (path.endsWith('.css')) assert.doesNotMatch(content, /@import/, path);
       assert.doesNotMatch(content, /url\(\s*['"]?(https?:)?\/\//i, path);
     }
@@ -137,7 +142,7 @@ describe('build command', () => {
   function copyPackage() {
     const dir = mkdtempSync(join(tmpdir(), 'ob-ds-'));
     temps.push(dir);
-    for (const path of ['tokens', 'src', 'components.manifest.json', 'package.json', 'api-baseline.json', 'validate.mjs']) cpSync(join(PACKAGE_DIR, path), join(dir, path), { recursive: true });
+    for (const path of ['tokens', 'src', 'fonts', 'components.manifest.json', 'package.json', 'api-baseline.json', 'validate.mjs']) cpSync(join(PACKAGE_DIR, path), join(dir, path), { recursive: true });
     return dir;
   }
   const quiet = { log: () => {}, error: () => {} };
@@ -151,6 +156,47 @@ describe('build command', () => {
     assert.equal(main(['--check'], { root, ...quiet }), 0);
     writeFileSync(join(root, 'dist/tokens.css'), 'edited by hand');
     assert.equal(main(['--check'], { root, ...quiet }), 1);
+    // A changed font file in dist/ is stale too (compared as bytes).
+    assert.equal(main([], { root, ...quiet }), 0);
+    const font = readFileSync(join(root, 'dist/fonts/inter-variable.woff2'));
+    font[font.length - 1] ^= 1;
+    writeFileSync(join(root, 'dist/fonts/inter-variable.woff2'), font);
+    assert.deepEqual(staleFiles(build(root), root), ['dist/fonts/inter-variable.woff2']);
+  });
+
+  it('refuses a font file that does not match fonts/SOURCES.json', () => {
+    const root = copyPackage();
+    const font = readFileSync(join(root, 'fonts/fraunces-variable.woff2'));
+    font[100] ^= 1;
+    writeFileSync(join(root, 'fonts/fraunces-variable.woff2'), font);
+    assert.throws(() => build(root), /fonts\/fraunces-variable\.woff2 does not match its sha256 in fonts\/SOURCES\.json/);
+  });
+
+  it('refuses font manifest entries that could inject CSS or escape fonts/', () => {
+    const cases = [
+      [f => { f.families[0].family = 'Inter"; } body { x: y'; }, /bad family name/],
+      [f => { f.families[0].faces[0].file = 'fonts/../x.woff2'; }, /bad font file/],
+      [f => { f.families[0].faces[0].file = 'https://cdn.test/x.woff2'; }, /bad font file/],
+      [f => { f.families[0].faces[0].weight = '100 900; color: red'; }, /bad face/],
+      [f => { f.families[0].faces[0].style = 'oblique'; }, /bad face/],
+      [f => { f.families[0].fallback.regular = ['Arial") , url("https://x.test/a']; }, /bad local font name/],
+      [f => { f.families[0].licence = '../OFL.txt'; }, /bad licence file/],
+      [f => { f.families[0].preload = 'fonts/other.woff2'; }, /preloads a file it does not declare/],
+      [f => { f.stylesheets[0].file = '../fonts.css'; }, /bad stylesheet name/],
+      [f => { f.stylesheets[0].families = ['Comic Sans']; }, /unknown family/],
+    ];
+    for (const [edit, error] of cases) {
+      const root = copyPackage();
+      const data = JSON.parse(readFileSync(join(root, 'components.manifest.json'), 'utf8'));
+      edit(data.fonts);
+      writeFileSync(join(root, 'components.manifest.json'), JSON.stringify(data));
+      assert.throws(() => build(root), error);
+    }
+    const root = copyPackage();
+    const data = JSON.parse(readFileSync(join(root, 'fonts/fallbacks.json'), 'utf8'));
+    delete data.fonts.Georgia;
+    writeFileSync(join(root, 'fonts/fallbacks.json'), JSON.stringify(data));
+    assert.throws(() => build(root), /no metrics for Georgia/);
   });
 });
 
@@ -257,6 +303,15 @@ describe('public API contract', () => {
       const added = current[kind].filter(name => !baseline[kind].includes(name));
       assert.deepEqual(added, [], `${kind} added: add them to api-baseline.json and the CHANGELOG.`);
     }
+  });
+
+  it('keeps every public font stylesheet and family name in api-baseline.json', () => {
+    const sheets = manifest.fonts.stylesheets.map(s => s.file).sort();
+    const families = manifest.fonts.families.flatMap(f => [f.family, f.fallback.family]).sort();
+    assert.deepEqual(baseline.fonts.stylesheets.filter(name => !sheets.includes(name)), [], 'a font stylesheet disappeared');
+    assert.deepEqual(baseline.fonts.families.filter(name => !families.includes(name)), [], 'a font family disappeared');
+    assert.deepEqual(sheets, baseline.fonts.stylesheets, 'font stylesheets added: add them to api-baseline.json and the CHANGELOG');
+    assert.deepEqual(families, baseline.fonts.families, 'font families added: add them to api-baseline.json and the CHANGELOG');
   });
 
   it('keeps deprecated names working as aliases, with replacements that exist', () => {
@@ -406,6 +461,7 @@ describe('CSP-strict hosts', () => {
   it('points every mask at a file next to the stylesheet, through a property a host can repoint', () => {
     for (const file of ['dist/components.css', 'dist/design-system.css']) {
       const content = outputs.get(file);
+      assert.doesNotMatch(content, /@font-face/, `${file}: fonts load from their own stylesheet`);
       for (const m of manifest.masks) {
         assert.ok(content.includes(`mask: var(${m.property}, url("${m.file}"))`), `${file}: ${m.name}`);
         assert.ok(content.includes(`-webkit-mask: var(${m.property}, url("${m.file}"))`), `${file}: ${m.name}`);
@@ -435,5 +491,167 @@ describe('CSP-strict hosts', () => {
     assert.equal(pkg.exports['./copy.js'], './dist/copy.js');
     assert.equal(pkg.exports['./theme-switch.js'], './dist/theme-switch.js');
     assert.equal(pkg.exports['./masks/*'], './dist/masks/*');
+  });
+});
+
+describe('bundled fonts', () => {
+  const fonts = manifest.fonts;
+  const sources = JSON.parse(readFileSync(join(PACKAGE_DIR, 'fonts/SOURCES.json'), 'utf8'));
+  const sheets = [...outputs].filter(([path]) => isFontsCss(path));
+  const hex = data => createHash('sha256').update(data).digest('hex');
+  const recorded = new Map(sources.families.flatMap(f => f.files.map(file => [file.file, file])));
+
+  it('emits one stylesheet per manifest entry, outside design-system.css', () => {
+    assert.deepEqual(sheets.map(([p]) => p).sort(), fonts.stylesheets.map(s => `dist/${s.file}`).sort());
+    assert.deepEqual(sheets.map(([p]) => p).sort(), ['dist/fonts-editorial.css', 'dist/fonts-inter.css', 'dist/fonts-soft.css', 'dist/fonts.css']);
+    for (const c of model.characters) assert.equal(fonts.stylesheets.filter(s => s.characters.includes(c)).length, 1, c);
+  });
+
+  it('points every url() in the fonts CSS at a shipped file whose hash matches SOURCES.json', () => {
+    for (const [path, css] of sheets) {
+      const urls = [...css.matchAll(/url\(([^)]*)\)/g)].map(m => m[1]);
+      assert.ok(urls.length > 0, path);
+      for (const quoted of urls) {
+        const url = JSON.parse(quoted);
+        assert.match(url, FONT_FILE, `${path}: ${url}`);
+        const shipped = outputs.get(`dist/${url}`);
+        assert.ok(Buffer.isBuffer(shipped), `${path}: ${url} is built`);
+        assert.ok(existsSync(join(PACKAGE_DIR, 'dist', url)), `${path}: dist/${url} is committed`);
+        const name = url.slice('fonts/'.length);
+        assert.equal(hex(shipped), recorded.get(name)?.sha256Shipped, `${url} matches SOURCES.json`);
+        assert.equal(hex(readFileSync(join(PACKAGE_DIR, url))), recorded.get(name).sha256Shipped, `fonts/${name} matches SOURCES.json`);
+      }
+      assert.doesNotMatch(css, /data:|https?:|\/\/(?!\s)|@import/i, path);
+      assert.equal(cssHasDataUrl(css), false, path);
+    }
+  });
+
+  it('loads only the families each character uses: a crisp product never downloads Fraunces', () => {
+    const familiesIn = css => [...new Set([...css.matchAll(/url\("fonts\/([a-z]+)-/g)].map(m => m[1]))].sort();
+    assert.deepEqual(familiesIn(outputs.get('dist/fonts-inter.css')), ['inter']);
+    assert.deepEqual(familiesIn(outputs.get('dist/fonts-soft.css')), ['inter']);
+    assert.deepEqual(familiesIn(outputs.get('dist/fonts-editorial.css')), ['fraunces', 'inter']);
+    assert.deepEqual(familiesIn(outputs.get('dist/fonts.css')), ['fraunces', 'inter']);
+  });
+
+  it('declares swap, the real weight range of each file, and only standard axes', () => {
+    for (const [path, css] of sheets) {
+      for (const face of css.split('@font-face').slice(1)) {
+        if (/src: url\(/.test(face)) {
+          assert.match(face, /font-display: swap;/, path);
+          const file = /url\("([^"]+)"\)/.exec(face)[1];
+          const { axes } = fontMetrics(outputs.get(`dist/${file}`));
+          assert.match(face, new RegExp(`font-weight: ${axes.wght.min} ${axes.wght.max};`), `${path}: ${file}`);
+          assert.match(face, /font-style: (normal|italic);/);
+          assert.doesNotMatch(face, /font-variation-settings|unicode-range/, 'extra axes stay at their defaults; nothing is subset');
+        } else {
+          assert.match(face, /src: local\("[^"]+"\)(, local\("[^"]+"\))*;/, path);
+          for (const d of ['size-adjust', 'ascent-override', 'descent-override', 'line-gap-override']) assert.match(face, new RegExp(`${d}: \\d+\\.\\d\\d%;`), `${path}: ${d}`);
+        }
+      }
+    }
+  });
+
+  it('derives the fallback overrides from the shipped files and the recorded fallback metrics', () => {
+    const fallbacks = JSON.parse(readFileSync(join(PACKAGE_DIR, 'fonts/fallbacks.json'), 'utf8'));
+    const inter = fontMetrics(readFileSync(join(PACKAGE_DIR, 'fonts/inter-variable.woff2')));
+    // Inter is measured at its default instance (wght 400), the body text weight.
+    assert.equal(fallbacks.web.Inter.averageAdvance, inter.averageAdvance);
+    for (const f of fonts.families) {
+      const web = { ...fontMetrics(readFileSync(join(PACKAGE_DIR, f.faces[0].file))), averageAdvance: fallbacks.web[f.family].averageAdvance };
+      const o = fallbackOverrides(web, fallbacks.fonts[f.fallback.metrics]);
+      const css = outputs.get('dist/fonts.css');
+      assert.ok(css.includes(`size-adjust: ${o.sizeAdjust};\n  ascent-override: ${o.ascentOverride};\n  descent-override: ${o.descentOverride};\n  line-gap-override: ${o.lineGapOverride};`), f.family);
+      const size = Number.parseFloat(o.sizeAdjust);
+      assert.ok(size > 95 && size < 115, `${f.family} size-adjust ${o.sizeAdjust} is plausible`);
+    }
+    // The tokens list the fallback straight after the web font.
+    const tokens = JSON.parse(outputs.get('dist/tokens.json')).tokens;
+    assert.match(tokens.find(t => t.name === 'font.family.sans').value, /^"Inter", "Inter Fallback", /);
+    assert.match(tokens.find(t => t.name === 'font.family.serif').value, /^"Fraunces", "Fraunces Fallback", /);
+  });
+
+  it('records the provenance of every shipped file: official repository, tag, commit, unchanged bytes', () => {
+    const shippedFiles = readdirSync(join(PACKAGE_DIR, 'fonts')).filter(n => /\.(woff2|ttf|otf|woff)$/.test(n)).sort();
+    assert.deepEqual([...recorded.keys()].sort(), shippedFiles);
+    const official = { Inter: 'https://github.com/rsms/inter', Fraunces: 'https://github.com/undercasetype/Fraunces' };
+    for (const f of sources.families) {
+      assert.equal(f.repository, official[f.family], f.family);
+      assert.match(f.commit, /^[0-9a-f]{40}$/);
+      assert.match(f.tag, /^v?\d+\.\d+(\.\d+)?$/);
+      assert.equal(f.converted, false);
+      assert.equal(f.subset, false);
+      assert.equal(f.licence.reservedFontName, null);
+      assert.match(f.released, /^\d{4}-\d\d-\d\d$/);
+      for (const file of f.files) {
+        assert.equal(file.sha256Upstream, file.sha256Shipped, `${file.file} is upstream's file, unchanged`);
+        assert.equal(file.bytes, readFileSync(join(PACKAGE_DIR, 'fonts', file.file)).length, file.file);
+      }
+      // The licence ships verbatim next to the files, in fonts/ and in dist/fonts/.
+      const licence = readFileSync(join(PACKAGE_DIR, 'fonts', f.licence.file), 'utf8');
+      assert.equal(hex(licence), f.licence.sha256);
+      assert.equal(outputs.get(`dist/fonts/${f.licence.file}`), licence);
+      assert.match(licence, /SIL OPEN FONT LICENSE Version 1\.1/);
+      assert.ok(licence.startsWith(`Copyright`) && licence.includes(`(${f.repository})`), `${f.family}: the licence names the official repository`);
+      assert.doesNotMatch(licence.slice(0, licence.indexOf('This Font Software')), /Reserved Font Name/, `${f.family}: no Reserved Font Name`);
+    }
+    for (const f of fonts.families) assert.ok(sources.families.some(s => s.family === f.family), f.family);
+    for (const f of fonts.pending) assert.ok(sources.notShipped.some(s => s.family === f.family), f.family);
+  });
+
+  it('refuses a fonts stylesheet that points anywhere but a shipped file in fonts/', () => {
+    const font = Buffer.from('wOF2');
+    const ok = new Map([['dist/fonts/a.woff2', font], ['dist/fonts.css', '@font-face { src: url("fonts/a.woff2") format("woff2"); }']]);
+    assert.doesNotThrow(() => assertCspSafe(ok));
+    for (const css of ['@font-face { src: url("https://cdn.test/a.woff2"); }', '@font-face { src: url("fonts/missing.woff2"); }', '@font-face { src: url(fonts/a.woff2); }',
+      '@font-face { src: url("../a.woff2"); }', '@font-face { src: url("fonts/a.woff2"), url(\'//x.test/a\'); }']) {
+      assert.throws(() => assertCspSafe(new Map([['dist/fonts/a.woff2', font], ['dist/fonts-x.css', css]])), /fonts-x\.css/, css);
+    }
+    assert.equal(isFontsCss('dist/fonts.css'), true);
+    assert.equal(isFontsCss('dist/fonts-editorial.css'), true);
+    assert.equal(isFontsCss('dist/design-system.css'), false);
+    assert.equal(isFontsCss('dist/fonts/x.css'), false);
+  });
+
+  it('keeps the fonts build patterns linear on about 1 MB of hostile input', () => {
+    const MB = 1024 * 1024;
+    const time = fn => { const started = performance.now(); fn(); return performance.now() - started; };
+    for (const css of [`url("${' '.repeat(MB)}`, 'url("('.repeat(MB / 6), `url("${'"'.repeat(MB)}`]) {
+      assert.ok(time(() => { try { assertCspSafe(new Map([['dist/fonts.css', css]])); } catch { /* refused */ } }) < 1000);
+    }
+    for (const name of [`fonts/${'a-'.repeat(MB / 2)}.woff2`, `fonts/${'a'.repeat(MB)}`, `${'fonts'.repeat(MB / 5)}.css`]) {
+      assert.ok(time(() => { FONT_FILE.test(name); isFontsCss(`dist/${name}`); }) < 1000);
+    }
+  });
+
+  it('documents how a product serves, loads and preloads the fonts', () => {
+    assert.match(guide, /## Fonts/);
+    for (const s of fonts.stylesheets) assert.ok(guide.includes(`\`${s.file}\``), s.file);
+    for (const f of fonts.families) for (const face of f.faces) assert.ok(guide.includes(`/design-system/${face.file}`), face.file);
+    assert.match(guide, /<link rel="preload" href="\/design-system\/fonts\/inter-variable\.woff2" as="font" type="font\/woff2" crossorigin>/);
+    assert.match(guide, /`font\/woff2`/);
+    assert.match(guide, /font-src 'self'/);
+    assert.match(guide, /\| `crisp` \| `fonts-inter\.css` \| Inter \|/);
+    assert.match(guide, /\| `editorial` \| `fonts-editorial\.css` \| Inter, Fraunces \|/);
+    assert.match(guide, /Plus Jakarta Sans \| .* \| not bundled yet/);
+    assert.match(guide, /remote-font/);
+  });
+
+  it('loads every family in the gallery and shows a Typefaces card per character', () => {
+    assert.match(gallery, /<link rel="preload" href="\.\.\/dist\/fonts\/inter-variable\.woff2" as="font" type="font\/woff2" crossorigin>\n<link rel="stylesheet" href="\.\.\/dist\/fonts\.css">\n<link rel="stylesheet" href="\.\.\/dist\/design-system\.css">/);
+    assert.match(gallery, /<section class="demo-section" id="foundation-typefaces" data-foundation="typefaces">/);
+    assert.ok(gallery.includes('<li><a href="#foundation-typefaces">Typefaces</a></li>'));
+    for (const c of model.characters) assert.match(gallery, new RegExp(`<article class="demo-typeface" data-character="${c}" data-typeface-display="[^"]+">`), c);
+    assert.match(gallery, /data-character="editorial" data-typeface-display="Fraunces"/);
+    assert.match(gallery, /data-character="soft" data-typeface-display="Plus Jakarta Sans"[\s\S]*?not bundled yet/);
+  });
+
+  it('lists the fonts stylesheets and files as a vendored copy\'s own files, and exports them', () => {
+    const files = JSON.parse(outputs.get('dist/validate-rules.json')).files;
+    for (const s of fonts.stylesheets) assert.ok(files[s.file], s.file);
+    for (const f of fonts.families) for (const face of f.faces) assert.ok(files[face.file], face.file);
+    for (const key of ['./fonts.css', './fonts-inter.css', './fonts-soft.css', './fonts-editorial.css']) assert.equal(pkg.exports[key], `./dist/${key.slice(2)}`);
+    assert.equal(pkg.exports['./fonts/*'], './dist/fonts/*');
+    assert.ok(pkg.files.includes('dist/'));
   });
 });

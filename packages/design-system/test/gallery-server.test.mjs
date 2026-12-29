@@ -43,6 +43,38 @@ before(async () => {
 after(() => new Promise(r => server.close(r)));
 
 describe('gallery server', () => {
+  it('serves the fonts as font/woff2 with nosniff, the fonts stylesheet and the licences, also under the host policy', async () => {
+    const font = await get('/dist/fonts/inter-variable.woff2');
+    assert.equal(font.status, 200);
+    assert.equal(font.headers['content-type'], 'font/woff2');
+    assert.equal(font.headers['x-content-type-options'], 'nosniff');
+    assert.equal(font.headers['cross-origin-resource-policy'], 'same-origin');
+    assert.match(CSP, /font-src 'self'/);
+    for (const path of ['/dist/fonts.css', '/dist/fonts-inter.css', '/dist/fonts-soft.css', '/dist/fonts-editorial.css']) {
+      const css = await get(path);
+      assert.equal(css.status, 200, path);
+      assert.equal(css.headers['content-type'], 'text/css; charset=utf-8', path);
+    }
+    const licence = await get('/dist/fonts/OFL-Inter.txt');
+    assert.equal(licence.headers['content-type'], 'text/plain; charset=utf-8');
+    assert.match(licence.body, /SIL OPEN FONT LICENSE/);
+    const strict = createGalleryServer({ csp: 'host' });
+    await new Promise(r => strict.listen(0, '127.0.0.1', r));
+    try {
+      const res = await new Promise((resolvePromise, reject) => {
+        const req = request({ host: '127.0.0.1', port: strict.address().port, path: '/dist/fonts/fraunces-variable.woff2', method: 'HEAD' }, resolvePromise);
+        req.on('error', reject);
+        req.end();
+      });
+      res.resume();
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.headers['content-type'], 'font/woff2');
+      assert.equal(res.headers['content-security-policy'], HOST_CSP);
+    } finally {
+      await new Promise(r => strict.close(r));
+    }
+  });
+
   it('serves the gallery and the built CSS with a strict CSP', async () => {
     const page = await get('/demo/index.html');
     assert.equal(page.status, 200);

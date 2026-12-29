@@ -275,6 +275,7 @@
       "sans": {
         "$value": [
           "Inter",
+          "Inter Fallback",
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
@@ -285,7 +286,7 @@
           "Arial",
           "sans-serif"
         ],
-        "$description": "Interface text in every character. Self-host Inter; the rest is the fallback."
+        "$description": "Interface text in every character. Inter is self-hosted (dist/fonts/); Inter Fallback is a metric-matched local font declared in the fonts stylesheets; the rest is the system fallback."
       },
       "rounded": {
         "$value": [
@@ -299,11 +300,12 @@
           "Roboto",
           "sans-serif"
         ],
-        "$description": "Headings in the soft character."
+        "$description": "Headings in the soft character. Plus Jakarta Sans is not bundled yet, so the fallback stack is used."
       },
       "serif": {
         "$value": [
           "Fraunces",
+          "Fraunces Fallback",
           "Iowan Old Style",
           "Palatino Linotype",
           "Palatino",
@@ -311,7 +313,7 @@
           "ui-serif",
           "serif"
         ],
-        "$description": "Headings in the editorial character."
+        "$description": "Headings in the editorial character. Fraunces is self-hosted (dist/fonts/); Fraunces Fallback is a metric-matched local font declared in the fonts stylesheets."
       },
       "mono": {
         "$value": [

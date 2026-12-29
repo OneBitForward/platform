@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import {
-  blankBetween, collectFiles, decodeCssEscapes, elementBodies, hasDataUrl, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
+  blankBetween, collectFiles, decodeCssEscapes, elementBodies, FONT_HOSTS, hasDataUrl, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
   parseAttributes, scanCss, scanScript, startTags, stripUrls, validatePaths, validateSource,
 } from '../validate.mjs';
 
@@ -93,6 +93,48 @@ describe('validator rules', () => {
       ['1:data-url', '2:data-url', '3:data-url', '4:data-url', '5:data-url']);
     assert.deepEqual(rulesOf('<div style="background: url(data:image/gif;base64,R0)"></div>\n<style>.x { cursor: url("data:image/png,x"), auto }</style>', 'x.html'), ['1:data-url', '2:data-url']);
     assert.deepEqual(rulesOf('.a { background: url("/img/a.svg"), url(masks/check.svg) }\n.b { content: "data: none" }\n.c { mask: var(--ob-mask-check, url("masks/check.svg")) }', 'x.css'), []);
+  });
+
+  it('flags fonts loaded from another origin, with a message that says how to self-host', () => {
+    const css = [
+      '@font-face { font-family: X; src: url(https://cdn.test/x.woff2) format("woff2"); }',
+      '@font-face { src: url( "//cdn.test/x.woff2" ); }',
+      "@font-face { src: local(X), url('HTTP://cdn.test/x.woff2'); }",
+      '@layer product { @font-face { src: url(https://cdn.test/x.woff2); } }',
+      '@media screen { @font-face { src: url(https://cdn.test/x.woff2); } }',
+      '@font-face { src: url(\\2f\\2f cdn.test/x.woff2); }',
+      '@font-face { src: url(ht\\\ntps://cdn.test/x.woff2); }',
+      '@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap");',
+      "@import 'https://fonts.bunny.net/css?family=inter';",
+      '@import url(//use.typekit.net/abc.css);',
+      '@import "https://FONTS.GOOGLEAPIS.COM/css2?family=Inter";',
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css'), ['1:remote-font'], `${i}: ${text}`));
+    const [finding] = validateSource(css[0], 'x.css', rules);
+    assert.match(finding.message, /another origin\. Self-host it: serve the design system's dist\/fonts\/ from your own origin and load the fonts stylesheet for your character/);
+    assert.match(validateSource(css[7], 'x.css', rules)[0].message, /@import loads fonts from fonts\.googleapis\.com/);
+    const html = [
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+      '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+      '<link rel="preload" as="font" type="font/woff2" href="https://cdn.test/a.woff2" crossorigin>',
+      "<link rel=preload as=FONT href='//cdn.test/a.woff2' crossorigin>",
+      '<style>@font-face { src: url(https://cdn.test/x.woff2) }</style>',
+    ];
+    html.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.html'), ['1:remote-font'], `${i}: ${text}`));
+    assert.match(validateSource(html[0], 'x.html', rules)[0].message, /<link> loads from the font service fonts\.googleapis\.com/);
+    assert.match(validateSource(html[2], 'x.html', rules)[0].message, /as="font"> points at another origin/);
+    assert.deepEqual(rulesOf('export const Head = () => <link rel="stylesheet" href={"https://fonts.googleapis.com/css2?family=Inter"} />;', 'x.tsx'), ['1:remote-font']);
+    assert.deepEqual(rulesOf('<template><link href="https://use.typekit.net/x.css" rel="stylesheet"></template>', 'x.vue'), ['1:remote-font']);
+    // Self-hosted fonts and other remote assets are fine.
+    const ok = [
+      ['@font-face { font-family: Inter; src: url("fonts/inter-variable.woff2") format("woff2"), local(Inter); }\n@font-face { src: url(/static/x.woff2); }', 'x.css'],
+      ['@import url("/design-system/fonts-inter.css");\n@import "https://example.test/theme.css";\n.a { background: url(https://img.test/a.png) }', 'x.css'],
+      ['.a { src: url(https://cdn.test/x.woff2) }', 'x.css'],
+      ['<link rel="stylesheet" href="/design-system/fonts.css">\n<link rel="preload" as="font" href="/design-system/fonts/inter-variable.woff2" crossorigin>\n<link rel="preload" as="image" href="https://img.test/a.png">\n<a href="https://fonts.google.com/specimen/Inter">Inter</a>', 'x.html'],
+      ['<link rel="icon" href="favicon.svg">', 'x.html'],
+    ];
+    for (const [text, file] of ok) assert.deepEqual(rulesOf(text, file), [], text);
+    assert.ok(FONT_HOSTS.includes('fonts.googleapis.com') && FONT_HOSTS.includes('fonts.gstatic.com'));
   });
 
   it('flags data: URLs in @import, image-set strings, line-continued schemes, JSX style objects and script strings', () => {
@@ -315,6 +357,17 @@ describe('validator performance on hostile input', () => {
     ['link fragment: "x to={" x N', `${'x to={'.repeat(MB / 6)}"#fff"`, 'x.tsx'],
     ['link fragment: href= + spaces before every string', `${'href=      "#a" '.repeat(MB / 16)}`, 'x.tsx'],
     ['link fragment: 1 MB of spaces then to=', `${' '.repeat(MB)}to="#fff"`, 'x.tsx'],
+    // remote-font (0.3.0)
+    ['remote-font: @font-face src "url(" + 1 MB of spaces', `@font-face{src:url(${' '.repeat(MB)}}`, 'x.css'],
+    ['remote-font: @font-face src "url(\" " x N', `@font-face{src:${'url(" '.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: @font-face src scheme of 1 MB', `@font-face{src:url(a${'a'.repeat(MB)}}`, 'x.css'],
+    ['remote-font: @font-face src "url(a+" x N', `@font-face{src:${'url(a+'.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: @font-face src "url(a:/" x N', `@font-face{src:${'url(a:/'.repeat(MB / 7)}}`, 'x.css'],
+    ['remote-font: "@font-face{src:url(" x N', '@font-face{src:url('.repeat(MB / 19), 'x.css'],
+    ['remote-font: @import + "//" x N', `@import "${'//'.repeat(MB / 2)}";`, 'x.css'],
+    ['remote-font: <link href= + 1 MB of spaces', `<link as="font" href="${' '.repeat(MB)}">`, 'x.html'],
+    ['remote-font: <link as=font href="//" x N', '<link as=font href="//x">'.repeat(MB / 25), 'x.html'],
+    ['remote-font: <link href= scheme of 1 MB', `<link as="font" href="${'a'.repeat(MB)}">`, 'x.html'],
   ];
   for (const [label, text, file] of rules020) it(label, () => { fast(label, text, file); });
 
@@ -326,7 +379,7 @@ describe('validator performance on hostile input', () => {
       assert.ok(performance.now() - started < 1000);
     }
     const started = performance.now();
-    vendoredFiles(tempDir(), { [`masks/${'a.'.repeat(MB / 2)}!`]: 'x', [`${'a-'.repeat(MB / 2)}.`]: 'y', [`${'.a'.repeat(MB / 2)}`]: 'z' });
+    vendoredFiles(tempDir(), { [`masks/${'a.'.repeat(MB / 2)}!`]: 'x', [`fonts/${'a.'.repeat(MB / 2)}!`]: 'w', [`${'a-'.repeat(MB / 2)}.`]: 'y', [`${'.a'.repeat(MB / 2)}`]: 'z' });
     assert.ok(performance.now() - started < 1000);
   });
 
@@ -438,6 +491,16 @@ describe('validator files and command', () => {
     assert.equal(masks(join(fake, 'masks', 'check.svg')), true);
     assert.equal(masks(join(fake, 'escape.css')), false);
     assert.equal(masks(join(fake, 'other.css')), false);
+    // Font files one level down in fonts/, exactly like masks/: never "..", absolute or deeper.
+    mkdirSync(join(fake, 'fonts', 'sub'), { recursive: true });
+    writeFileSync(join(fake, 'fonts', 'inter-variable.woff2'), 'wOF2');
+    writeFileSync(join(fake, 'fonts', 'sub', 'x.woff2'), 'wOF2');
+    const fonts = vendoredFiles(fake, { 'fonts/inter-variable.woff2': sha('wOF2'), 'fonts/../escape.css': sha('.a{}'), 'fonts/sub/x.woff2': sha('wOF2'), [join(fake, 'fonts', 'abs.woff2')]: sha('wOF2'), 'fonts\\..\\escape.css': sha('.a{}'), 'other/x.woff2': sha('wOF2') });
+    assert.equal(fonts(join(fake, 'fonts', 'inter-variable.woff2')), true);
+    assert.equal(fonts(join(fake, 'fonts', 'sub', 'x.woff2')), false);
+    assert.equal(fonts(join(fake, 'escape.css')), false);
+    writeFileSync(join(fake, 'fonts', 'inter-variable.woff2'), 'edited');
+    assert.equal(fonts(join(fake, 'fonts', 'inter-variable.woff2')), false, 'an edited font is not the shipped one');
   });
 
   it('passes on this repository: products and the gallery', () => {

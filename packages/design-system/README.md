@@ -41,14 +41,14 @@ setThemePreference('dark'); // 'light', 'dark' or 'system'
 
 ## Using it
 
-1. Serve `dist/design-system.css`, its `dist/masks/` folder (next to it), `dist/theme-init.js` and the fonts from your own origin. Add `dist/copy.js` if you show copy buttons or command blocks and `dist/theme-switch.js` if you show the theme switch.
+1. Serve `dist/design-system.css`, its `dist/masks/` folder (next to it), `dist/theme-init.js`, the fonts stylesheet for your character (`dist/fonts-inter.css` for crisp, `dist/fonts-soft.css` or `dist/fonts-editorial.css`) and its `dist/fonts/` folder (next to it) from your own origin. Add `dist/copy.js` if you show copy buttons or command blocks and `dist/theme-switch.js` if you show the theme switch.
 2. Paste `dist/icons.svg` once into the page body and use icons with `<svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg>`.
 3. Write HTML with the `ob-` classes from the agent guide.
 4. Run the validator on your product folder.
 
 ### Under a strict Content-Security-Policy
 
-Everything works under `Content-Security-Policy: default-src 'self'`. The CSS has no `data:` URLs. The select arrow, checkbox tick and breadcrumb separator are files in `dist/masks/`, loaded relative to the stylesheet, so keep `masks/` next to `design-system.css` (or next to `components.css`). The scripts are external files. If you serve the masks elsewhere, set `--ob-mask-chevron`, `--ob-mask-check` or `--ob-mask-separator` to an absolute URL in `@layer product`. These are the only `--ob-*` properties a product may set. The agent guide lists the full file layout.
+Everything works under `Content-Security-Policy: default-src 'self'`. The CSS has no `data:` URLs. The fonts stylesheets load the font files from `fonts/` next to them, and nothing from another origin. The select arrow, checkbox tick and breadcrumb separator are files in `dist/masks/`, loaded relative to the stylesheet, so keep `masks/` next to `design-system.css` (or next to `components.css`). The scripts are external files. If you serve the masks elsewhere, set `--ob-mask-chevron`, `--ob-mask-check` or `--ob-mask-separator` to an absolute URL in `@layer product`. These are the only `--ob-*` properties a product may set. The agent guide lists the full file layout.
 
 ### Where product CSS goes
 
@@ -89,6 +89,8 @@ Also available: `textArea`, `checkbox`, `radio`, `switchControl` and `icon`. Sin
 | `@onebitforward/design-system/manifest` | The component manifest |
 | `@onebitforward/design-system/design-system.css` | The stylesheet (also `tokens.css` and `components.css`) |
 | `@onebitforward/design-system/masks/*` | The mask images the stylesheet loads from `masks/` |
+| `@onebitforward/design-system/fonts.css` | `@font-face` rules for every bundled family; also `fonts-inter.css` (crisp), `fonts-soft.css` and `fonts-editorial.css` |
+| `@onebitforward/design-system/fonts/*` | The font files and their licences, loaded by the fonts stylesheets from `fonts/` |
 | `@onebitforward/design-system/copy.js` | Copy behaviour for copy buttons and command blocks (external, CSP-safe) |
 | `@onebitforward/design-system/theme-switch.js` | Wires the theme switch (external, CSP-safe) |
 | `@onebitforward/design-system` | A small index: `VERSION` plus the `html` and `theme` exports |
@@ -125,6 +127,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 - **Redefined tokens:** any `--ob-*` token a product redefines, in CSS, `style` attributes, `setProperty` or style objects.
 - **Underlined links or buttons** in product CSS. The system underlines running-text links on hover and focus itself.
 - **`data:` URLs** in CSS `url()`, `image-set()` (also as a quoted string), `src()` and `@import` (`@import url(data:...)` and `@import "data:..."`), in `style` attributes and JSX style objects, and in script strings such as `el.style.background = "url(data:...)"`, which a strict Content-Security-Policy blocks. CSS escapes and line continuations (`da\` at a line end, then `ta:`) are undone first.
+- **Remote fonts** (`remote-font`): an `https://` or `//` URL in an `@font-face` `src`, an `@import` or `<link>` of a font service (Google Fonts, Adobe Fonts, Bunny Fonts, Fontshare and a few others) and a `<link rel="preload" as="font">` of another origin. Self-host the fonts instead.
 - **Hand-made select arrows.**
 - **Missing attributes:** components without the attributes they require.
 - **Bad root attributes:** `data-character`, `data-accent` and `data-theme` values that do not exist.
@@ -135,7 +138,8 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 - colours built at run time (concatenated strings, numbers passed to canvas);
 - classes added through variables;
 - CSS-in-JS objects other than inline JSX `style`;
-- regular expression literals that contain quotes.
+- regular expression literals that contain quotes;
+- fonts loaded by script (`new FontFace()`) and an `@import` of another origin that is not a known font service.
 
 **Files it reads:** `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. It never follows symbolic links; it skips them with a note. It skips `node_modules`, dotfolders and test files. Inside the real design system package (its `package.json` name and `components.manifest.json` side by side) it skips the package's own files, except the gallery. A vendored copy skips only its own files, by name and content hash from `validate-rules.json`; an edited copy is checked. A product's own `dist` or `build` folder is checked.
 
@@ -176,7 +180,17 @@ New names are added to the baseline in the same change.
 
 ## Fonts
 
-Inter for interface text, Plus Jakarta Sans for soft headings, Fraunces for editorial headings. Products self-host them. The font files are not committed yet; see [fonts/README.md](fonts/README.md). Until then, system fonts are used.
+Inter for interface text, Plus Jakarta Sans for soft headings, Fraunces for editorial headings. Inter 4.1 and Fraunces 1.000 ship in `dist/fonts/` as variable WOFF2 files, unchanged from their official releases, with their SIL Open Font License texts. Plus Jakarta Sans is not bundled yet (upstream publishes only TrueType), so soft headings use a fallback stack.
+
+Load the fonts stylesheet for your character before `design-system.css`, and preload Inter:
+
+```html
+<link rel="preload" href="/design-system/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/design-system/fonts-inter.css">
+<link rel="stylesheet" href="/design-system/design-system.css">
+```
+
+A crisp product never downloads Fraunces. Each stylesheet also declares a metric-matched local fallback, so text barely moves when the web font arrives. Where the files come from, their hashes, sizes and the update procedure are in [fonts/README.md](fonts/README.md) and [fonts/SOURCES.json](fonts/SOURCES.json); the serving rules are in the agent guide.
 
 ## Migrating from `base.css`
 

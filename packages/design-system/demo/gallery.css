@@ -198,3 +198,20 @@
 .demo-newsletter h4 { font-size: var(--ob-font-size-xl); }
 .demo-inline-form { display: flex; flex-wrap: wrap; gap: var(--ob-space-2); }
 .demo-inline-form > .ob-input { flex: 1 1 220px; inline-size: auto; }
+
+/* Typefaces: one card per character, fixed by data-character on the card. */
+.demo-typefaces { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--ob-space-gap); }
+.demo-typeface { display: grid; align-content: start; gap: var(--ob-space-3); min-inline-size: 0; padding: var(--ob-space-5); border: var(--ob-size-border) solid var(--ob-card-border); border-radius: var(--ob-radius-card); background: var(--ob-color-surface); box-shadow: var(--ob-card-shadow); }
+.demo-typeface__label { color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-xs); }
+.demo-typeface__display { font-family: var(--ob-font-display); font-size: var(--ob-font-size-4xl); font-weight: var(--ob-font-weight-display); letter-spacing: var(--ob-letter-spacing-display); line-height: var(--ob-line-height-tight); text-wrap: balance; }
+.demo-typeface h3 { font-size: var(--ob-font-size-xl); }
+.demo-typeface__weights { display: grid; gap: var(--ob-space-1); margin: 0; padding: 0; list-style: none; }
+.demo-typeface__weights li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--ob-space-3); font-size: var(--ob-font-size-lg); }
+.demo-typeface__weights code { font-size: var(--ob-font-size-xs); font-weight: var(--ob-font-weight-regular); }
+.demo-weight-regular { font-weight: var(--ob-font-weight-regular); }
+.demo-weight-medium { font-weight: var(--ob-font-weight-medium); }
+.demo-weight-semibold { font-weight: var(--ob-font-weight-semibold); }
+.demo-weight-bold { font-weight: var(--ob-font-weight-bold); }
+.demo-typeface__sample { font-size: var(--ob-font-size-body); line-height: var(--ob-line-height-body); }
+.demo-typeface__numbers { display: flex; flex-wrap: wrap; gap: var(--ob-space-4); color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-sm); }
+.demo-typeface__tabular { color: var(--ob-color-text); font-variant-numeric: tabular-nums; }

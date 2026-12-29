@@ -11,6 +11,8 @@
 <script src="gallery.js"></script>
 <script src="../dist/copy.js" defer></script>
 <script src="../dist/theme-switch.js" defer></script>
+<link rel="preload" href="../dist/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../dist/fonts.css">
 <link rel="stylesheet" href="../dist/design-system.css">
 <link rel="stylesheet" href="foundations.css">
 <link rel="stylesheet" href="gallery.css">
@@ -73,6 +75,7 @@
     <li><a href="#foundation-colour">Colour</a></li>
     <li><a href="#foundation-accents">Accents</a></li>
     <li><a href="#foundation-type">Type</a></li>
+    <li><a href="#foundation-typefaces">Typefaces</a></li>
     <li><a href="#foundation-space">Space</a></li>
     <li><a href="#foundation-status">Status</a></li>
     <li><a href="#foundation-icons">Icons</a></li>
@@ -238,7 +241,7 @@
 </section>
 <section class="demo-section" id="foundation-type" data-foundation="type">
   <h2>Type</h2>
-  <p class="demo-lead">Interface text uses Inter. Headings follow the character: Inter for crisp, Plus Jakarta Sans for soft, Fraunces for editorial.</p>
+  <p class="demo-lead">Interface text uses Inter. Headings follow the character: Inter for crisp, Plus Jakarta Sans for soft (not bundled yet, so a fallback), Fraunces for editorial.</p>
   <div class="demo-type">
     <div class="demo-type__row"><code>font-size-5xl</code><span class="demo-type__sample demo-font-size-5xl">One bit at a time</span></div>
     <div class="demo-type__row"><code>font-size-4xl</code><span class="demo-type__sample demo-font-size-4xl">One bit at a time</span></div>
@@ -250,6 +253,51 @@
     <div class="demo-type__row"><code>font-size-md</code><span class="demo-type__sample demo-font-size-md">One bit at a time</span></div>
     <div class="demo-type__row"><code>font-size-sm</code><span class="demo-type__sample demo-font-size-sm">One bit at a time</span></div>
     <div class="demo-type__row"><code>font-size-xs</code><span class="demo-type__sample demo-font-size-xs">One bit at a time</span></div>
+  </div>
+</section>
+<section class="demo-section" id="foundation-typefaces" data-foundation="typefaces">
+  <h2>Typefaces</h2>
+  <p class="demo-lead">The real faces, self-hosted from dist/fonts/ and loaded by dist/fonts.css. Each card is fixed to one character, whatever the switches above say.</p>
+  <div class="demo-typefaces">
+  <article class="demo-typeface" data-character="crisp" data-typeface-display="Inter">
+    <p class="demo-typeface__label"><code>crisp</code> Headings: Inter. Text: Inter.</p>
+    <p class="demo-typeface__display">Calm tools for busy days</p>
+    <h3>Heading at the heading weight</h3>
+    <ul class="demo-typeface__weights">
+      <li class="demo-weight-regular"><span>Aa Gg Rr 0123</span><code>regular 400</code></li>
+      <li class="demo-weight-medium"><span>Aa Gg Rr 0123</span><code>medium 560</code></li>
+      <li class="demo-weight-semibold"><span>Aa Gg Rr 0123</span><code>semibold 620</code></li>
+      <li class="demo-weight-bold"><span>Aa Gg Rr 0123</span><code>bold 700</code></li>
+    </ul>
+    <p class="demo-typeface__sample">Every product shares one calm foundation. The character changes shape and feel, never colour: <em>a quiet italic</em> for emphasis, <strong>a firm bold</strong> for what matters, and figures that line up in tables.</p>
+    <p class="demo-typeface__numbers"><span>Tabular</span><span class="demo-typeface__tabular">1,234.50</span><span class="demo-typeface__tabular">98,071.25</span></p>
+  </article>
+  <article class="demo-typeface" data-character="soft" data-typeface-display="Plus Jakarta Sans">
+    <p class="demo-typeface__label"><code>soft</code> Headings: Plus Jakarta Sans (not bundled yet: fallback stack). Text: Inter.</p>
+    <p class="demo-typeface__display">Calm tools for busy days</p>
+    <h3>Heading at the heading weight</h3>
+    <ul class="demo-typeface__weights">
+      <li class="demo-weight-regular"><span>Aa Gg Rr 0123</span><code>regular 400</code></li>
+      <li class="demo-weight-medium"><span>Aa Gg Rr 0123</span><code>medium 560</code></li>
+      <li class="demo-weight-semibold"><span>Aa Gg Rr 0123</span><code>semibold 620</code></li>
+      <li class="demo-weight-bold"><span>Aa Gg Rr 0123</span><code>bold 700</code></li>
+    </ul>
+    <p class="demo-typeface__sample">Every product shares one calm foundation. The character changes shape and feel, never colour: <em>a quiet italic</em> for emphasis, <strong>a firm bold</strong> for what matters, and figures that line up in tables.</p>
+    <p class="demo-typeface__numbers"><span>Tabular</span><span class="demo-typeface__tabular">1,234.50</span><span class="demo-typeface__tabular">98,071.25</span></p>
+  </article>
+  <article class="demo-typeface" data-character="editorial" data-typeface-display="Fraunces">
+    <p class="demo-typeface__label"><code>editorial</code> Headings: Fraunces. Text: Inter.</p>
+    <p class="demo-typeface__display">Calm tools for busy days</p>
+    <h3>Heading at the heading weight</h3>
+    <ul class="demo-typeface__weights">
+      <li class="demo-weight-regular"><span>Aa Gg Rr 0123</span><code>regular 400</code></li>
+      <li class="demo-weight-medium"><span>Aa Gg Rr 0123</span><code>medium 560</code></li>
+      <li class="demo-weight-semibold"><span>Aa Gg Rr 0123</span><code>semibold 620</code></li>
+      <li class="demo-weight-bold"><span>Aa Gg Rr 0123</span><code>bold 700</code></li>
+    </ul>
+    <p class="demo-typeface__sample">Every product shares one calm foundation. The character changes shape and feel, never colour: <em>a quiet italic</em> for emphasis, <strong>a firm bold</strong> for what matters, and figures that line up in tables.</p>
+    <p class="demo-typeface__numbers"><span>Tabular</span><span class="demo-typeface__tabular">1,234.50</span><span class="demo-typeface__tabular">98,071.25</span></p>
+  </article>
   </div>
 </section>
 <section class="demo-section" id="foundation-space" data-foundation="space">

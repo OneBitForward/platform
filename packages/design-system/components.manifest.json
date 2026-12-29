@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "prefix": "ob-",
   "description": "Every class the design system provides, the HTML for each component, its variants and the attributes it needs. The agent guide, the gallery and the validator are generated from or checked against this file.",
   "root": {
@@ -124,8 +124,8 @@
       "text": "Never let end users change the character or the accent. They choose only light, dark or system."
     },
     {
-      "rule": "third-party-fonts",
-      "text": "Never load fonts or other assets from a third-party server at run time. Self-host them."
+      "rule": "remote-font",
+      "text": "Never load fonts or other assets from a third-party server at run time (no Google Fonts, no font CDN, no https:// URL in @font-face). Serve dist/fonts/ from your own origin and load the fonts stylesheet for your character."
     },
     {
       "rule": "missing-attribute",
@@ -1410,5 +1410,129 @@
       "property": "--ob-mask-separator",
       "use": "The ob-breadcrumb separator."
     }
-  ]
+  ],
+  "fonts": {
+    "description": "Self-hosted typefaces. The files are in dist/fonts/, copied unchanged from the official upstream releases (see fonts/SOURCES.json). The @font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses.",
+    "families": [
+      {
+        "family": "Inter",
+        "token": "--ob-font-family-sans",
+        "use": "Interface text and body text in every character.",
+        "version": "4.1",
+        "licence": "fonts/OFL-Inter.txt",
+        "faces": [
+          {
+            "file": "fonts/inter-variable.woff2",
+            "style": "normal",
+            "weight": "100 900"
+          },
+          {
+            "file": "fonts/inter-variable-italic.woff2",
+            "style": "italic",
+            "weight": "100 900"
+          }
+        ],
+        "preload": "fonts/inter-variable.woff2",
+        "fallback": {
+          "family": "Inter Fallback",
+          "metrics": "Arial",
+          "regular": [
+            "Arial",
+            "ArialMT",
+            "Arimo",
+            "Liberation Sans"
+          ],
+          "bold": [
+            "Arial Bold",
+            "Arial-BoldMT",
+            "Arimo Bold",
+            "Liberation Sans Bold"
+          ]
+        }
+      },
+      {
+        "family": "Fraunces",
+        "token": "--ob-font-family-serif",
+        "use": "Headings in the editorial character.",
+        "version": "1.000",
+        "licence": "fonts/OFL-Fraunces.txt",
+        "faces": [
+          {
+            "file": "fonts/fraunces-variable.woff2",
+            "style": "normal",
+            "weight": "100 900"
+          },
+          {
+            "file": "fonts/fraunces-variable-italic.woff2",
+            "style": "italic",
+            "weight": "100 900"
+          }
+        ],
+        "preload": null,
+        "fallback": {
+          "family": "Fraunces Fallback",
+          "metrics": "Georgia",
+          "regular": [
+            "Georgia",
+            "Gelasio"
+          ],
+          "bold": [
+            "Georgia Bold",
+            "Georgia-Bold",
+            "Gelasio Bold"
+          ]
+        }
+      }
+    ],
+    "stylesheets": [
+      {
+        "file": "fonts.css",
+        "families": [
+          "Inter",
+          "Fraunces"
+        ],
+        "characters": [],
+        "use": "Every bundled family. For a page that shows several characters, such as the gallery."
+      },
+      {
+        "file": "fonts-inter.css",
+        "families": [
+          "Inter"
+        ],
+        "characters": [
+          "crisp"
+        ],
+        "use": "Inter only. For crisp products."
+      },
+      {
+        "file": "fonts-soft.css",
+        "families": [
+          "Inter"
+        ],
+        "characters": [
+          "soft"
+        ],
+        "use": "For soft products: Inter now; Plus Jakarta Sans joins it when its files ship, with no change to the product."
+      },
+      {
+        "file": "fonts-editorial.css",
+        "families": [
+          "Inter",
+          "Fraunces"
+        ],
+        "characters": [
+          "editorial"
+        ],
+        "use": "Inter and Fraunces. For editorial products."
+      }
+    ],
+    "pending": [
+      {
+        "family": "Plus Jakarta Sans",
+        "token": "--ob-font-family-rounded",
+        "use": "Headings in the soft character.",
+        "reason": "Upstream ships only TrueType variable fonts. Until a WOFF2 is approved, soft headings use the fallback stack."
+      }
+    ]
+  }
 }
