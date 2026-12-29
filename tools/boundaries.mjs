@@ -958,11 +958,12 @@ export function markupSpecifiers(src, { svg = false } = {}) {
       stack.push({ raw: rawName, svg: inSvg });
       continue;
     }
-    // The end tag, spelled exactly as the start tag in SVG (XML is case-sensitive), in any case in HTML.
-    const endRe = new RegExp(`</${rawName}(?=[\\t\\n\\f\\r />])`, inSvg ? 'g' : 'gi');
+    // The end tag, found in any case; in SVG (XML is case-sensitive) it must be spelled as the start tag.
+    const endRe = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
     endRe.lastIndex = p;
     const endMatch = endRe.exec(src);
     if (!endMatch) { fail(lt, 'markup', `<${name}> is never closed; add </${name}>`); break; }
+    if (inSvg && !src.startsWith(`</${rawName}`, endMatch.index)) { fail(endMatch.index, 'markup', `in SVG, end tags are spelled exactly as the start tag: write </${rawName}>`); break; }
     const body = src.slice(p, endMatch.index);
     const close = /^<\/[A-Za-z]+[\t\n\f\r ]*>/.exec(src.slice(endMatch.index, endMatch.index + 256));
     if (!close) { fail(endMatch.index, 'markup', `an end tag must be </${name}> with nothing else in it`); break; }
