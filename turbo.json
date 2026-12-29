@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  "ui": "stream",
+  "noUpdateNotifier": true,
+  "agentGuidance": false,
+  "remoteCache": { "enabled": false },
+  "cacheDir": ".turbo/cache",
+  "envMode": "strict",
+  "globalDependencies": ["package-lock.json", ".nvmrc", ".npmrc", "turbo.json", "tools/run-tasks.mjs"],
+  "globalEnv": ["STUDIO_TOOL_VERSIONS"],
+  "tasks": {
+    "check": { "cache": false },
+    "build": { "dependsOn": ["^check"], "inputs": ["$TURBO_DEFAULT$"], "outputs": [] },
+    "lint": { "dependsOn": ["^check"], "inputs": ["$TURBO_DEFAULT$"], "outputs": [] },
+    "test": { "dependsOn": ["check", "^check"], "inputs": ["$TURBO_DEFAULT$"], "outputs": [] }
+  }
+}

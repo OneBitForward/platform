@@ -1,0 +1,7 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": { "outputs": ["dist/**", "demo/index.html", "demo/foundations.css"] }
+  }
+}
