@@ -21,9 +21,23 @@ Every workspace is a project: `packages/<scope>` for shared packages and `produc
 - `type` is `product` or `shared`. It must match the folder: products in `products/`, shared packages in `packages/`. A product cannot call itself shared.
 - `scope` is the folder name.
 
+`products/` and `packages/` hold only project folders (with a `package.json`) and Markdown files.
+
+### Product layout
+
+`npm run new:product` creates this layout. See [products/README.md](../products/README.md#layout).
+
+| Path | Holds |
+| --- | --- |
+| `src/domain/` | Pure domain rules and types. |
+| `src/app/` | UI (React) on the design system. |
+| `src/worker/` | The Cloudflare Worker. |
+| `prototype/` | A static design system prototype of the specification. It is excluded from coverage, and its absolute paths may only be `/ds/<file>` (the design system `dist/`, served by the studio preview command). |
+| `test/` | Tests. |
+
 ## Tasks
 
-Each project defines four npm scripts. Turborepo runs them by name.
+Each project defines four npm scripts. The boundary check fails if one is missing, because Turborepo silently skips a project without the script.
 
 | Task | What it does | Cached |
 | --- | --- | --- |
@@ -38,20 +52,44 @@ Cache keys cover every file in the project that git does not ignore (`$TURBO_DEF
 
 ### Running tasks
 
-Always run Turborepo through the npm scripts. They call `tools/run-tasks.mjs`, which applies the safety settings below. Never run `turbo` or `npx turbo` directly.
+Always run Turborepo through the npm scripts. They call `tools/run-tasks.mjs`, which applies the safety settings below. Never run `turbo` or `npx turbo` directly; the boundary check fails on any `package.json` script that mentions `turbo`.
 
 ```
-npm run tasks:test         # every project
-npm run affected:test      # only projects changed since the merge-base with origin/main, and their dependents
+npm run tasks:test                                           # every project
+npm run tasks:test -- --filter @onebitforward/design-system  # one project (and what it depends on)
+npm run affected:test                                        # projects changed since the merge-base with origin/main, and their dependents
 npm run affected:lint
 npm run affected:build
+npm run tasks:build:release                                  # build ignoring cache hits (--force)
 ```
+
+`--filter` takes a workspace package name, and nothing else. `--force` runs every task again and rewrites the local cache. The wrapper turns it into `--cache=local:w`, because Turborepo's own `--force` also means "write to the remote cache".
 
 `npm test` and `npm run test:ci` do not use Turborepo. CI runs `npm run test:ci` exactly as the studio quality gate expects: the boundary check, then every test once with coverage, writing `coverage/lcov.info` at the root. The Turborepo cache never decides whether CI passes.
 
+### Tests
+
+- Put tests in each project's `test/` folder.
+- The root `node --test` (Node 26) runs:
+  - every file named `*.test.*`, `*-test.*` or `*_test.*`;
+  - every file inside a `test/` folder;
+  - with the extensions `.js`, `.mjs`, `.cjs`, `.ts`, `.mts` and `.cts`.
+- It does not run `*.spec.*` or `.tsx` test files.
+- Coverage covers `packages/**/*.mjs`, `tools/**/*.mjs` and `products/**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}`, except test files, `dist/` and `products/*/prototype/`. A test fails if the boundary check reads a source type that the coverage list does not include.
+
+### Adding a dependency to one project
+
+```
+npm install --workspace @onebitforward/<name> --save-exact --ignore-scripts <package>@<version>
+```
+
+- Use a version published at least 14 days ago. Check with `npm view <package>@<version> time --json`. `.npmrc` refuses younger ones.
+- Never add a package that declares an install script without the Product Director's approval. See [AGENTS.md](../AGENTS.md).
+- Commit `package-lock.json` together with the `package.json` change.
+
 ## Offline and local-only
 
-Turborepo's remote cache and telemetry are both off. The settings are:
+Turborepo's remote cache and telemetry are both off, and it never talks to a server. Neither a user's `turbo login` nor a repository link can change that.
 
 - `turbo.json`:
   - `"remoteCache": { "enabled": false }`
@@ -59,79 +97,119 @@ Turborepo's remote cache and telemetry are both off. The settings are:
   - `"agentGuidance": false`: Turborepo does not edit `AGENTS.md`.
   - `"cacheDir": ".turbo/cache"`, which is git-ignored.
   - `"envMode": "strict"`
-- No team, token, API URL, `futureFlags` or experimental feature in any `turbo.json`.
+- No team, token, API URL, `futureFlags` or experimental feature in any `turbo.json` or `turbo.jsonc`. The boundary check's `turbo-config` rule enforces this on every pull request.
 - `tools/run-tasks.mjs`:
+  - Runs the platform binary `@turbo/<os>-<arch>/bin/turbo` directly, after checking that it is a regular file inside `node_modules` with the pinned version. The `turbo` JS shim is never used, because when the binary is missing it falls back to `npm install` (network, no lockfile, scripts on) or to x64 emulation. A missing binary fails with "run npm ci".
   - Passes `--cache=local:rw`.
+  - Removes every `TURBO_*`, `VERCEL_*` and `*_proxy` variable from the environment.
+  - Sets `TURBO_TOKEN`, `TURBO_TEAM` and `TURBO_TEAMID` empty, and `TURBO_CONFIG_DIR_PATH` to an empty, private folder (`.turbo/no-user-config`, mode 0700). Turborepo therefore never reads the user's config.
+    - Without this, a user who ran `turbo login` has Turborepo post cache events to `/v8/artifacts/events` on every cacheable run, even with the remote cache disabled.
+  - Refuses to run when `.turbo/config.json` (written by `turbo link`) exists.
   - Sets `TURBO_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` and `TURBO_NO_UPDATE_NOTIFIER=1`. Telemetry has no repository setting, only these variables.
-  - Removes every `TURBO_*` and `VERCEL_*` variable from the caller's environment, so a token, team, API URL, remote-only switch or OpenTelemetry setting cannot reach turbo.
   - Never passes `--experimental-otel-enabled`. The OpenTelemetry exporter would default to localhost ports 4317 and 4318.
-- `tools/test/repo-config.test.mjs` fails if any of this changes, if a committed file names a turbo token, team, API or remote cache, or if `.turbo/config.json` (written by `turbo link`) names a team or token.
+- `tools/test/run-tasks.test.mjs` proves it. A fake home has a planted `turbo login` (token, team and API URL), and the token, team, API and proxy variables all point at a loopback listener.
+  - As a positive control, the real binary on its own posts to the listener.
+  - Through the wrapper, twice, the listener receives nothing.
+- `tools/test/repo-config.test.mjs` also fails if a committed file names a turbo token, team, API or remote cache.
 
-**Proof (2026-12-29).** The check ran under macOS `sandbox-exec` with a profile that denies all outbound network except loopback, including DNS through the system resolver socket. A control HTTPS request failed with `EPERM`, and DNS failed with `ENOTFOUND`.
+**Proof (2026-12-29).** The run used macOS `sandbox-exec` with a profile that denies all outbound network except loopback, including DNS through the system resolver socket.
 
-- `npm run tasks:test` passed twice. The second run hit the cache, and `check` ran again as designed.
-- With the wrapper's environment, `turbo run check -vvv` logged no telemetry, HTTP or remote activity, only "Remote caching disabled".
-- As a positive control, the same run with telemetry left on logged "Flushed telemetry event queue (num_events=8)", which the sandbox blocked.
+- `npm run tasks:test` passed twice. The second run hit the cache.
+- With the wrapper's environment, `turbo run check -vvv` logged no telemetry, HTTP or remote activity.
+- As a positive control, the same run with telemetry left on logged a flushed telemetry queue, which the sandbox blocked.
+
+`.npmrc` does not set `update-notifier=false`, because the harness dependency policy does not allow that key yet.
 
 ## Boundaries
 
-`npm run boundaries` (`node tools/boundaries.mjs`) runs first in `npm test` and `npm run test:ci`. It reads the workspaces, every project's `package.json`, its `ts`/`jsconfig*.json` files and its source files as data. It runs nothing. It fails on:
+`npm run boundaries` (`node tools/boundaries.mjs`) runs first in `npm test` and `npm run test:ci`. It reads, as data:
 
-- A product that depends on or imports another product, through any `package.json` dependency field or any import.
-- A shared package that depends on or imports a product.
-- A deep import: another project's subpath that its `package.json` `exports` does not list. Patterns with one `*` are supported, and `null` entries are excluded.
-- A relative, absolute or `file:` path that leaves the project. This covers JS imports, CSS `@import` and `url()`, HTML `src` and `href`, and `new URL(path, import.meta.url)`. Other projects are reached only by package name.
+- the workspaces and every project's `package.json`;
+- every `ts`/`jsconfig*.json` and the configs they extend;
+- every `turbo.json`/`turbo.jsonc`;
+- every source file.
+
+In a git checkout it reads the files git lists (tracked, plus untracked files that are not ignored). Tracked files in `node_modules/`, `coverage/` or `.turbo/` are read, and ignored build output is not. The edge policy is one table at the top of the script (`EDGE_POLICY`): a product may use shared packages, and a shared package may use shared packages. It fails on:
+
+**Projects and dependencies**
+
+- A product that depends on or imports another product, through any `package.json` dependency field or any import. A shared package that depends on or imports a product.
+- A dependency cycle between workspaces (`cycle`).
 - An undeclared workspace import. The task graph comes from `package.json`, so an undeclared import would make `affected` miss dependents.
-- A workspace dependency spec other than `"*"`, and any `file:`, `link:`, `workspace:`, `portal:`, path or `npm:` alias that names a workspace.
+- A workspace dependency spec other than `"*"`, any `file:`, `link:`, `workspace:`, `portal:`, path or `npm:` alias that names a workspace, and a package name spelled with different case (`case-variant`).
+- A deep import: another project's subpath that its `package.json` `exports` does not list. Patterns with one `*` are supported, and `null` entries are excluded.
 - `package.json` `exports`, `main`, `module`, `browser`, `types` or `bin` targets outside the project.
 - `imports` (`#x`) targets outside the project, or a `#x` that is not in `imports`.
-- TypeScript and JavaScript configs:
-  - `paths`, `baseUrl`, `rootDirs`, `outDir`, `include`, `files` or `references` that leave the project.
-  - `extends` of another project, except through that package's exports or a base config at the repository root.
-  - Any path mapping in a root config.
-  - A config that cannot be parsed.
-- Symbolic links inside a project, or a project folder that is a link.
+
+**Paths and loaders**
+
+- A relative, absolute or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
+  - JS imports, `new URL(path, import.meta.url)`, `new Worker('…')`, `import.meta.glob()` patterns and `/// <reference path|types>`;
+  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options), `url()` and `image-set()`, with CSS escapes undone;
+  - HTML and SVG `src`, `href`, `srcset`, `style` and `<style>` blocks, quoted or not, with character references, tabs and backslashes undone.
+- Absolute (site-root) paths:
+  - In a product prototype, only `/ds/<file>` is allowed.
+  - Elsewhere, an absolute path stays in the project unless it goes to `/node_modules`, `/@fs`, `/@id` or has a `..` segment.
+- `<script type="importmap">` in any spelling.
 - Imports it cannot check, which fail closed:
-  - `import()`, `require()`, `require.resolve()` or `import.meta.resolve()` with a computed specifier.
-  - `require` used as a value.
-  - `createRequire`, `eval()` and `Function()`.
+  - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()` or `import.meta.glob()` with a computed argument;
+  - `require` used as a value;
+  - `createRequire`, `_load`, `getBuiltinModule`, `eval()`, `Function()` and any import of `node:module`;
   - `http:`, `https:`, `data:` and `blob:` imports.
 
-It sees `import`, `export ... from`, `import type`, `import x = require()`, dynamic imports, `require` (including escaped identifiers such as `requir\u0065`), imports inside template expressions, and inline `<script>` blocks in HTML. The scan is linear, with a hand-written tokenizer. A bounded regular-expression backstop also catches literal specifiers that a mis-parse could hide. Text that looks like an import inside a comment or a string also counts (fail closed).
+**Configs**
+
+- TypeScript and JavaScript configs:
+  - `paths`, `baseUrl`, `rootDirs`, `outDir`, `include`, `files` or `references` that leave the project;
+  - `extends` into another project, except through that package's exports.
+- Root configs, and any base they extend, may not map paths, and may not extend or reference into any project. A config that cannot be parsed fails.
+- Turbo configs (`turbo-config`):
+  - a remote cache, or a team, token or API;
+  - `env` or `passThroughEnv`, or `globalEnv` other than `STUDIO_TOOL_VERSIONS`;
+  - `inputs` or `outputs` with `..` or an absolute path;
+  - `inputs` that exclude everything;
+  - a cached `check`, or `check` outputs;
+  - package configs that do not extend `["//"]`;
+  - unknown keys, or a `turbo` key in `package.json`.
+
+**Files and conformance**
+
+- Conformance:
+  - a project without `build`, `check`, `lint` and `test` scripts;
+  - a product without `README.md`;
+  - any script that mentions `turbo`.
+- Files it does not read and does not know to be inert, such as `.vue`, `.svelte`, `.astro`, `.mdx`, `.wasm` or `.sh` (`file-type`). Extend the check before using such a file. Inert types are listed in `INERT_EXT`.
+- Symbolic links inside a project, or a project folder that is a link.
+
+It sees `import`, `export ... from`, side-effect imports, `import type`, `import x = require()`, dynamic imports, `require` (including escaped identifiers such as `requir\u0065`), imports inside template expressions, and inline `<script>` blocks. The scan is linear, with a hand-written tokenizer and bounded regular-expression backstops for literal specifiers that a mis-parse could hide. A 1 MB input of any hostile shape takes well under a second. Text that looks like an import inside a comment or a string also counts (fail closed).
 
 **Limits.** These are not seen:
 
 - File reads at run time (`fs.readFile('../../products/x/...')`) and paths built in shell scripts.
-- Bundler aliases in a Vite or other build config. When products adopt Vite, extend the check to their `resolve.alias`.
-- Unquoted HTML attributes.
+- Bundler configuration such as Vite `resolve.alias`, and Wrangler's `main`. When products adopt Vite and Wrangler, extend the check to their configs.
+- `new Worker(variable)`.
 - Code generated at build time.
+- Files that git ignores.
 
 It is a guard against mistakes and shortcuts, not a sandbox. Code review and the architecture gate still apply.
 
-## Affected runs and coverage
+## Affected runs
 
-`tools/run-tasks.mjs <task> --affected` runs the task for projects changed since `git merge-base HEAD origin/main`, and for their dependents. Committed, staged, unstaged and untracked changes all count. It runs every project, and prints why, when:
+`npm run affected:<task>` (`tools/run-tasks.mjs <task> --affected`) is for local use. It runs the task for projects changed since `git merge-base HEAD origin/main`, and for their dependents. Committed, staged, unstaged and untracked changes all count.
 
-- the clone is shallow;
-- `origin/main` is missing, or there is no merge-base;
-- any changed file lies outside every project (lockfile, root config, `tools/`, `docs/`, `.github/` and so on).
+- Changes to `docs/` and to Markdown files outside every project affect nothing. With only those, nothing runs.
+- It runs every project, and prints why, when:
+  - the clone is shallow;
+  - `origin/main` is missing, or there is no merge-base;
+  - any other file outside every project changed (lockfile, root config, `tools/`, `.github/` and so on).
 
-**CI today.** The studio quality gate's `test` job checks out with the default depth of 1, so an affected run there would always fall back to a full run. CI keeps calling `npm run test:ci`, which runs every test with coverage. The coverage gates (total, per file, changed lines) are therefore computed exactly as before.
+**CI runs everything.** Every pull request runs the full `npm run test:ci`. The Director decided against affected-only CI for now. The coverage gates (total, per file, changed lines) are computed over the whole repository, as before.
 
-**Why affected and total coverage do not mix.** `test:ci` uses `--test-coverage-include-all`. On an affected-only run, every file of an unaffected project would appear at 0 %. That would fail the per-file floor and pull the total down. If instead those files were dropped from the lcov file, "total" would mean "total of the affected projects", and the base comparison in the coverage comment would measure nothing: on `main` itself nothing is affected.
+**When to revisit:** when the CI `test` job takes more than about 10 minutes. It would need:
 
-**Recommendation (for the Director and the planner).**
-
-1. Keep full `test:ci` on pushes to `main`, and add a nightly scheduled run. These are the authoritative total-coverage numbers.
-2. On pull requests, run affected projects only, with coverage included for the affected projects and `tools/`. Keep the per-file floor and the changed-line gate, which already cover every changed file, because changed files lie in affected projects or force a full run. Treat the PR's total as the total of the affected projects.
-3. Keep the base measurement for the coverage comment a full run.
-
-**What the studio follow-up needs** (approved in principle; a separate studio PR):
-
-- In `.github/workflows/reusable-quality.yml`, job `test`: `actions/checkout` with `fetch-depth: 0`, so `origin/main` and the merge-base exist. A depth of 2 is not enough, because `tools/run-tasks.mjs` treats every shallow clone as unknown and runs everything.
-- A platform script for the PR test command, for example `npm run test:ci:affected`. It does not exist yet. It would run the boundary check, decide affected or full with `planAffected` from `tools/run-tasks.mjs`, and write `coverage/lcov.info` for the chosen projects. The caller workflow would pass it as `test-command` on pull requests only.
-- The `coverage-report` job's base measurement keeps the full `npm run test:ci`.
-- A `schedule` trigger in this repository's `studio-quality.yml` for the nightly full run.
+- In the studio's `.github/workflows/reusable-quality.yml`, job `test`: `actions/checkout` with `fetch-depth: 0`, so `origin/main` and the merge-base exist. `tools/run-tasks.mjs` treats any shallow clone as unknown and runs everything.
+- A PR test command, for example `npm run test:ci:affected`, that writes `coverage/lcov.info` for the affected projects only. Under `--test-coverage-include-all`, every unaffected file would show 0 % and fail the per-file floor, so the include list must be narrowed to the affected projects and `tools/`.
+- Full coverage on pushes to `main` and a nightly scheduled run, as the authoritative totals. The coverage comment's base measurement would stay a full run.
 
 ## Adding a product
 
@@ -139,13 +217,18 @@ It is a guard against mistakes and shortcuts, not a sandbox. Code review and the
 npm run new:product -- <name>
 ```
 
-`<name>` is 2 to 32 characters: lower-case letters, digits and single hyphens. It starts with a letter, does not end with a hyphen, and must not be a reserved subdomain (`www`, `api`, `admin`, ...) or an existing project's name or scope. The generator:
+`<name>` is 2 to 32 characters: lower-case letters, digits and single hyphens. It starts with a letter, does not end with a hyphen, and must not be an existing project's name or scope. It must also not be a reserved subdomain. The one list of reserved subdomains is `RESERVED` in `tools/new-product.mjs`; it includes `ds`, the prototype asset path.
 
-- creates `products/<name>/` with:
+The generator:
+
+- creates `products/<name>/` in the layout above:
   - `package.json`: private, `@onebitforward/<name>`, tags, the four tasks, and `@onebitforward/design-system` as `"*"`;
-  - `README.md`, with the subdomain `<name>.onebitforward.com` and placeholders for the accent and character;
-  - a placeholder `src/index.mjs` and a test, so the coverage gates run.
+  - `README.md`, with the subdomain `<name>.onebitforward.com`, accent and character placeholders, the layout and the dependency command;
+  - `src/domain/index.mjs` and its test;
+  - `src/app/` and `src/worker/` stubs;
+  - `prototype/index.html`, a page on `/ds/design-system.css`.
 - adds the workspace to `package-lock.json` byte for byte as `npm install` would, so `npm ci` and the dependency policy pass without a network install. It registers nothing else.
+- holds `package-lock.json.new-product.lock` while it reads and writes, so concurrent runs cannot lose an entry.
 - refuses to overwrite. The folder must not exist and files are created exclusively. On any error it removes what it created.
 
 Then follow [products/README.md](../products/README.md): write the specification, choose the accent and character, and open a pull request.

@@ -3,15 +3,18 @@
 //   npm run new:product -- <name>
 //
 // <name>: 2 to 32 characters, lower-case letters, digits and single hyphens, starting with a letter and not
-// ending with a hyphen. It becomes the folder products/<name>, the package @onebitforward/<name>, the tag
-// scope and the subdomain <name>.onebitforward.com.
+// ending with a hyphen, and not in RESERVED. It becomes the folder products/<name>, the package
+// @onebitforward/<name>, the tag scope and the subdomain <name>.onebitforward.com.
 //
-// It writes products/<name>/ (package.json, README.md, src/index.mjs, test/index.test.mjs) and adds the
-// workspace to package-lock.json exactly as `npm install` would, so `npm ci` and the dependency policy pass
-// without a network install. It never overwrites: the folder must not exist, and files are created
-// exclusively. On any error after the folder was created, the folder is removed again.
+// It writes the product layout (see docs/monorepo.md):
+//   package.json, README.md, src/domain/index.mjs (pure domain code), src/app/ (UI), src/worker/ (Cloudflare),
+//   prototype/index.html (static prototype on the design system), test/domain.test.mjs
+// and adds the workspace to package-lock.json exactly as `npm install` would, so `npm ci` and the dependency
+// policy pass without a network install. It never overwrites: the folder must not exist, and files are
+// created exclusively. The lockfile update holds a lock file, so concurrent runs cannot lose an entry. On any
+// error after the folder was created, the folder is removed again.
 
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjects } from './boundaries.mjs';
@@ -19,8 +22,9 @@ import { loadProjects } from './boundaries.mjs';
 export const SCOPE = '@onebitforward';
 export const DOMAIN = 'onebitforward.com';
 export const DESIGN_SYSTEM = '@onebitforward/design-system';
-// Subdomains kept for the company and infrastructure; a product cannot take them.
-export const RESERVED = new Set(['www', 'api', 'app', 'admin', 'mail', 'email', 'smtp', 'status', 'docs', 'cdn', 'static', 'assets', 'auth', 'login', 'account', 'billing', 'support', 'help', 'blog', 'dev', 'staging', 'test', 'preview']);
+/** Subdomains kept for the company and infrastructure; a product cannot take them. The one list (docs link here). */
+export const RESERVED = Object.freeze(['www', 'api', 'app', 'admin', 'mail', 'email', 'smtp', 'status', 'docs', 'cdn', 'static', 'assets', 'auth', 'login', 'account', 'billing', 'support', 'help', 'blog', 'dev', 'staging', 'test', 'preview', 'ds']);
+export const LOCK_NAME = 'package-lock.json.new-product.lock';
 const NAME_RE = /^[a-z][a-z0-9-]{0,30}[a-z0-9]$/;
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -30,7 +34,7 @@ export function nameError(name) {
     return 'the name must be 2 to 32 characters: lower-case letters, digits and hyphens, starting with a letter and not ending with a hyphen';
   }
   if (name.includes('--')) return 'the name must not contain two hyphens in a row';
-  if (RESERVED.has(name)) return `${name} is a reserved subdomain`;
+  if (RESERVED.includes(name)) return `${name} is a reserved subdomain`;
   return null;
 }
 
@@ -43,10 +47,10 @@ export function productFiles(name) {
     studio: { type: 'product', scope: name },
     type: 'module',
     engines: { node: '>=24' },
-    exports: { '.': './src/index.mjs' },
+    exports: { '.': './src/domain/index.mjs' },
     scripts: {
       build: 'node -e "console.log(\'nothing to build yet\')"',
-      check: 'node --check src/index.mjs',
+      check: 'node --check src/domain/index.mjs',
       lint: 'node -e "import(\'@onebitforward/design-system/validate\').then(m => { process.exitCode = m.main([\'.\']) })"',
       test: 'node --test',
     },
@@ -58,23 +62,33 @@ Product workspace created by \`npm run new:product\`. Replace the placeholders b
 
 - **Subdomain:** \`${subdomain}\`
 - **Specification:** \`docs/products/${name}/README.md\` (write it and get it approved before building)
-- **Accent:** TODO: pick one of the design system accents (see \`packages/design-system/README.md\`)
-- **Character:** TODO: \`crisp\`, \`soft\` or \`editorial\`
+- **Accent:** TODO: pick one of the design system accents (see \`packages/design-system/README.md\`), and set it in \`prototype/index.html\`
+- **Character:** TODO: \`crisp\`, \`soft\` or \`editorial\`, also in \`prototype/index.html\`
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| \`src/domain/\` | Domain rules and types. Pure: no I/O, no React, no Cloudflare APIs, so it is tested on its own. |
+| \`src/app/\` | The UI (React), built from the design system. It calls the domain and the worker's API. |
+| \`src/worker/\` | The Cloudflare Worker: HTTP API, D1 access, authorization. It enforces the domain rules on the server. |
+| \`prototype/\` | A static prototype of the specification, built from design system components. It is served by the studio preview command, which serves the design system \`dist/\` at \`/ds/\`: absolute paths in the prototype may only be \`/ds/<file>\`. Not covered by the coverage gates. |
+| \`test/\` | Tests (\`*.test.mjs\`), run by \`npm test\` here and by \`npm run test:ci\` at the root. |
 
 ## Rules
 
 - Import shared code only from packages in \`packages/\`, by package name and only what their \`exports\` list. Never import another product; \`npm run boundaries\` fails if you do.
-- Dependencies are exact versions, at least 14 days old, installed with install scripts off. See \`AGENTS.md\`.
-- Tests run under \`npm run test:ci\` at the repository root with the harness coverage thresholds.
+- Add a dependency with \`npm install --workspace ${SCOPE}/${name} --save-exact --ignore-scripts <package>@<version>\`, using a version published at least 14 days ago. See \`AGENTS.md\`.
+- Tests run under \`npm run test:ci\` at the repository root, with the harness coverage gates.
 
 ## Commands
 
 \`\`\`
-npm test --workspace ${SCOPE}/${name}
+npm run tasks:test -- --filter ${SCOPE}/${name}
 npm run affected:test
 \`\`\`
 `;
-  const index = `// Placeholder entry point for ${name}. Replace it with the product's code.
+  const domain = `// Domain rules for ${name}. Pure functions only: no I/O, no framework. Replace this placeholder.
 
 export const product = Object.freeze({ name: '${name}', subdomain: '${subdomain}' });
 
@@ -82,18 +96,56 @@ export function describeProduct() {
   return \`\${product.name} (\${product.subdomain})\`;
 }
 `;
+  const app = `# UI
+
+The ${name} UI (React) goes here, built from \`${DESIGN_SYSTEM}\` components. Keep domain rules in \`../domain/\`.
+`;
+  const worker = `# Worker
+
+The ${name} Cloudflare Worker goes here: the HTTP API, D1 access and authorization. It enforces the domain rules from \`../domain/\` on the server.
+`;
+  const prototype = `<!doctype html>
+<html lang="en" data-character="crisp" data-accent="ember">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${name} prototype</title>
+  <script src="/ds/theme-init.js"></script>
+  <link rel="stylesheet" href="/ds/fonts-inter.css">
+  <link rel="stylesheet" href="/ds/design-system.css">
+</head>
+<body>
+  <main>
+    <h1>${name}</h1>
+    <p>Prototype of the specification in docs/products/${name}/. Replace this page with screens built from design system components.</p>
+    <button type="button" class="ob-button ob-button--primary">Primary action</button>
+  </main>
+</body>
+</html>
+`;
   const test = `import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { describeProduct, product } from '../src/index.mjs';
+import { describeProduct, product } from '../src/domain/index.mjs';
 
-describe('${name} placeholder', () => {
+describe('${name} domain placeholder', () => {
   it('names the product and its subdomain', () => {
     assert.equal(product.name, '${name}');
     assert.equal(describeProduct(), '${name} (${subdomain})');
   });
 });
 `;
-  return { pkg, files: [['package.json', `${JSON.stringify(pkg, null, 2)}\n`], ['README.md', readme], ['src/index.mjs', index], ['test/index.test.mjs', test]] };
+  return {
+    pkg,
+    files: [
+      ['package.json', `${JSON.stringify(pkg, null, 2)}\n`],
+      ['README.md', readme],
+      ['src/domain/index.mjs', domain],
+      ['src/app/README.md', app],
+      ['src/worker/README.md', worker],
+      ['prototype/index.html', prototype],
+      ['test/domain.test.mjs', test],
+    ],
+  };
 }
 
 /** The lockfile with the new workspace added, as npm records a workspace (keys in npm's order). */
@@ -117,43 +169,44 @@ function lstatOrNull(path) {
   }
 }
 
-export function main(argv, { root = ROOT, log = console.log, error = console.error } = {}) {
-  const args = argv.filter(a => a !== '--');
-  if (args.length !== 1) {
-    error('usage: npm run new:product -- <name>');
-    return 2;
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Takes the generator lock (an exclusively created file). Throws after `timeoutMs`. Returns a release function. */
+export function acquireLock(root, timeoutMs = 10_000) {
+  const path = join(root, LOCK_NAME);
+  const start = Date.now();
+  while (true) {
+    try {
+      const fd = openSync(path, 'wx');
+      writeFileSync(fd, `${process.pid}\n`);
+      return () => {
+        closeSync(fd);
+        unlinkSync(path);
+      };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    if (Date.now() - start >= timeoutMs) throw new Error(`${LOCK_NAME} is held by another run; if no generator is running, delete it`);
+    sleep(20);
   }
-  const name = args[0];
-  const bad = nameError(name);
-  if (bad) {
-    error(`new:product: ${bad}`);
-    return 2;
-  }
+}
+
+function create(root, name, log) {
   const productsDir = join(root, 'products');
-  const productsStat = lstatOrNull(productsDir);
-  if (!productsStat || productsStat.isSymbolicLink() || !productsStat.isDirectory()) {
-    error('new:product: products/ must be a real folder');
-    return 2;
-  }
   const { projects } = loadProjects(root);
   const clash = projects.find(p => p.scope === name || p.name === `${SCOPE}/${name}` || p.dir.endsWith(`/${name}`));
-  if (clash) {
-    error(`new:product: ${name} is already used by ${clash.dir}`);
-    return 2;
-  }
+  if (clash) return { code: 2, message: `${name} is already used by ${clash.dir}` };
   const dir = join(productsDir, name);
-  if (lstatOrNull(dir)) {
-    error(`new:product: products/${name} already exists`);
-    return 2;
-  }
+  if (lstatOrNull(dir)) return { code: 2, message: `products/${name} already exists` };
   const lockPath = join(root, 'package-lock.json');
   const { pkg, files } = productFiles(name);
   let lock;
   try {
     lock = addToLockfile(JSON.parse(readFileSync(lockPath, 'utf8')), name, pkg);
   } catch (e) {
-    error(`new:product: ${e.message}`);
-    return 2;
+    return { code: 2, message: e.message };
   }
   mkdirSync(dir); // not recursive: fails if something appeared in the meantime
   try {
@@ -167,16 +220,47 @@ export function main(argv, { root = ROOT, log = console.log, error = console.err
     renameSync(tmp, lockPath);
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
-    error(`new:product: ${e.message}; nothing was created`);
-    return 1;
+    return { code: 1, message: `${e.message}; nothing was created` };
   }
   log(`Created products/${name} (${pkg.name}) and added it to package-lock.json.
 Next:
   1. Write docs/products/${name}/README.md and get the specification approved.
-  2. Pick the accent and character in products/${name}/README.md.
+  2. Pick the accent and character in products/${name}/README.md and prototype/index.html.
   3. Run npm ci and npm test, then open a pull request.`);
-  return 0;
+  return { code: 0 };
+}
+
+export function main(argv, { root = ROOT, log = console.log, error = console.error, lockTimeoutMs = 10_000 } = {}) {
+  const args = argv.filter(a => a !== '--');
+  if (args.length !== 1) {
+    error('usage: npm run new:product -- <name>');
+    return 2;
+  }
+  const name = args[0];
+  const bad = nameError(name);
+  if (bad) {
+    error(`new:product: ${bad}`);
+    return 2;
+  }
+  const productsStat = lstatOrNull(join(root, 'products'));
+  if (!productsStat || productsStat.isSymbolicLink() || !productsStat.isDirectory()) {
+    error('new:product: products/ must be a real folder');
+    return 2;
+  }
+  let release;
+  try { release = acquireLock(root, lockTimeoutMs); } catch (e) {
+    error(`new:product: ${e.message}`);
+    return 2;
+  }
+  try {
+    // Everything that reads or writes shared state happens under the lock.
+    const result = create(root, name, log);
+    if (result.code) error(`new:product: ${result.message}`);
+    return result.code;
+  } finally {
+    release();
+  }
 }
 
 /* node:coverage ignore next */
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = main(process.argv.slice(2));

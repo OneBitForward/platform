@@ -1,3 +1,4 @@
 node_modules/
 coverage/
 .turbo/
+package-lock.json.new-product.lock

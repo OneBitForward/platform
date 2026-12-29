@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { checkRepo } from '../boundaries.mjs';
-import { addToLockfile, main, nameError, productFiles } from '../new-product.mjs';
+import { acquireLock, addToLockfile, LOCK_NAME, main, nameError, productFiles, RESERVED } from '../new-product.mjs';
 import { cleanup, track } from './helpers.mjs';
 
 const REPO = join(import.meta.dirname, '..', '..');
@@ -32,6 +32,8 @@ describe('new-product: names', () => {
   it('refuses everything else, including path and injection tricks', () => {
     const bad = ['', 'a', 'x'.repeat(33), 'Meals', '1abc', '-ab', 'ab-', 'a--b', 'xn--abc', 'a_b', 'a.b', 'a/b', '../ab', '..', '.', 'ab/../cd', 'a b', 'ab\n', 'ab\0', 'аpp' /* Cyrillic a */, 'ab;rm', '$(id)', 'ab\\cd', '%2e%2e', 'www', 'api', null, 42, undefined];
     for (const name of bad) assert.notEqual(nameError(name), null, JSON.stringify(name));
+    for (const name of RESERVED) assert.match(nameError(name), /reserved/, name);
+    assert.ok(Object.isFrozen(RESERVED) && RESERVED.includes('ds'), 'ds is the prototype asset path');
   });
 });
 
@@ -43,11 +45,17 @@ describe('new-product: files', () => {
     assert.deepEqual(pkg.studio, { type: 'product', scope: 'meals' });
     assert.deepEqual(Object.keys(pkg.scripts).sort(), ['build', 'check', 'lint', 'test']);
     assert.deepEqual(pkg.dependencies, { '@onebitforward/design-system': '*' });
-    assert.deepEqual(files.map(([f]) => f), ['package.json', 'README.md', 'src/index.mjs', 'test/index.test.mjs']);
+    assert.deepEqual(files.map(([f]) => f), ['package.json', 'README.md', 'src/domain/index.mjs', 'src/app/README.md', 'src/worker/README.md', 'prototype/index.html', 'test/domain.test.mjs']);
+    assert.equal(pkg.exports['.'], './src/domain/index.mjs');
     const readme = files.find(([f]) => f === 'README.md')[1];
     assert.match(readme, /`meals\.onebitforward\.com`/);
     assert.match(readme, /Accent:\*\* TODO/);
     assert.match(readme, /Character:\*\* TODO/);
+    assert.match(readme, /`src\/domain\/`/);
+    assert.match(readme, /absolute paths in the prototype may only be `\/ds\/<file>`/);
+    assert.match(readme, /npm install --workspace @onebitforward\/meals --save-exact --ignore-scripts/);
+    const proto = files.find(([f]) => f === 'prototype/index.html')[1];
+    assert.match(proto, /href="\/ds\/design-system\.css"/);
   });
   it('adds the workspace to the lockfile in npm order and refuses duplicates', () => {
     const lock = { lockfileVersion: 3, packages: { '': { name: 'r' }, 'node_modules/@onebitforward/design-system': { resolved: 'packages/design-system', link: true }, 'node_modules/zzz': {}, 'packages/design-system': {} } };
@@ -72,7 +80,9 @@ describe('new-product: in a copy of the repository', () => {
     assert.equal(main(['--', 'demo-app'], { root, log: m => logs.push(m), error: m => assert.fail(m) }), 0);
     assert.match(logs[0], /Created products\/demo-app/);
     const dir = join(root, 'products/demo-app');
-    assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'package.json', 'src', 'test']);
+    assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'package.json', 'prototype', 'src', 'test']);
+    assert.deepEqual(readdirSync(join(dir, 'src')).sort(), ['app', 'domain', 'worker']);
+    assert.equal(existsSync(join(root, LOCK_NAME)), false, 'the lock is released');
 
     assert.deepEqual(checkRepo(root).problems, []);
     const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
@@ -153,5 +163,36 @@ describe('new-product: in a copy of the repository', () => {
     assert.match(errors[1], /nothing was created/);
     assert.equal(existsSync(join(third, 'products/shop')), false);
     assert.equal(readFileSync(join(third, 'package-lock.json'), 'utf8'), before);
+  });
+
+  it('waits for the lock, and gives up with a clear message when it is never released', () => {
+    const other = copyRepo();
+    const release = acquireLock(other);
+    const errors = [];
+    assert.equal(main(['shop'], { root: other, log: () => {}, error: m => errors.push(m), lockTimeoutMs: 50 }), 2);
+    assert.match(errors[0], /held by another run/);
+    assert.equal(existsSync(join(other, 'products/shop')), false);
+    release();
+    assert.equal(main(['shop'], { root: other, ...quiet }), 0);
+    assert.throws(() => acquireLock(join(other, 'missing-folder')), /ENOENT/);
+  });
+
+  it('concurrent runs in separate processes keep every lockfile entry', async () => {
+    const other = copyRepo();
+    const names = ['p-one', 'p-two', 'p-three', 'p-four', 'p-five', 'p-six'];
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const codes = await Promise.all(names.map(name => new Promise(res => {
+      const child = spawnAsync(process.execPath, [join(other, 'tools/new-product.mjs'), name], { env, stdio: 'ignore' });
+      child.on('exit', res);
+    })));
+    assert.deepEqual(codes, names.map(() => 0));
+    const lock = JSON.parse(readFileSync(join(other, 'package-lock.json'), 'utf8'));
+    for (const name of names) {
+      assert.ok(lock.packages[`products/${name}`], `${name} in the lockfile`);
+      assert.ok(lock.packages[`node_modules/@onebitforward/${name}`], `${name} link in the lockfile`);
+      assert.ok(existsSync(join(other, 'products', name, 'package.json')));
+    }
+    assert.deepEqual(checkRepo(other).problems, []);
   });
 });

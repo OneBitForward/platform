@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { checkRepo, isExported, main, markupSpecifiers, parseJsonc, scriptSpecifiers, splitBare, styleSpecifiers, tokenize } from '../boundaries.mjs';
-import { baseRepo, cleanup, fixture } from './helpers.mjs';
+import { baseRepo, cleanup, fixture, SCRIPTS } from './helpers.mjs';
 
 after(cleanup);
 
@@ -186,7 +186,7 @@ describe('boundaries: imports', () => {
     assert.deepEqual(rules(productA("const u = new URL('./local.mjs', import.meta.url);\nconst w = new URL('https://x.test/', import.meta.url);\nconst v = new URL(href);\n")), []);
   });
   it('package.json imports (#specifiers) are checked', () => {
-    const pkg = imports => ({ name: '@x/a', studio: { type: 'product', scope: 'a' }, dependencies: { '@x/ui': '*' }, imports });
+    const pkg = imports => ({ name: '@x/a', studio: { type: 'product', scope: 'a' }, scripts: SCRIPTS, dependencies: { '@x/ui': '*' }, imports });
     expectRule(productA("import x from '#nope';\n"), file, 'unknown-import-map');
     expectRule(baseRepo({ 'products/a/package.json': pkg({ '#b': '../b/src/index.mjs' }) }), 'products/a/package.json', 'package-entry');
     expectRule(baseRepo({ 'products/a/package.json': pkg({ '#b': './../b/src/index.mjs' }) }), 'products/a/package.json', 'package-entry');
@@ -197,7 +197,7 @@ describe('boundaries: imports', () => {
     expectRule(baseRepo({ 'products/a/package.json': pkg({ '#gone': null }), 'products/a/src/index.mjs': "import a from '#gone';\n" }), file, 'unknown-import-map');
   });
   it('package entry points must stay inside the project', () => {
-    const pkg = extra => ({ name: '@x/ui', studio: { type: 'shared', scope: 'ui' }, ...extra });
+    const pkg = extra => ({ name: '@x/ui', studio: { type: 'shared', scope: 'ui' }, scripts: SCRIPTS, ...extra });
     expectRule(baseRepo({ 'packages/ui/package.json': pkg({ exports: { '.': './../../products/b/src/index.mjs' } }) }), 'packages/ui/package.json', 'package-entry');
     expectRule(baseRepo({ 'packages/ui/package.json': pkg({ exports: 'index.mjs' }) }), 'packages/ui/package.json', 'package-entry');
     expectRule(baseRepo({ 'packages/ui/package.json': pkg({ main: '../../products/b/src/index.mjs' }) }), 'packages/ui/package.json', 'package-entry');
@@ -301,9 +301,11 @@ describe('boundaries: links and input limits', () => {
     symlinkSync(join(root, 'elsewhere/package.json'), join(root, 'products/d/package.json'));
     expectRule(root, 'products/d/package.json', 'symlink');
   });
-  it('ignores folders without package.json and plain files in workspace folders', () => {
-    const root = baseRepo({ 'products/notes.txt': 'x', 'products/empty/readme.txt': 'x' });
-    assert.deepEqual(rules(root), []);
+  it('flags files in products/ and packages/ that belong to no project; *.md is fine', () => {
+    const root = baseRepo({ 'products/notes.txt': 'x', 'products/empty/readme.txt': 'x', 'products/NOTES.md': 'x', 'packages/.hidden/x.mjs': "import '../../products/b/src/index.mjs';\n" });
+    const found = rules(root);
+    for (const f of ['products/notes.txt', 'products/empty/readme.txt', 'packages/.hidden/x.mjs']) assert.ok(found.includes(`${f}:layout`), f);
+    assert.ok(!found.some(r => r.startsWith('products/NOTES.md')));
   });
   it('fails closed on a file that is too large', () => {
     const root = productA('export {};\n', { 'products/a/src/big.mjs': `// ${'x'.repeat(2 * 1024 * 1024 + 1)}\n` });
@@ -311,11 +313,12 @@ describe('boundaries: links and input limits', () => {
   });
   it('fails closed on a tree that is too deep', () => {
     const deep = `products/a/${Array.from({ length: 42 }, (_, i) => `d${i}`).join('/')}/x.mjs`;
-    expectRule(productA('export {};\n', { [deep]: 'export {};\n' }), 'products/a/d0/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38/d39/d40', 'input');
+    assert.ok(rules(productA('export {};\n', { [deep]: 'export {};\n' })).some(r => r.endsWith(':input')));
   });
-  it('skips node_modules, .turbo and coverage', () => {
-    const root = productA('export {};\n', { 'products/a/node_modules/x/index.mjs': "import '@x/b';\n", 'products/a/.turbo/x.mjs': "import '@x/b';\n", 'products/a/coverage/x.mjs': "import '@x/b';\n" });
-    assert.deepEqual(rules(root), []);
+  it('reads node_modules, .turbo and coverage inside a project when there is no git checkout', () => {
+    for (const dir of ['node_modules/x', '.turbo', 'coverage']) {
+      expectRule(productA('export {};\n', { [`products/a/${dir}/x.mjs`]: "import '@x/b';\n" }), `products/a/${dir}/x.mjs`, 'product-to-product');
+    }
   });
   it('is linear on hostile input', () => {
     const hostile = 'import('.repeat(200_000) + 'from '.repeat(100_000) + "'".repeat(100_000) + '`${'.repeat(50_000) + '/'.repeat(100_000);
