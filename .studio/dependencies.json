@@ -1,0 +1,5 @@
+{
+  "$comment": "Exceptions to the harness dependency rules, each approved by the Product Director in the pull request that adds it. allowInstallScripts: packages whose install scripts may run, by exact name and version. ageExceptions: versions younger than 14 days let in early (security fixes only). Entry shape: { \"name\": \"pkg\", \"version\": \"1.2.3\", \"reason\": \"why it is needed\", \"approvedBy\": \"Product Director\", \"approved\": \"YYYY-MM-DD\" }.",
+  "allowInstallScripts": [],
+  "ageExceptions": []
+}
