@@ -12,6 +12,7 @@
 //   unknown-token      var(--ob-*) references to custom properties that do not exist
 //   token-override     redefining a --ob-* custom property outside the design system
 //   underline          text-decoration: underline on links or buttons
+//   data-url           a data: URL in CSS url(), image-set() or src(): a strict Content-Security-Policy blocks it
 //   select-arrow       appearance: none on a select (hand-rolled dropdown arrows)
 //   missing-attribute  a component used without the attributes the manifest requires
 //   root-attribute     data-character, data-accent or data-theme with a value that does not exist
@@ -55,6 +56,9 @@ const HEX = /(^|[^\w&#-])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
 const HEX_ONLY = /^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i;
 const HEX_IN_TEXT = /(^|[\s(,:'"`])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
 const CLASS_TOKEN = /(?<![\w#-])ob-[a-z0-9]+(?:(?:-|--|__)[a-z0-9]+)*(?![\w$-]|\{)/g;
+const DATA_URL = /(?:url|src|image-set|-webkit-image-set)\(\s*["']?\s*data:|image-set\([^)]*["']\s*data:/i;
+// Host-overridable custom properties: a host may repoint these (in CSS) to where it serves the files.
+const HOST_PROPERTY = /^--ob-mask-[a-z0-9-]+$/;
 const LINKISH = /(^|[\s,>+~(&])(a|button)(?=$|[\s,.:#[>+~)])|\blink\b|btn|button|\[href|:link|:visited|role=["']?button/i;
 const ROOT_ATTRIBUTES = ['data-character', 'data-accent', 'data-theme'];
 
@@ -91,7 +95,8 @@ const sha256 = path => `sha256-${createHash('sha256').update(readFileSync(path))
 
 /** A predicate for a vendored copy's own files: listed by name, in its folder, with the shipped content. */
 export function vendoredFiles(folder, files) {
-  const own = new Map(Object.entries(files).filter(([name]) => basename(name) === name).map(([name, hash]) => [join(resolve(folder), name), hash]));
+  // A plain file name, or one level down in masks/ (the shipped mask images). Never "..".
+  const own = new Map(Object.entries(files).filter(([name]) => /^(?:masks\/)?[\w-]+(?:\.[\w-]+)+$/.test(name)).map(([name, hash]) => [join(resolve(folder), ...name.split('/')), hash]));
   return path => {
     const hash = own.get(resolve(path));
     return hash !== undefined && sha256(path) === hash;
@@ -261,7 +266,8 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
   const property = decodeCssEscapes(d.property).toLowerCase();
   const value = decodeCssEscapes(stripUrls(d.value));
   const at = d.offset;
-  if (property.startsWith('--ob-')) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
+  if (property.startsWith('--ob-') && !(HOST_PROPERTY.test(property) && ctx.rules.tokens.has(property))) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
+  if (DATA_URL.test(decodeCssEscapes(d.value))) ctx.report(at, 'data-url', `data: URL in "${property || 'declaration'}". A strict Content-Security-Policy blocks it; serve the file from your own origin.`);
   if (colourIn(value, property)) ctx.report(at, 'raw-colour', `raw colour in "${property}: ${value.trim().slice(0, 80)}". Use a --ob-color-* token.`);
   if (/^text-decoration(-line)?$/.test(property) && /underline/i.test(value) && (inlineTag ? /^(a|button)$/i.test(inlineTag) : LINKISH.test(d.context))) {
     ctx.report(at, 'underline', 'links and buttons are never underlined.');
@@ -453,7 +459,9 @@ export function scanScript(text) {
   return { code: code + text.slice(last), strings };
 }
 
-const URL_PROPERTY = /(?:^|[^\w$:-])(?:href|xlink:href|xlinkHref|to)\s*[=:]\s*\{?\s*$/;
+// href, xlink:href and xlinkHref with "=" or ":"; to only as a JSX attribute (to="#x", to={"#x"}):
+// whitespace or the line start before it, "=" straight after it. Never `to:` or `to =`.
+const URL_PROPERTY = /(?:(?:^|[^\w$:-])(?:href|xlink:href|xlinkHref)\s*[=:]|(?:^|\s)to=)\s*\{?\s*$/;
 const FRAGMENT = /^#[A-Za-z0-9_-]+$/;
 
 /**

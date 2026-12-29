@@ -6,6 +6,10 @@
 // Content-Security-Policy with no inline script or style.
 //
 //   npm run design-system:gallery            (port 4173, or PORT)
+//   npm run design-system:gallery -- --csp   serve with the policy a strict host uses,
+//                                            exactly "default-src 'self'", to prove the
+//                                            system needs nothing more (masks, icons,
+//                                            copy.js and theme-switch.js included)
 
 import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -28,15 +32,17 @@ export const CSP = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  "img-src 'self'",
   "font-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join('; ');
 
+/** The policy of a strict host: everything from the same origin, nothing else. */
+export const HOST_CSP = "default-src 'self'";
+
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': CSP,
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -65,7 +71,7 @@ export function resolveRequest(urlPath, root = PACKAGE_DIR) {
 }
 
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', ...headers });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Security-Policy': res.csp ?? CSP, 'Content-Type': 'text/plain; charset=utf-8', ...headers });
   res.end(body);
 }
 
@@ -104,9 +110,13 @@ async function handle(req, res, root) {
   }
 }
 
-export function createGalleryServer({ root = PACKAGE_DIR } = {}) {
+export function createGalleryServer({ root = PACKAGE_DIR, csp = 'gallery' } = {}) {
+  // Only the two fixed policies: no caller text ever reaches the header.
+  const policy = csp === 'gallery' ? CSP : csp === 'host' ? HOST_CSP : null;
+  if (!policy) throw new TypeError(`Unknown CSP mode: ${String(csp)}. Use gallery or host.`);
   // The handler never rejects: any unexpected error becomes a 500 (or a closed socket).
   return createServer((req, res) => {
+    res.csp = policy;
     handle(req, res, root).catch(() => {
       try {
         if (!res.headersSent) send(res, 500, 'Server error'); else res.destroy();
@@ -117,10 +127,18 @@ export function createGalleryServer({ root = PACKAGE_DIR } = {}) {
   });
 }
 
-export function main({ port = Number(process.env.PORT ?? 4173), log = console.log } = {}) {
-  const server = createGalleryServer();
-  server.listen(port, '127.0.0.1', () => log(`Design system gallery: http://127.0.0.1:${server.address().port}/demo/index.html`));
+/** Parse the command line: only --csp is accepted. */
+export function parseArgs(argv = []) {
+  const unknown = argv.filter(a => a !== '--csp');
+  if (unknown.length) throw new TypeError(`Unknown option: ${unknown[0]}. Usage: gallery.mjs [--csp]`);
+  return { csp: argv.includes('--csp') ? 'host' : 'gallery' };
+}
+
+export function main({ argv = [], port = Number(process.env.PORT ?? 4173), log = console.log } = {}) {
+  const { csp } = parseArgs(argv);
+  const server = createGalleryServer({ csp });
+  server.listen(port, '127.0.0.1', () => log(`Design system gallery: http://127.0.0.1:${server.address().port}/demo/index.html${csp === 'host' ? ` (Content-Security-Policy: ${HOST_CSP})` : ''}`));
   return server;
 }
 
-if (import.meta.main) main();
+if (import.meta.main) main({ argv: process.argv.slice(2) });

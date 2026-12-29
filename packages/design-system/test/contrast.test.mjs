@@ -47,6 +47,19 @@ describe('contrast promised by the tokens', () => {
     }
   });
 
+  it('covers the 0.2 components: pressed stats and current nav on accent-soft, status icons on their surfaces', () => {
+    for (const accent of model.accents) {
+      for (const mode of ['light', 'dark']) {
+        const mine = rows.filter(r => r.group === 'component' && r.accent === accent && r.mode === mode);
+        for (const fg of ['text', 'text-secondary']) assert.ok(mine.some(r => r.foreground === fg && r.minimum === TEXT), `${accent} ${mode} ${fg}`);
+        for (const fg of ['success', 'warning', 'danger', 'info', 'text-tertiary']) assert.ok(mine.some(r => r.foreground === fg && r.minimum === NON_TEXT), `${accent} ${mode} ${fg}`);
+      }
+    }
+    for (const mode of ['light', 'dark']) {
+      assert.ok(rows.some(r => r.mode === mode && r.foreground === 'success' && r.background === 'code-background'), `${mode} copied check`);
+    }
+  });
+
   it('meets WCAG AA for every pair', () => {
     assert.deepEqual(failures, []);
   });

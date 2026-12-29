@@ -170,6 +170,23 @@
           "$description": "Logo mark."
         }
       },
+      "link": {
+        "$type": "dimension",
+        "underline-offset": {
+          "$value": {
+            "value": 3,
+            "unit": "px"
+          },
+          "$description": "Gap between running-text link text and its hover and focus underline."
+        },
+        "underline-thickness": {
+          "$value": {
+            "value": 1,
+            "unit": "px"
+          },
+          "$description": "Thickness of the hover and focus underline on running-text links."
+        }
+      },
       "space": {
         "$type": "dimension",
         "inset": {
@@ -398,6 +415,23 @@
           "$description": "Logo mark."
         }
       },
+      "link": {
+        "$type": "dimension",
+        "underline-offset": {
+          "$value": {
+            "value": 3,
+            "unit": "px"
+          },
+          "$description": "Gap between running-text link text and its hover and focus underline."
+        },
+        "underline-thickness": {
+          "$value": {
+            "value": 1.5,
+            "unit": "px"
+          },
+          "$description": "Thickness of the hover and focus underline on running-text links."
+        }
+      },
       "space": {
         "$type": "dimension",
         "inset": {
@@ -624,6 +658,23 @@
             "unit": "px"
           },
           "$description": "Logo mark."
+        }
+      },
+      "link": {
+        "$type": "dimension",
+        "underline-offset": {
+          "$value": {
+            "value": 4,
+            "unit": "px"
+          },
+          "$description": "Gap between running-text link text and its hover and focus underline."
+        },
+        "underline-thickness": {
+          "$value": {
+            "value": 1,
+            "unit": "px"
+          },
+          "$description": "Thickness of the hover and focus underline on running-text links."
         }
       },
       "space": {

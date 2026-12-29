@@ -1,5 +1,5 @@
-// Server-side HTML renderers for the design system's form controls and status
-// badge. Every label and value is escaped and every attribute is written by
+// Server-side HTML renderers for the design system's form controls, status
+// badge, copy button, command block, stat tiles, check rows, navigation and theme switch. Every label and value is escaped and every attribute is written by
 // attribute(). Variants, types and states are checked against fixed lists, so
 // caller input never reaches a class name or an attribute name. Only the
 // caller's own properties are read: unknown keys are ignored and a polluted
@@ -13,7 +13,7 @@ const BUTTON_SIZES = ['sm', 'md', 'lg'];
 const MAX_OPTIONS = 10000;
 const TEXT_TYPES = ['text', 'email', 'search', 'url', 'tel', 'password', 'number', 'date', 'time'];
 const STATUS_ICONS = { success: 'pass', warning: 'warn', danger: 'fail', info: 'info', neutral: 'info' };
-export const ICONS = Object.freeze(['mark', 'pass', 'warn', 'fail', 'info', 'chevron', 'check', 'close', 'copy', 'search', 'plus', 'external', 'menu', 'sun', 'moon', 'monitor']);
+export const ICONS = Object.freeze(['mark', 'pass', 'warn', 'fail', 'info', 'chevron', 'check', 'close', 'copy', 'search', 'plus', 'external', 'menu', 'sun', 'moon', 'monitor', 'chevron-left', 'chevron-right', 'user', 'help']);
 
 function oneOf(value, allowed, what) {
   if (!allowed.includes(value)) throw new TypeError(`Unknown ${what}: ${String(value)}. Use one of ${allowed.join(', ')}.`);
@@ -124,4 +124,207 @@ export function statusBadge(label, status = 'neutral') {
   const icons = STATUS_ICONS[oneOf(status, Object.keys(STATUS_ICONS), 'status')];
   const variant = status === 'neutral' ? '' : ` ob-badge--${status}`;
   return `<span${attribute('class', `ob-badge${variant}`)}>${icon(icons)}${escape(label)}</span>`;
+}
+
+// ---------- 0.2.0: command block, stat tiles, check rows, navigation, theme switch ----------
+
+const MAX_ITEMS = 1000;
+
+/** An id that is safe in an IDREF list (aria-describedby): a letter, then letters, digits, - or _. */
+function safeId(id, what) {
+  if (typeof id !== 'string' || !/^[A-Za-z][\w-]{0,127}$/.test(id)) throw new TypeError(`${what} needs an id: a letter, then letters, digits, - or _`);
+  return id;
+}
+
+/**
+ * A link target: a relative URL, a fragment or query, or an http, https or mailto URL.
+ * Refuses other schemes (javascript:, data:, vbscript: ...), control characters,
+ * spaces and backslashes, which browsers strip or rewrite before reading the scheme.
+ */
+export function safeHref(value) {
+  if (typeof value !== 'string' || value === '' || value.length > 2048) throw new TypeError('A link needs an href');
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0020\u007f-\u009f\\]/.test(value)) throw new TypeError('An href must not contain spaces, control characters or backslashes');
+  const scheme = /^([^/?#:]*):/.exec(value);
+  if (scheme && !['http', 'https', 'mailto'].includes(scheme[1].toLowerCase())) throw new TypeError(`Unsupported link scheme: ${scheme[1]}`);
+  return value;
+}
+
+/** Read list items by index into a fresh array, so the caller's methods are never called. */
+function items(list, what) {
+  if (!Array.isArray(list)) throw new TypeError(`${what} needs a list`);
+  const { length } = list;
+  if (!Number.isSafeInteger(length) || length > MAX_ITEMS) throw new TypeError(`${what} takes at most ${MAX_ITEMS} items`);
+  return Array.from({ length }, (_, i) => list[i]);
+}
+
+const join = list => Array.prototype.join.call(list, '');
+const badgeHtml = (variant, iconName, label) => `<span${attribute('class', variant === 'neutral' ? 'ob-badge' : `ob-badge ob-badge--${variant}`)}>${icon(iconName)}${escape(label)}</span>`;
+
+export const COPY_SIZES = Object.freeze(['sm', 'md', 'lg']);
+
+/**
+ * A copy-to-clipboard button. dist/copy.js does the copying. It copies the text
+ * of the element whose id is target, or the literal text. iconOnly needs name
+ * (the accessible name); a labelled button may add context, read only by
+ * screen readers. The button keeps its size: on success the icon becomes a
+ * check and a tooltip appears; the status region announces the result.
+ */
+export function copyButton(input) {
+  const { id, target, text, iconOnly = false, name, context, size = 'md' } = own(input);
+  safeId(id, 'A copy button');
+  const hasTarget = target != null;
+  if (hasTarget === (text != null)) throw new TypeError('A copy button needs exactly one of target (an element id) or text');
+  if (hasTarget) safeId(target, 'A copy button target');
+  else if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('A copy button text must be a string');
+  oneOf(size, COPY_SIZES, 'copy button size');
+  const icon_ = iconOnly === true;
+  if (icon_ && (typeof name !== 'string' || name.trim() === '')) throw new TypeError('An icon-only copy button needs a name, for example "Copy order ID"');
+  const classes = ['ob-copy__button', ...(icon_ ? ['ob-copy__button--icon'] : []), ...(size === 'md' ? [] : [`ob-copy__button--${size}`])].join(' ');
+  const tip = `${id}-tip`;
+  const source = hasTarget ? attribute('data-ob-copy-target', target) : attribute('data-ob-copy-text', String(text));
+  const label = icon_ ? '' : `<span class="ob-copy__label">Copy</span>${context == null || context === '' ? '' : `<span class="ob-visually-hidden"> ${escape(context)}</span>`}`;
+  return `<span class="ob-copy"><button type="button"${attribute('class', classes)}${attribute('id', id)}${source}${attribute('aria-label', icon_ ? name : null)}${attribute('aria-describedby', tip)}><span class="ob-copy__glyph">${icon('copy')}${icon('check')}</span>${label}</button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip"${attribute('id', tip)}></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>`;
+}
+
+/**
+ * A command with a header label and a copy button (ob-copy) that copies
+ * exactly the command text. Needs dist/copy.js.
+ */
+export function command(text, options) {
+  const { id, label = 'Command', wrap = false } = own(options);
+  safeId(id, 'A command block');
+  if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('A command block needs the command text');
+  return `<div${attribute('class', wrap === true ? 'ob-command ob-command--wrap' : 'ob-command')}>
+  <div class="ob-command__header">
+    <span class="ob-command__label">${escape(label)}</span>
+    ${copyButton({ id: `${id}-copy`, target: `${id}-code`, size: 'sm', context: `command: ${String(label)}` })}
+  </div>
+  <pre class="ob-command__pre"><code class="ob-command__code"${attribute('id', `${id}-code`)}>${escape(text)}</code></pre>
+</div>`;
+}
+
+export const STAT_STATUSES = Object.freeze(['neutral', 'success', 'warning', 'danger', 'info']);
+const STAT_ICONS = { success: 'pass', warning: 'warn', danger: 'fail', info: 'info' };
+
+/**
+ * A count tile. With pressed (true or false) it is a filter button with
+ * aria-pressed; with href it is a link (current: true sets aria-current);
+ * otherwise a plain tile.
+ */
+export function stat(input) {
+  const { label, value, status = 'neutral', pressed, href, current, disabled } = own(input);
+  if (label == null || label === '') throw new TypeError('A stat tile needs a label');
+  oneOf(status, STAT_STATUSES, 'stat status');
+  const cls = attribute('class', status === 'neutral' ? 'ob-stat' : `ob-stat ob-stat--${status}`);
+  const inner = `<span class="ob-stat__label">${status === 'neutral' ? '' : icon(STAT_ICONS[status])}${escape(label)}</span><span class="ob-stat__value">${escape(value ?? '')}</span>`;
+  if (href != null) return `<a${cls}${attribute('href', safeHref(href))}${attribute('aria-current', current === true ? 'true' : null)}>${inner}</a>`;
+  if (typeof pressed === 'boolean') return `<button type="button"${cls}${attribute('aria-pressed', String(pressed))}${flag('disabled', disabled)}>${inner}</button>`;
+  return `<div${cls}>${inner}</div>`;
+}
+
+/** A row of stat tiles. */
+export function statGrid(tiles) {
+  return `<ul class="ob-stat-grid">${join(items(tiles, 'statGrid').map(t => `<li>${stat(t)}</li>`))}</ul>`;
+}
+
+const CHECK_STATUS = {
+  pass: ['success', 'pass', 'Pass'],
+  warn: ['warning', 'warn', 'Warning'],
+  fail: ['danger', 'fail', 'Fail'],
+  'needs-you': ['info', 'user', 'Needs you'],
+  info: ['neutral', 'info', 'Info'],
+};
+export const CHECK_STATUSES = Object.freeze(Object.keys(CHECK_STATUS));
+const HEADING_LEVELS = [2, 3, 4, 5, 6];
+
+/** A status badge for a check: pass, warn, fail, needs-you or info, with an icon and a word. */
+export function checkBadge(status = 'info', label) {
+  const [variant, iconName, word] = CHECK_STATUS[oneOf(status, CHECK_STATUSES, 'check status')];
+  return badgeHtml(variant, iconName, label ?? word);
+}
+
+/**
+ * One expandable check: status badge, title, optional trailing badge and a
+ * native <details> body with what, why and how to fix it (and an optional command).
+ */
+export function check(input) {
+  const { status = 'info', title, label, trailing, what, why, fix, command: commandOptions, open = false, headingLevel = 4 } = own(input);
+  if (title == null || title === '') throw new TypeError('A check needs a title');
+  const level = oneOf(headingLevel, HEADING_LEVELS, 'heading level');
+  const extra = trailing == null ? '' : (() => { const t = own(trailing); return `<span class="ob-check__meta">${checkBadge(t.status ?? 'info', t.label)}</span>`; })();
+  const section = (heading, text, more = '') => `
+    <div class="ob-check__section"><h${level} class="ob-check__heading">${heading}</h${level}>${text == null || text === '' ? '' : `<p>${escape(text)}</p>`}${more}</div>`;
+  const parts = [];
+  if (what != null && what !== '') parts.push(section('What this checks', what));
+  if (why != null && why !== '') parts.push(section('Why it matters', why));
+  const cmd = commandOptions == null ? '' : (() => { const c = own(commandOptions); return command(c.text, { id: c.id, label: c.label }); })();
+  if ((fix != null && fix !== '') || cmd) parts.push(section('How to fix it', fix, cmd));
+  if (!parts.length) parts.push(`
+    <p class="ob-text-secondary">No further details.</p>`);
+  return `<details class="ob-check"${flag('open', open)}>
+  <summary class="ob-check__summary">${checkBadge(status, label)}<span class="ob-check__title">${escape(title)}</span>${extra}<svg class="ob-icon ob-icon--sm ob-check__chevron" aria-hidden="true"><use href="#ob-icon-chevron"/></svg></summary>
+  <div class="ob-check__body">${join(parts)}
+  </div>
+</details>`;
+}
+
+/** A list of checks. */
+export function checkList(checks) {
+  return `<ul class="ob-check-list">
+${join(items(checks, 'checkList').map(c => `<li>${check(c)}</li>\n`))}</ul>`;
+}
+
+/** A titled group of checks with a count. Checks inside use the next heading level. */
+export function checkGroup(input) {
+  const { id, title, checks, headingLevel = 3 } = own(input);
+  safeId(id, 'A check group');
+  if (title == null || title === '') throw new TypeError('A check group needs a title');
+  const level = oneOf(headingLevel, HEADING_LEVELS.slice(0, -1), 'heading level');
+  const list = items(checks, 'checkGroup');
+  const inner = list.map(c => ({ ...own(c), headingLevel: level + 1 }));
+  return `<section class="ob-check-group"${attribute('aria-labelledby', id)}>
+<div class="ob-check-group__header"><h${level} class="ob-check-group__title"${attribute('id', id)}>${escape(title)}</h${level}><span class="ob-count">${list.length}<span class="ob-visually-hidden"> ${list.length === 1 ? 'check' : 'checks'}</span></span></div>
+${checkList(inner)}
+</section>`;
+}
+
+export const NAV_STATUSES = Object.freeze(['ok', 'warn', 'fail', 'unknown']);
+const NAV_STATUS = { ok: ['pass', 'OK'], warn: ['warn', 'Warning'], fail: ['fail', 'Failing'], unknown: ['help', 'Status unknown'] };
+
+/** The status indicator for a navigation item: an icon in the status colour with a required text alternative. */
+export function navStatus(status, label) {
+  const [iconName, word] = NAV_STATUS[oneOf(status, NAV_STATUSES, 'navigation status')];
+  const text = label == null || label === '' ? word : label;
+  return `<span${attribute('class', `ob-nav__status ob-nav__status--${status}`)} role="img"${attribute('aria-label', text)}>${icon(iconName)}</span>`;
+}
+
+function navLink(input, depth) {
+  const { href, label, icon: iconName, current = false, status, statusLabel, children } = own(input);
+  if (label == null || label === '') throw new TypeError('A navigation item needs a label');
+  const link = `<a class="ob-nav__link"${attribute('href', safeHref(href))}${attribute('aria-current', current === true ? 'page' : null)}>${iconName == null ? '' : icon(iconName)}${escape(label)}${status == null ? '' : navStatus(status, statusLabel)}</a>`;
+  if (children == null || depth > 0) return `<li>${link}</li>`;
+  return `<li class="ob-nav__item">${link}<ul class="ob-nav__sub">${join(items(children, 'navItem children').map(c => navLink(c, 1)))}</ul></li>`;
+}
+
+/** One sidebar navigation item, with optional status and one level of sub-items. */
+export const navItem = input => navLink(input, 0);
+
+/** A labelled sidebar navigation list. */
+export function nav(input) {
+  const { label, heading, items: list } = own(input);
+  if (label == null || label === '') throw new TypeError('A navigation needs an accessible label');
+  return `<nav${attribute('aria-label', label)}>${heading == null ? '' : `<p class="ob-nav__heading">${escape(heading)}</p>`}<ul class="ob-nav">${join(items(list, 'nav').map(navItem))}</ul></nav>`;
+}
+
+/** The light, dark or system switch. dist/theme-switch.js wires it. Give each switch on a page its own name. */
+export function themeSwitch(input) {
+  const { name = 'ob-theme', legend = 'Colour mode', value = 'system', compact = true } = own(input);
+  if (typeof name !== 'string' || !/^[A-Za-z][\w-]{0,63}$/.test(name)) throw new TypeError('A theme switch needs a name: a letter, then letters, digits, - or _');
+  oneOf(value, ['light', 'dark', 'system'], 'theme value');
+  const option = (v, iconName, text) => `
+  <label class="ob-segmented__option"><input type="radio"${attribute('name', name)}${attribute('value', v)}${flag('checked', v === value)}><span>${icon(iconName, { size: 'sm' })}<span class="ob-theme-switch__text">${text}</span></span></label>`;
+  return `<fieldset${attribute('class', compact === false ? 'ob-segmented ob-theme-switch' : 'ob-segmented ob-segmented--compact ob-theme-switch')}>
+  <legend>${escape(legend)}</legend>${option('light', 'sun', 'Light')}${option('dark', 'moon', 'Dark')}${option('system', 'monitor', 'System')}
+</fieldset>`;
 }

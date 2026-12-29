@@ -30,13 +30,40 @@ Characters: `crisp`, `soft`, `editorial` (default `crisp`). Accents: `ember`, `b
 <head>
   <script src="/design-system/theme-init.js"></script>
   <link rel="stylesheet" href="/design-system/design-system.css">
+  <script src="/design-system/copy.js" defer></script>
+  <script src="/design-system/theme-switch.js" defer></script>
 </head>
 <body>
   <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->
 </body>
 ```
 
-Serve the files from your own origin. The CSS has no `@import` and no external URLs.
+Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; it references only the mask files in `masks/`, relative to itself. `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.
+
+## How a CSP-strict host serves the files
+
+Everything works under `Content-Security-Policy: default-src 'self'`: no inline script, no inline style, no `data:` URL, no third-party request. Serve this layout from your own origin, keeping the folder structure, because the stylesheets find the masks by the relative URL `masks/<name>.svg`:
+
+```text
+/design-system/design-system.css   (or tokens.css + components.css, side by side)
+/design-system/theme-init.js       in <head>, before the stylesheet
+/design-system/theme-switch.js     only if you show the theme switch
+/design-system/copy.js             only if you show copy buttons or command blocks
+/design-system/icons.svg           paste once into <body>, or reference as /design-system/icons.svg#ob-icon-<name>
+/design-system/masks/chevron.svg   The ob-select arrow.
+/design-system/masks/check.svg     The ob-checkbox tick.
+/design-system/masks/separator.svg The ob-breadcrumb separator.
+```
+
+Serve `.svg` as `image/svg+xml`, `.css` as `text/css` and `.js` as `text/javascript`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src 'self'`, the scripts `script-src 'self'` and the stylesheet `style-src 'self'`.
+
+If you serve the masks somewhere else, repoint them in CSS with an absolute URL; these are the only `--ob-*` properties a product may set: `--ob-mask-chevron`, `--ob-mask-check`, `--ob-mask-separator`.
+
+```css
+@layer product {
+  :root { --ob-mask-chevron: url("/static/ui/chevron.svg"); }
+}
+```
 
 ## Where product CSS goes
 
@@ -208,6 +235,8 @@ Characters change shape, density and type. Never colour.
 | `--ob-radius-segmented` | Segmented control track. | `9px` | `13px` | `6px` |
 | `--ob-radius-segment` | Selected segment and navigation items. | `6px` | `10px` | `3px` |
 | `--ob-radius-mark` | Logo mark. | `7px` | `9px` | `4px` |
+| `--ob-link-underline-offset` | Gap between running-text link text and its hover and focus underline. | `3px` | `3px` | `4px` |
+| `--ob-link-underline-thickness` | Thickness of the hover and focus underline on running-text links. | `1px` | `1.5px` | `1px` |
 | `--ob-space-inset` | Padding inside cards and dialogs. | `var(--ob-space-4)` | `var(--ob-space-5)` | `var(--ob-space-6)` |
 | `--ob-space-gap` | Gap between cards and form fields. | `var(--ob-space-3)` | `var(--ob-space-4)` | `var(--ob-space-5)` |
 | `--ob-space-row` | Vertical padding of table and list rows. | `var(--ob-space-3)` | `var(--ob-space-4)` | `var(--ob-space-4)` |
@@ -286,10 +315,15 @@ Loading:
 ```
 
 ### Link
-Navigation. Accent colour and medium weight, never underlined. Add the external icon when a link leaves the product.
+Navigation. Accent colour and medium weight. A link inside running text (a bare <a> in a paragraph, list item, table cell, ob-prose, a callout or a check body) gets an underline on hover and on keyboard focus, never at rest. Standalone ob-link and navigation links are never underlined. In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.
 
 - Classes: `ob-link`
 - Variants (tone): `ob-link--subtle`
+
+In running text (hover or Tab to it):
+```html
+<p>Read the <a href="#guide">setup guide</a> before you connect a repository, or <a href="#support">ask for help</a>.</p>
+```
 
 Default:
 ```html
@@ -307,9 +341,9 @@ Subtle:
 ```
 
 ### Form field
-Label, control, hint and error stacked with a gap. Connect hint and error with aria-describedby and mark the control aria-invalid when it has an error.
+Label, control, hint and error stacked with a gap. Connect hint and error with aria-describedby and mark the control aria-invalid when it has an error. Put a control and a trailing action (such as a copy button) on one line with ob-field__row.
 
-- Classes: `ob-field`, `ob-field__label`, `ob-field__optional`, `ob-field__hint`, `ob-field__error`, `ob-fieldset`
+- Classes: `ob-field`, `ob-field__label`, `ob-field__optional`, `ob-field__hint`, `ob-field__error`, `ob-field__row`, `ob-fieldset`
 
 With hint:
 ```html
@@ -475,6 +509,7 @@ Disabled:
 Two to five mutually exclusive options shown together. Native radios in a fieldset.
 
 - Classes: `ob-segmented`, `ob-segmented__option`
+- Variants (size): `ob-segmented--compact`
 - Required: an element with `ob-segmented` must be a `<fieldset>`
 
 Default:
@@ -498,6 +533,42 @@ With icons:
 </fieldset>
 ```
 
+Compact (sidebars and toolbars):
+```html
+<fieldset class="ob-segmented ob-segmented--compact">
+  <legend>Range</legend>
+  <label class="ob-segmented__option"><input type="radio" name="seg-range" value="day" checked><span>Day</span></label>
+  <label class="ob-segmented__option"><input type="radio" name="seg-range" value="week"><span>Week</span></label>
+  <label class="ob-segmented__option"><input type="radio" name="seg-range" value="month"><span>Month</span></label>
+</fieldset>
+```
+
+### Theme switch
+The light, dark or system control for end users, compact enough for a sidebar. Load dist/theme-switch.js (external, CSP-safe) and it marks the saved choice, applies a change at once and keeps every switch on the page in step. Give each switch its own radio name. In a sidebar narrower than 760px only the icons show; the words stay for screen readers.
+
+- Classes: `ob-theme-switch`, `ob-theme-switch__text`
+- Required: an element with `ob-theme-switch` must be a `<fieldset>`
+
+Compact (default):
+```html
+<fieldset class="ob-segmented ob-segmented--compact ob-theme-switch">
+  <legend>Colour mode</legend>
+  <label class="ob-segmented__option"><input type="radio" name="theme-demo" value="light"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-sun"/></svg><span class="ob-theme-switch__text">Light</span></span></label>
+  <label class="ob-segmented__option"><input type="radio" name="theme-demo" value="dark"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-moon"/></svg><span class="ob-theme-switch__text">Dark</span></span></label>
+  <label class="ob-segmented__option"><input type="radio" name="theme-demo" value="system" checked><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-monitor"/></svg><span class="ob-theme-switch__text">System</span></span></label>
+</fieldset>
+```
+
+Regular size:
+```html
+<fieldset class="ob-segmented ob-theme-switch">
+  <legend>Colour mode</legend>
+  <label class="ob-segmented__option"><input type="radio" name="theme-demo-regular" value="light"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-sun"/></svg><span class="ob-theme-switch__text">Light</span></span></label>
+  <label class="ob-segmented__option"><input type="radio" name="theme-demo-regular" value="dark"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-moon"/></svg><span class="ob-theme-switch__text">Dark</span></span></label>
+  <label class="ob-segmented__option"><input type="radio" name="theme-demo-regular" value="system" checked><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-monitor"/></svg><span class="ob-theme-switch__text">System</span></span></label>
+</fieldset>
+```
+
 ### Badge and status
 Status always has an icon and a word. Never colour alone. The count shows a number next to navigation or a heading.
 
@@ -516,6 +587,98 @@ Status:
 Count:
 ```html
 <span class="ob-count">3</span>
+```
+
+### Stat tiles
+Count tiles: a label with a status icon and a big number. As filters they are real buttons with aria-pressed (or links with aria-current); the pressed tile gets the accent fill and a thicker ring, not colour alone. Put them in ob-stat-grid, which fills the width and wraps at 390px.
+
+- Classes: `ob-stat-grid`, `ob-stat`, `ob-stat__label`, `ob-stat__value`
+- Variants (status): `ob-stat--success`, `ob-stat--warning`, `ob-stat--danger`, `ob-stat--info`
+- Required: a `<button>` with `ob-stat` needs `type`, `aria-pressed`
+
+Counts:
+```html
+<ul class="ob-stat-grid">
+  <li><div class="ob-stat ob-stat--success"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Passed</span><span class="ob-stat__value">42</span></div></li>
+  <li><div class="ob-stat ob-stat--warning"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warnings</span><span class="ob-stat__value">3</span></div></li>
+  <li><div class="ob-stat ob-stat--danger"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Failing</span><span class="ob-stat__value">1</span></div></li>
+  <li><div class="ob-stat ob-stat--info"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Needs you</span><span class="ob-stat__value">2</span></div></li>
+  <li><div class="ob-stat"><span class="ob-stat__label">Skipped</span><span class="ob-stat__value">0</span></div></li>
+</ul>
+```
+
+Filters (one pressed, one disabled):
+```html
+<ul class="ob-stat-grid">
+  <li><button type="button" class="ob-stat" aria-pressed="false"><span class="ob-stat__label">All</span><span class="ob-stat__value">48</span></button></li>
+  <li><button type="button" class="ob-stat ob-stat--warning" aria-pressed="true"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warnings</span><span class="ob-stat__value">3</span></button></li>
+  <li><button type="button" class="ob-stat ob-stat--danger" aria-pressed="false"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Failing</span><span class="ob-stat__value">1</span></button></li>
+  <li><button type="button" class="ob-stat ob-stat--info" aria-pressed="false" disabled><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Needs you</span><span class="ob-stat__value">0</span></button></li>
+</ul>
+```
+
+As links:
+```html
+<ul class="ob-stat-grid">
+  <li><a class="ob-stat ob-stat--info" href="#stat-open" aria-current="true"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Open</span><span class="ob-stat__value">7</span></a></li>
+  <li><a class="ob-stat ob-stat--success" href="#stat-answered"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Answered</span><span class="ob-stat__value">12</span></a></li>
+</ul>
+```
+
+### Check rows
+An expandable result row: a status badge (pass, warn, fail, needs-you or info, always an icon and a word), a title, an optional trailing badge and a native <details> body with what it checks, why it matters and how to fix it. Group rows under a heading with a count. Keyboard and screen readers get the native disclosure.
+
+- Classes: `ob-check-group`, `ob-check-group__header`, `ob-check-group__title`, `ob-check-list`, `ob-check`, `ob-check__summary`, `ob-check__title`, `ob-check__meta`, `ob-check__chevron`, `ob-check__body`, `ob-check__section`, `ob-check__heading`
+- Required: an element with `ob-check` must be a `<details>`
+- Required: an element with `ob-check__summary` must be a `<summary>`
+- Required: an element with `ob-check-group` needs `aria-labelledby`
+
+Group with every status (first row open):
+```html
+<section class="ob-check-group" aria-labelledby="checks-repo">
+<div class="ob-check-group__header"><h3 class="ob-check-group__title" id="checks-repo">Repository</h3><span class="ob-count">5<span class="ob-visually-hidden"> checks</span></span></div>
+<ul class="ob-check-list">
+<li><details class="ob-check" open>
+  <summary class="ob-check__summary"><span class="ob-badge ob-badge--danger"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Fail</span><span class="ob-check__title">Branch protection on main</span><span class="ob-check__meta"><span class="ob-badge ob-badge--info"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Needs you</span></span><svg class="ob-icon ob-icon--sm ob-check__chevron" aria-hidden="true"><use href="#ob-icon-chevron"/></svg></summary>
+  <div class="ob-check__body">
+    <div class="ob-check__section"><h4 class="ob-check__heading">What this checks</h4><p>main needs a pull request, one review and green checks before anything merges.</p></div>
+    <div class="ob-check__section"><h4 class="ob-check__heading">Why it matters</h4><p>Without it an agent could push straight to main.</p></div>
+    <div class="ob-check__section"><h4 class="ob-check__heading">How to fix it</h4><p>Turn on the rule set in the repository settings, or run:</p><div class="ob-command">
+  <div class="ob-command__header">
+    <span class="ob-command__label">Apply the rule set</span>
+    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="check-cmd-protect-copy" data-ob-copy-target="check-cmd-protect-code" aria-describedby="check-cmd-protect-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Apply the rule set</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="check-cmd-protect-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+  </div>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="check-cmd-protect-code">studio repo protect OneBitForward/platform</code></pre>
+</div></div>
+  </div>
+</details></li>
+<li><details class="ob-check">
+  <summary class="ob-check__summary"><span class="ob-badge ob-badge--warning"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warning</span><span class="ob-check__title">Dependabot alerts</span><svg class="ob-icon ob-icon--sm ob-check__chevron" aria-hidden="true"><use href="#ob-icon-chevron"/></svg></summary>
+  <div class="ob-check__body">
+    <div class="ob-check__section"><h4 class="ob-check__heading">What this checks</h4><p>Security alerts for dependencies are on.</p></div>
+    <div class="ob-check__section"><h4 class="ob-check__heading">Why it matters</h4><p>You hear about vulnerable packages.</p></div>
+  </div>
+</details></li>
+<li><details class="ob-check">
+  <summary class="ob-check__summary"><span class="ob-badge ob-badge--info"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Needs you</span><span class="ob-check__title">Sign in to the GitHub CLI</span><svg class="ob-icon ob-icon--sm ob-check__chevron" aria-hidden="true"><use href="#ob-icon-chevron"/></svg></summary>
+  <div class="ob-check__body">
+    <div class="ob-check__section"><h4 class="ob-check__heading">How to fix it</h4><p>Only you can do this, in a terminal on this machine.</p></div>
+  </div>
+</details></li>
+<li><details class="ob-check">
+  <summary class="ob-check__summary"><span class="ob-badge ob-badge--success"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Pass</span><span class="ob-check__title">Required checks</span><svg class="ob-icon ob-icon--sm ob-check__chevron" aria-hidden="true"><use href="#ob-icon-chevron"/></svg></summary>
+  <div class="ob-check__body">
+    <div class="ob-check__section"><h4 class="ob-check__heading">What this checks</h4><p>quality / test and security / codeql are required on main.</p></div>
+  </div>
+</details></li>
+<li><details class="ob-check">
+  <summary class="ob-check__summary"><span class="ob-badge"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Info</span><span class="ob-check__title">Default branch</span><span class="ob-check__meta"><span class="ob-badge"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>main</span></span><svg class="ob-icon ob-icon--sm ob-check__chevron" aria-hidden="true"><use href="#ob-icon-chevron"/></svg></summary>
+  <div class="ob-check__body">
+    <p class="ob-text-secondary">No further details.</p>
+  </div>
+</details></li>
+</ul>
+</section>
 ```
 
 ### Chip and tag
@@ -579,10 +742,13 @@ Default:
 ```
 
 ### Navigation
-Top bar for sites and simple apps; sidebar inside the shell for tools. The shell turns the sidebar into a scrolling row when it is narrower than 760px. Mark the current page with aria-current="page".
+Top bar for sites and simple apps; sidebar inside the shell for tools. The shell turns the sidebar into a scrolling row when it is narrower than 760px; there, sub-items show only for the section you are in. Mark the current page with aria-current="page". A status indicator (ob-nav__status) shows ok, warn, fail or unknown with an icon in the status colour and needs role="img" and an aria-label that says the status in words.
 
-- Classes: `ob-topbar`, `ob-topbar__nav`, `ob-topbar__link`, `ob-topbar__actions`, `ob-brand`, `ob-brand__mark`, `ob-shell`, `ob-shell__layout`, `ob-shell__main`, `ob-sidebar`, `ob-sidebar__footer`, `ob-nav`, `ob-nav__heading`, `ob-nav__link`
+- Classes: `ob-topbar`, `ob-topbar__nav`, `ob-topbar__link`, `ob-topbar__actions`, `ob-brand`, `ob-brand__mark`, `ob-shell`, `ob-shell__layout`, `ob-shell__main`, `ob-sidebar`, `ob-sidebar__footer`, `ob-nav`, `ob-nav__heading`, `ob-nav__link`, `ob-nav__item`, `ob-nav__sub`, `ob-nav__status`
+- Variants (status): `ob-nav__status--ok`, `ob-nav__status--warn`, `ob-nav__status--fail`, `ob-nav__status--unknown`
 - Required: an element with `ob-topbar__nav` must be a `<nav>` and needs `aria-label`
+- Required: an element with `ob-nav__status` needs `role`, `aria-label`
+- Required: an element with `ob-nav__sub` must be a `<ul>`
 
 Top bar:
 ```html
@@ -614,6 +780,25 @@ Shell with sidebar:
       <p class="ob-sidebar__footer">Last sync 2 min ago</p>
     </aside>
     <main class="ob-shell__main"><h2>Overview</h2><p class="ob-text-secondary">Page content goes here.</p></main>
+  </div>
+</div>
+```
+
+Sidebar with status and sub-items:
+```html
+<div class="ob-shell">
+  <div class="ob-shell__layout">
+    <aside class="ob-sidebar">
+      <a class="ob-brand" href="#home"><span class="ob-brand__mark"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-mark"/></svg></span>Studio Console</a>
+      <nav aria-label="Studio"><p class="ob-nav__heading">Studio</p><ul class="ob-nav"><li><a class="ob-nav__link" href="#nav-overview"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-monitor"/></svg>Overview</a></li><li class="ob-nav__item"><a class="ob-nav__link" href="#nav-health"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Health<span class="ob-nav__status ob-nav__status--fail" role="img" aria-label="Failing"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg></span></a><ul class="ob-nav__sub"><li><a class="ob-nav__link" href="#nav-health-studio">Studio<span class="ob-nav__status ob-nav__status--ok" role="img" aria-label="OK"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg></span></a></li><li><a class="ob-nav__link" href="#nav-health-platform" aria-current="page">Platform<span class="ob-nav__status ob-nav__status--fail" role="img" aria-label="Failing"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg></span></a></li><li><a class="ob-nav__link" href="#nav-health-machine">This machine<span class="ob-nav__status ob-nav__status--warn" role="img" aria-label="Warning"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg></span></a></li><li><a class="ob-nav__link" href="#nav-health-repos">Repositories<span class="ob-nav__status ob-nav__status--unknown" role="img" aria-label="Status unknown"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-help"/></svg></span></a></li></ul></li><li><a class="ob-nav__link" href="#nav-questions"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Questions</a></li></ul></nav>
+      <fieldset class="ob-segmented ob-segmented--compact ob-theme-switch">
+        <legend>Colour mode</legend>
+        <label class="ob-segmented__option"><input type="radio" name="nav-theme" value="light"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-sun"/></svg><span class="ob-theme-switch__text">Light</span></span></label>
+        <label class="ob-segmented__option"><input type="radio" name="nav-theme" value="dark"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-moon"/></svg><span class="ob-theme-switch__text">Dark</span></span></label>
+        <label class="ob-segmented__option"><input type="radio" name="nav-theme" value="system" checked><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-monitor"/></svg><span class="ob-theme-switch__text">System</span></span></label>
+      </fieldset>
+    </aside>
+    <main class="ob-shell__main"><h2>Platform health</h2><p class="ob-text-secondary">Page content goes here.</p></main>
   </div>
 </div>
 ```
@@ -709,16 +894,139 @@ Spinner:
 ```
 
 ### Code block
-Commands and code. Every command shown to a user has a Copy button in the header slot. The command variant adds a non-copyable prompt.
+Code and long output. For a command a user should run, use the command block (ob-command), which has a Copy control that never shifts the layout. The command variant adds a non-copyable prompt; the wrap variant wraps long lines instead of scrolling.
 
 - Classes: `ob-code`, `ob-code__header`, `ob-code__pre`
 - Variants (kind): `ob-code--command`
+- Variants (wrap): `ob-code--wrap`
 
 Command with copy:
 ```html
 <div class="ob-code ob-code--command">
   <div class="ob-code__header"><span>Re-run the failing check</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="code-rerun"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
   <pre class="ob-code__pre"><code id="code-rerun">forward checks run --product content --status fail</code></pre>
+</div>
+```
+
+Wrapping long lines:
+```html
+<div class="ob-code ob-code--wrap">
+  <div class="ob-code__header"><span>Log line</span></div>
+  <pre class="ob-code__pre"><code>2026-12-29 10:42:07 checks: repository OneBitForward/platform branch protection requires 1 review, status checks quality/test and security/codeql, and linear history on main</code></pre>
+</div>
+```
+
+### Copy button
+A copy-to-clipboard button for anything a user may need to paste: an ID, a URL, a token name, a table cell, a field value, and the command block. Load dist/copy.js once (external, CSP-safe, one delegated listener). It copies the textContent of the element named by data-ob-copy-target (text only: an element with child elements is selected, never copied) or the value of data-ob-copy-text. The button never changes size: on success the copy icon becomes a green check for about 2 seconds and the tooltip says "Copied to clipboard"; on failure the target text is selected and the tooltip says "Select and copy manually". The status region announces the result to screen readers. Icon-only buttons need an aria-label that names what is copied.
+
+- Classes: `ob-copy`, `ob-copy__button`, `ob-copy__glyph`, `ob-copy__label`, `ob-copy__tip`, `ob-copy__status`
+- Variants (shape): `ob-copy__button--icon`
+- Variants (size): `ob-copy__button--sm`, `ob-copy__button--lg`
+- Required: a `<button>` with `ob-copy__button` needs `type`, `aria-describedby`
+- Required: an element with `ob-copy__button--icon` needs `aria-label`
+- Required: an element with `ob-copy__status` needs `role`
+
+Next to an inline value (icon only):
+```html
+<p class="ob-cluster">Order <code id="copy-order">ORD-2026-0042</code><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-order-btn" data-ob-copy-target="copy-order" aria-label="Copy order ID" aria-describedby="copy-order-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-order-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></p>
+```
+
+Icon and label, three sizes:
+```html
+<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="copy-url-sm" data-ob-copy-text="https://example.com/invite/7f3a" aria-describedby="copy-url-sm-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> invite link</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-url-sm-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-url-md" data-ob-copy-text="https://example.com/invite/7f3a" aria-describedby="copy-url-md-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> invite link</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-url-md-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--lg" id="copy-url-lg" data-ob-copy-text="https://example.com/invite/7f3a" aria-describedby="copy-url-lg-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> invite link</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-url-lg-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+```
+
+Icon only, three sizes:
+```html
+<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-tok-sm" data-ob-copy-text="--ob-color-accent" aria-label="Copy token name" aria-describedby="copy-tok-sm-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-tok-sm-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon" id="copy-tok-md" data-ob-copy-text="--ob-color-accent" aria-label="Copy token name" aria-describedby="copy-tok-md-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-tok-md-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--lg" id="copy-tok-lg" data-ob-copy-text="--ob-color-accent" aria-label="Copy token name" aria-describedby="copy-tok-lg-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-tok-lg-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+```
+
+In a table cell:
+```html
+<div class="ob-table-scroll" role="region" tabindex="0" aria-label="API keys">
+  <table class="ob-table">
+    <thead><tr><th scope="col">Name</th><th scope="col">Key</th></tr></thead>
+    <tbody><tr><td>Staging</td><td><span class="ob-cluster"><code id="copy-key">pk_test_51Hx</code><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-key-btn" data-ob-copy-target="copy-key" aria-label="Copy staging key" aria-describedby="copy-key-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-key-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></span></td></tr></tbody>
+  </table>
+</div>
+```
+
+In a field's trailing slot:
+```html
+<div class="ob-field">
+  <label class="ob-field__label" for="copy-webhook">Webhook URL</label>
+  <span class="ob-field__row"><input class="ob-input" id="copy-webhook" type="url" value="https://example.com/hooks/42" readonly aria-describedby="copy-webhook-hint"><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon" id="copy-webhook-btn" data-ob-copy-text="https://example.com/hooks/42" aria-label="Copy webhook URL" aria-describedby="copy-webhook-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-webhook-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></span>
+  <p class="ob-field__hint" id="copy-webhook-hint">Paste it into the provider's settings.</p>
+</div>
+```
+
+Copied (check and tooltip for about 2 seconds):
+```html
+<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-done" data-state="copied" data-ob-copy-text="ORD-2026-0042" aria-describedby="copy-done-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-done-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon" id="copy-done-icon" data-state="copied" data-ob-copy-text="ORD-2026-0042" aria-label="Copy order ID" aria-describedby="copy-done-icon-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-done-icon-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+```
+
+Clipboard refused (target selected):
+```html
+<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-fail" data-state="failed" data-ob-copy-text="ORD-2026-0042" aria-describedby="copy-fail-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-fail-tip">Select and copy manually</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+```
+
+Disabled:
+```html
+<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-off" data-ob-copy-text="x" aria-describedby="copy-off-tip" disabled><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-off-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+```
+
+### Command block
+A command a user should run, with a header label and a copy button (ob-copy) that copies exactly the command text. Load dist/copy.js once (external, CSP-safe; works for blocks added later). The copy button never changes size and its tooltip never moves the layout; in the header the tooltip opens over the label. Add ob-command--wrap for long commands.
+
+- Classes: `ob-command`, `ob-command__header`, `ob-command__label`, `ob-command__pre`, `ob-command__code`
+- Variants (wrap): `ob-command--wrap`
+
+Default (click Copy):
+```html
+<div class="ob-command">
+  <div class="ob-command__header">
+    <span class="ob-command__label">Install dependencies</span>
+    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-install-copy" data-ob-copy-target="cmd-install-code" aria-describedby="cmd-install-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Install dependencies</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-install-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+  </div>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-install-code">npm ci</code></pre>
+</div>
+```
+
+Wrapping a long command:
+```html
+<div class="ob-command ob-command--wrap">
+  <div class="ob-command__header">
+    <span class="ob-command__label">Ask the Director</span>
+    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-wrap-copy" data-ob-copy-target="cmd-wrap-code" aria-describedby="cmd-wrap-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Ask the Director</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-wrap-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+  </div>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-wrap-code">studio ask --action question --kind blocker --option &quot;Ship on Friday&quot; --option &quot;Wait for the review&quot; &quot;Can the 0.2 design system ship this week?&quot;</code></pre>
+</div>
+```
+
+Copied (shown for about 2 seconds):
+```html
+<div class="ob-command">
+  <div class="ob-command__header">
+    <span class="ob-command__label">Rebuild the design system</span>
+    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-copied-copy" data-state="copied" data-ob-copy-target="cmd-copied-code" aria-describedby="cmd-copied-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Rebuild the design system</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-copied-copy-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+  </div>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-copied-code">npm run design-system:build</code></pre>
+</div>
+```
+
+Clipboard refused: the command is selected:
+```html
+<div class="ob-command">
+  <div class="ob-command__header">
+    <span class="ob-command__label">Switch back to main</span>
+    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-failed-copy" data-state="failed" data-ob-copy-target="cmd-failed-code" aria-describedby="cmd-failed-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Switch back to main</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-failed-copy-tip">Select and copy manually</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+  </div>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-failed-code">git switch main &amp;&amp; git pull --ff-only</code></pre>
 </div>
 ```
 
@@ -809,7 +1117,7 @@ Default:
 ```
 
 ### Tooltip
-A short hint on hover and keyboard focus, linked with aria-describedby. Never put essential information only in a tooltip. Add ob-tooltip--dismissed on Escape so it can be dismissed without moving focus (WCAG 1.4.13).
+A short hint on hover and keyboard focus, linked with aria-describedby (role="tooltip"). It never affects layout and respects reduced motion. Never put essential information only in a tooltip. Add ob-tooltip--dismissed on Escape so it can be dismissed without moving focus (WCAG 1.4.13). The command block reuses ob-tooltip__bubble for its "Copied to clipboard" message.
 
 - Classes: `ob-tooltip`, `ob-tooltip__bubble`
 - Variants (state): `ob-tooltip--dismissed`
@@ -861,21 +1169,21 @@ Cluster and stack:
 
 ## Icons
 
-Stroke icons in `dist/icons.svg`, drawn in the current text colour. Reference them as `#ob-icon-<name>`: `mark`, `pass`, `warn`, `fail`, `info`, `chevron`, `check`, `close`, `copy`, `search`, `plus`, `external`, `menu`, `sun`, `moon`, `monitor`.
+Stroke icons in `dist/icons.svg`, drawn in the current text colour. Reference them as `#ob-icon-<name>`: `mark`, `pass`, `warn`, `fail`, `info`, `chevron`, `check`, `close`, `copy`, `search`, `plus`, `external`, `menu`, `sun`, `moon`, `monitor`, `chevron-left`, `chevron-right`, `user`, `help`.
 
 ## What the validator checks
 
 `validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.
 
-Detected: hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
+Detected: `data:` URLs in CSS `url()`, `image-set()` and `src()` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
 
-Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href`, `xlinkHref` or `to` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`). Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.
+Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.
 
 ## Never do this
 
 - Never write a raw colour (hex, rgb(), hsl(), oklch() and so on) in product CSS, HTML or JS. Use a --ob-color-* token.
 - Never hand-make a dropdown arrow or set appearance: none on a select. Wrap the native select in <span class="ob-select">.
-- Never underline links or buttons, in any state. Links use the accent colour and medium weight.
+- Never add your own underline to links or buttons. The system underlines links in running text on hover and keyboard focus only; standalone links, navigation links and buttons are never underlined.
 - Never invent class names that start with ob-. Use only the classes in this guide; give product classes their own prefix.
 - Never reference a --ob-* custom property that is not listed in this guide.
 - Never space siblings with per-element margins where a parent can use gap (ob-stack, ob-cluster, grid or flex gap).
@@ -884,6 +1192,7 @@ Not detected: colours built at run time (string concatenation, numbers passed to
 - Never let end users change the character or the accent. They choose only light, dark or system.
 - Never load fonts or other assets from a third-party server at run time. Self-host them.
 - Never leave out the attributes a component requires (listed under each component).
+- Never use data: URLs in CSS (url(), image-set(), src()). A strict Content-Security-Policy blocks them; serve the image as a file from your own origin.
 
 ## Measured contrast
 

@@ -89,17 +89,18 @@
 }
 .demo-example__label { color: var(--ob-color-text-tertiary); font-size: var(--ob-font-size-xs); font-weight: var(--ob-font-weight-medium); }
 .demo-example__preview { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--ob-space-3); min-inline-size: 0; }
-.demo-example__preview > :is(.ob-field, .ob-fieldset, .ob-select, .ob-input, .ob-textarea, .ob-input-group, .ob-card, .ob-table-scroll, .ob-shell, .ob-topbar, .ob-callout, .ob-code, .ob-tabs, .ob-tabs__panel, .ob-progress, .ob-empty-state, .ob-skeleton--block, .ob-stack, .demo-full) { flex: 1 1 100%; }
+.demo-example__preview > :is(.ob-field, .ob-fieldset, .ob-select, .ob-input, .ob-textarea, .ob-input-group, .ob-card, .ob-table-scroll, .ob-shell, .ob-topbar, .ob-callout, .ob-code, .ob-tabs, .ob-tabs__panel, .ob-progress, .ob-empty-state, .ob-skeleton--block, .ob-stack, .ob-command, .ob-stat-grid, .ob-check-group, .ob-check-list, .demo-full) { flex: 1 1 100%; }
 .demo-example__source > summary { color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-xs); cursor: pointer; }
 .demo-example__source[open] > summary { margin-block-end: var(--ob-space-2); }
 .demo-example__source .ob-code__pre { max-block-size: 260px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.demo-example[data-variant="sidebar"], .demo-example[data-variant="topbar"] { grid-column: 1 / -1; }
-.demo-example[data-variant="sidebar"] .ob-shell { border: var(--ob-size-border) solid var(--ob-color-border); border-radius: var(--ob-radius-card); overflow: hidden; }
+.demo-example[data-variant="sidebar"], .demo-example[data-variant="topbar"], .demo-example[data-component="navigation"][data-variant="status"], .demo-example[data-component="stat"], .demo-example[data-component="check"] { grid-column: 1 / -1; }
+.demo-example:is([data-variant="sidebar"], [data-variant="status"]) .ob-shell { border: var(--ob-size-border) solid var(--ob-color-border); border-radius: var(--ob-radius-card); overflow: hidden; }
 .demo-example[data-variant="topbar"] .ob-topbar { position: static; border-radius: var(--ob-radius-card); }
 .demo-static { position: static; display: block; margin: 0; animation: none; }
 .ob-toast-region.demo-static { display: grid; justify-items: start; }
 .demo-force-open > .ob-tooltip__bubble { opacity: 1; visibility: visible; translate: -50% 0; }
 .demo-example[data-component="tooltip"] .demo-example__preview { padding-block-start: var(--ob-space-12); justify-content: center; }
+.demo-example[data-component="copy"]:is([data-variant="copied"], [data-variant="failed"]) .demo-example__preview { padding-block-start: var(--ob-space-10); justify-content: center; column-gap: var(--ob-space-16); }
 
 /* ---------- Foundations ---------- */
 .demo-ramp { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: var(--ob-space-1); }

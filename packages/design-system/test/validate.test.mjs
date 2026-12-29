@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -57,13 +58,47 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf('$brand: #f50;\n// .a { color: #000 }\n.a { color: $brand; @include tint(rgb(0 0 0)); }', 'x.scss'), ['1:raw-colour', '3:raw-colour']);
   });
 
-  it('exempts only URL fragments assigned to href, xlink:href, xlinkHref or to in script code', () => {
+  it('exempts only URL fragments assigned to href, xlink:href, xlinkHref or a JSX to= attribute in script code', () => {
     for (const file of ['x.js', 'x.ts', 'x.jsx', 'x.tsx', 'x.vue', 'x.svelte']) {
-      assert.deepEqual(rulesOf('<a href="#feed">Feed</a>\n<a href={"#fff"} to={ "#abc" }>x</a>\n<use xlinkHref="#ob-icon-check" xlink:href=\'#icon\'/>\nconst link = { href: "#top", to: \'#add\' };\nel.href = "#fff";', file), [], file);
+      assert.deepEqual(rulesOf('<a href="#feed">Feed</a>\n<a href={"#fff"} to={ "#abc" }>x</a>\n<use xlinkHref="#ob-icon-check" xlink:href=\'#icon\'/>\nconst link = { href: "#top" };\nel.href = "#fff";\n<Link to="#feed" />\n<Link\nto="#add" />', file), [], file);
       assert.deepEqual(rulesOf('<div data-c="#fff"/>\n<Box bg="#fff"/>\n<div title="#fff"/>\n<a href="#fff #000">x</a>\n<a href="#fff" title="#abc">x</a>\nconst c = "#fff";\nx.href == "#fff" ? a : b;\nconst t = { to: "rgb(0 0 0)" };', file),
         ['1:raw-colour', '2:raw-colour', '3:raw-colour', '4:raw-colour', '5:raw-colour', '6:raw-colour', '7:raw-colour', '8:raw-colour'], file);
     }
     assert.deepEqual(rulesOf('const linkto = "#fff";\nconst ahref = "#abc";\nconst a = href\n  = "#fed";', 'x.js'), ['1:raw-colour', '2:raw-colour', '4:raw-colour']);
+  });
+
+  it('does not exempt to: keys, variables, parameters or properties named to', () => {
+    const cases = [
+      ['object key', 'const g = { to: "#fff" };', 1],
+      ['multi-line gradient config', 'const gradient = {\n  from: "indigo",\n  to: "#ec8c69",\n};', 3],
+      ['variable', 'const to = "#fff";', 1],
+      ['default parameter', 'function grad(from = "red", to = "#fff") {}', 1],
+      ['destructuring default', 'const { to = "#ffffff" } = opts;', 1],
+      ['property assignment', 'stop.to = "#ffffff";', 1],
+      ['comment between key and value', 'const g = { to: /* c */ "#fff" };', 1],
+      ['template literal value', 'const g = { to: `#fff` };', 1],
+      ['CRLF line endings', 'const g = {\r\n  from: "indigo",\r\n  to: "#ec8c69",\r\n};', 3],
+      ['quoted key', 'const g = { "to": "#fff" };', 1],
+      ['to with spaces before =', 'const x = <Link to = "#fff" />;', 1],
+    ];
+    for (const file of ['x.js', 'x.ts', 'x.tsx']) {
+      for (const [label, text, line] of cases) assert.deepEqual(rulesOf(text, file), [`${line}:raw-colour`], `${file}: ${label}`);
+    }
+    // Still exempt: the JSX attribute forms.
+    for (const text of ['<Link to="#feed" />', 'const a = <Link to={"#feed"} />;', '<Link className="x" to=\'#top\'>Top</Link>']) assert.deepEqual(rulesOf(text, 'x.tsx'), [], text);
+  });
+
+  it('flags data: URLs in CSS, style attributes and style elements, but not file URLs', () => {
+    assert.deepEqual(rulesOf('.a { background: url("data:image/svg+xml,%3Csvg%3E") }\n.b { mask: url(data:image/png;base64,AAAA) }\n.c { background-image: image-set("data:image/png;base64,AA" 1x) }\n@font-face { font-family: X; src: url( \'data:font/woff2;base64,AA\' ) }\n.d { background: url(d\\61ta:image/png,x) }', 'x.css'),
+      ['1:data-url', '2:data-url', '3:data-url', '4:data-url', '5:data-url']);
+    assert.deepEqual(rulesOf('<div style="background: url(data:image/gif;base64,R0)"></div>\n<style>.x { cursor: url("data:image/png,x"), auto }</style>', 'x.html'), ['1:data-url', '2:data-url']);
+    assert.deepEqual(rulesOf('.a { background: url("/img/a.svg"), url(masks/check.svg) }\n.b { content: "data: none" }\n.c { mask: var(--ob-mask-check, url("masks/check.svg")) }', 'x.css'), []);
+  });
+
+  it('lets a host repoint the mask files, and nothing else', () => {
+    assert.deepEqual(rulesOf('@layer product { :root { --ob-mask-chevron: url("/static/chevron.svg"); --ob-mask-check: url(/c.svg); --ob-mask-separator: url(/s.svg); } }', 'x.css'), []);
+    assert.deepEqual(rulesOf(':root { --ob-mask-rocket: url(/r.svg); }\n:root { --ob-color-accent: var(--ob-color-text); }', 'x.css'), ['1:token-override', '2:token-override']);
+    assert.deepEqual(rulesOf(':root { --ob-mask-check: url("data:image/svg+xml,x"); }', 'x.css'), ['1:data-url']);
   });
 
   it('is not fooled by comparisons that look like tags in script code', () => {
@@ -323,6 +358,16 @@ describe('validator files and command', () => {
     writeFileSync(join(fake, 'tokens.css'), '.a{}');
     assert.equal(vendored(join(fake, 'tokens.css')), false); // hash differs: checked
     assert.equal(vendored(join(fake, 'other.css')), false);
+    // Mask files one level down are vendored too; any other path in a name is ignored.
+    mkdirSync(join(fake, 'masks'));
+    writeFileSync(join(fake, 'masks', 'check.svg'), '<svg/>');
+    writeFileSync(join(fake, 'escape.css'), '.a{}');
+    const sha = text => `sha256-${createHash('sha256').update(text).digest('base64')}`;
+    writeFileSync(join(fake, 'other.css'), '.b{}');
+    const masks = vendoredFiles(fake, { 'masks/check.svg': sha('<svg/>'), 'masks/../escape.css': sha('.a{}'), [join(fake, 'other.css')]: sha('.b{}'), 'masks/sub/x.svg': sha('<svg/>') });
+    assert.equal(masks(join(fake, 'masks', 'check.svg')), true);
+    assert.equal(masks(join(fake, 'escape.css')), false);
+    assert.equal(masks(join(fake, 'other.css')), false);
   });
 
   it('passes on this repository: products and the gallery', () => {
