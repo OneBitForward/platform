@@ -391,6 +391,7 @@
     --ob-font-size-article: 1rem;
     --ob-font-weight-heading: 620;
     --ob-font-weight-display: 650;
+    --ob-font-features-display: "cv11", "ss01";
     --ob-letter-spacing-heading: -0.018em;
     --ob-letter-spacing-display: -0.03em;
     --ob-line-height-body: 1.55;
@@ -430,9 +431,10 @@
     --ob-font-size-body: 1rem;
     --ob-font-size-article: 1.0625rem;
     --ob-font-weight-heading: 700;
-    --ob-font-weight-display: 750;
-    --ob-letter-spacing-heading: -0.02em;
-    --ob-letter-spacing-display: -0.03em;
+    --ob-font-weight-display: 700;
+    --ob-font-features-display: normal;
+    --ob-letter-spacing-heading: 0em;
+    --ob-letter-spacing-display: -0.01em;
     --ob-line-height-body: 1.6;
     --ob-control-height: 44px;
     --ob-control-padding-x: 16px;
@@ -471,6 +473,7 @@
     --ob-font-size-article: 1.125rem;
     --ob-font-weight-heading: 500;
     --ob-font-weight-display: 480;
+    --ob-font-features-display: "cv11", "ss01";
     --ob-letter-spacing-heading: -0.012em;
     --ob-letter-spacing-display: -0.02em;
     --ob-line-height-body: 1.65;

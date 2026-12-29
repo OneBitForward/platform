@@ -18,7 +18,9 @@ import { join } from 'node:path';
 export const PREFIX = 'ob';
 export const MODES = ['light', 'dark'];
 const VENDOR = 'com.onebitforward';
-const TYPES = new Set(['color', 'dimension', 'fontFamily', 'fontWeight', 'duration', 'cubicBezier', 'number', 'shadow']);
+const TYPES = new Set(['color', 'dimension', 'fontFamily', 'fontWeight', 'fontFeatureSettings', 'duration', 'cubicBezier', 'number', 'shadow']);
+// An OpenType feature tag as CSS font-feature-settings takes it: four lower-case letters or digits.
+const FEATURE_TAG = /^[a-z0-9]{4}$/;
 const ALIAS = /^\{([^{}]+)\}$/;
 const ACCENT_NAMES = { fill: 'color-accent', 'fill-hover': 'color-accent-hover', 'on-fill': 'color-on-accent', text: 'color-accent-text', focus: 'color-focus' };
 const UNQUOTED_FONTS = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', '-apple-system', 'BlinkMacSystemFont']);
@@ -119,6 +121,10 @@ function validateValue(type, value, where) {
     }
     case 'fontFamily':
       if (!(typeof value === 'string' || (Array.isArray(value) && value.length > 0 && value.every(v => typeof v === 'string')))) fail(`${where}: fontFamily must be a string or a list of strings`);
+      return;
+    case 'fontFeatureSettings':
+      // A list of feature tags to switch on; an empty list is "normal" (the font's defaults).
+      if (!Array.isArray(value) || value.length > 20 || !value.every(v => typeof v === 'string' && FEATURE_TAG.test(v)) || new Set(value).size !== value.length) fail(`${where}: fontFeatureSettings must be a list of distinct four-character feature tags such as "ss01"`);
       return;
     case 'fontWeight':
       checkNumber(value, where);
@@ -250,6 +256,7 @@ export function formatValue(type, value, ext = {}) {
     case 'duration': return `${num(value.value)}${value.unit}`;
     case 'fontFamily': return (Array.isArray(value) ? value : [value]).map(f => (UNQUOTED_FONTS.has(f) ? f : `"${f.replace(/["\\]/g, '')}"`)).join(', ');
     case 'cubicBezier': return `cubic-bezier(${value.map(num).join(', ')})`;
+    case 'fontFeatureSettings': return value.length ? value.map(tag => `"${tag}"`).join(', ') : 'normal';
     case 'shadow': return formatShadow(value);
     default: return `${num(value)}${ext.unit ?? ''}`; // number, fontWeight
   }

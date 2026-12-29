@@ -391,6 +391,7 @@
     --ob-font-size-article: 1rem;
     --ob-font-weight-heading: 620;
     --ob-font-weight-display: 650;
+    --ob-font-features-display: "cv11", "ss01";
     --ob-letter-spacing-heading: -0.018em;
     --ob-letter-spacing-display: -0.03em;
     --ob-line-height-body: 1.55;
@@ -430,9 +431,10 @@
     --ob-font-size-body: 1rem;
     --ob-font-size-article: 1.0625rem;
     --ob-font-weight-heading: 700;
-    --ob-font-weight-display: 750;
-    --ob-letter-spacing-heading: -0.02em;
-    --ob-letter-spacing-display: -0.03em;
+    --ob-font-weight-display: 700;
+    --ob-font-features-display: normal;
+    --ob-letter-spacing-heading: 0em;
+    --ob-letter-spacing-display: -0.01em;
     --ob-line-height-body: 1.6;
     --ob-control-height: 44px;
     --ob-control-padding-x: 16px;
@@ -471,6 +473,7 @@
     --ob-font-size-article: 1.125rem;
     --ob-font-weight-heading: 500;
     --ob-font-weight-display: 480;
+    --ob-font-features-display: "cv11", "ss01";
     --ob-letter-spacing-heading: -0.012em;
     --ob-letter-spacing-display: -0.02em;
     --ob-line-height-body: 1.65;
@@ -563,6 +566,7 @@
 
   h1, h2, h3, h4 {
     font-family: var(--ob-font-display);
+    font-feature-settings: var(--ob-font-features-display);
     font-weight: var(--ob-font-weight-heading);
     letter-spacing: var(--ob-letter-spacing-heading);
     line-height: var(--ob-line-height-tight);
@@ -666,6 +670,7 @@
     gap: var(--ob-space-2);
     color: var(--ob-color-text);
     font-family: var(--ob-font-display);
+    font-feature-settings: var(--ob-font-features-display);
     font-size: var(--ob-font-size-base);
     font-weight: var(--ob-font-weight-semibold);
     letter-spacing: -0.01em;
@@ -1889,6 +1894,7 @@
   .ob-stat--info .ob-stat__label > .ob-icon, .ob-stat--needs-you .ob-stat__label > .ob-icon { color: var(--ob-color-info); }
   .ob-stat__value {
     font-family: var(--ob-font-display);
+    font-feature-settings: var(--ob-font-features-display);
     font-size: var(--ob-font-size-3xl);
     font-weight: var(--ob-font-weight-semibold);
     line-height: var(--ob-line-height-tight);

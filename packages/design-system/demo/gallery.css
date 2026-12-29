@@ -114,7 +114,7 @@
 .demo-accent-chip { display: inline-grid; place-items: center; inline-size: 48px; block-size: 28px; border-radius: var(--ob-radius-control); background: var(--ob-color-accent); color: var(--ob-color-on-accent); font-weight: var(--ob-font-weight-semibold); }
 .demo-type { display: grid; }
 .demo-type__row { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: baseline; gap: var(--ob-space-4); padding-block: var(--ob-space-2); border-block-end: var(--ob-size-border) solid var(--ob-color-border); }
-.demo-type__sample { overflow: hidden; font-family: var(--ob-font-display); font-weight: var(--ob-font-weight-heading); text-overflow: ellipsis; white-space: nowrap; }
+.demo-type__sample { overflow: hidden; font-family: var(--ob-font-display); font-feature-settings: var(--ob-font-features-display); font-weight: var(--ob-font-weight-heading); text-overflow: ellipsis; white-space: nowrap; }
 .demo-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--ob-space-8); }
 .demo-space { display: grid; gap: var(--ob-space-2); }
 .demo-space__row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: var(--ob-space-3); font-size: var(--ob-font-size-xs); }
@@ -167,7 +167,7 @@
 .demo-health__overall { display: grid; gap: var(--ob-space-3); align-content: start; grid-column: span 2; justify-items: start; }
 @media (width < 600px) { .demo-health__overall { grid-column: auto; } }
 .demo-stat { display: grid; gap: var(--ob-space-2); align-content: start; justify-items: start; font-size: var(--ob-font-size-xs); }
-.demo-stat__number { font-family: var(--ob-font-display); font-size: var(--ob-font-size-3xl); font-weight: var(--ob-font-weight-display); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1; }
+.demo-stat__number { font-family: var(--ob-font-display); font-feature-settings: var(--ob-font-features-display); font-size: var(--ob-font-size-3xl); font-weight: var(--ob-font-weight-display); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1; }
 .demo-search { inline-size: min(260px, 100%); }
 .demo-week { display: grid; grid-template-columns: repeat(7, minmax(110px, 1fr)); gap: var(--ob-space-2); margin: 0; padding: 0 0 2px; overflow-x: auto; list-style: none; scroll-snap-type: x mandatory; }
 .demo-day { display: flex; flex-direction: column; gap: var(--ob-space-1); min-block-size: 88px; padding: 10px 12px; border: var(--ob-size-border) solid var(--ob-card-border); border-radius: var(--ob-radius-card); background: var(--ob-color-surface); box-shadow: var(--ob-card-shadow); font-size: var(--ob-font-size-xs); scroll-snap-align: start; }
@@ -193,7 +193,7 @@
 .demo-article__title { font-size: clamp(1.875rem, 4.4vw, 2.875rem); font-weight: var(--ob-font-weight-display); letter-spacing: var(--ob-letter-spacing-display); line-height: 1.08; }
 .demo-article__dek { color: var(--ob-color-text-secondary); font-size: calc(var(--ob-font-size-article) + 2px); line-height: 1.5; }
 .demo-byline { padding-block-end: var(--ob-space-5); border-block-end: var(--ob-size-border) solid var(--ob-color-border); font-size: var(--ob-font-size-sm); }
-.demo-quote { margin-inline: 0; padding-inline-start: 22px; border-inline-start: 3px solid var(--ob-color-text); font-family: var(--ob-font-display); font-size: clamp(1.3125rem, 2.4vw, 1.625rem); font-weight: var(--ob-font-weight-heading); letter-spacing: var(--ob-letter-spacing-heading); line-height: 1.35; }
+.demo-quote { margin-inline: 0; padding-inline-start: 22px; border-inline-start: 3px solid var(--ob-color-text); font-family: var(--ob-font-display); font-feature-settings: var(--ob-font-features-display); font-size: clamp(1.3125rem, 2.4vw, 1.625rem); font-weight: var(--ob-font-weight-heading); letter-spacing: var(--ob-letter-spacing-heading); line-height: 1.35; }
 .demo-newsletter { padding: var(--ob-space-6); border-radius: var(--ob-radius-card); background: var(--ob-color-surface-muted); }
 .demo-newsletter h4 { font-size: var(--ob-font-size-xl); }
 .demo-inline-form { display: flex; flex-wrap: wrap; gap: var(--ob-space-2); }
@@ -203,7 +203,7 @@
 .demo-typefaces { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--ob-space-gap); }
 .demo-typeface { display: grid; align-content: start; gap: var(--ob-space-3); min-inline-size: 0; padding: var(--ob-space-5); border: var(--ob-size-border) solid var(--ob-card-border); border-radius: var(--ob-radius-card); background: var(--ob-color-surface); box-shadow: var(--ob-card-shadow); }
 .demo-typeface__label { color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-xs); }
-.demo-typeface__display { font-family: var(--ob-font-display); font-size: var(--ob-font-size-4xl); font-weight: var(--ob-font-weight-display); letter-spacing: var(--ob-letter-spacing-display); line-height: var(--ob-line-height-tight); text-wrap: balance; }
+.demo-typeface__display { font-family: var(--ob-font-display); font-feature-settings: var(--ob-font-features-display); font-size: var(--ob-font-size-4xl); font-weight: var(--ob-font-weight-display); letter-spacing: var(--ob-letter-spacing-display); line-height: var(--ob-line-height-tight); text-wrap: balance; }
 .demo-typeface h3 { font-size: var(--ob-font-size-xl); }
 .demo-typeface__weights { display: grid; gap: var(--ob-space-1); margin: 0; padding: 0; list-style: none; }
 .demo-typeface__weights li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--ob-space-3); font-size: var(--ob-font-size-lg); }
@@ -217,4 +217,4 @@
 .demo-typeface__tabular { color: var(--ob-color-text); font-variant-numeric: tabular-nums; }
 .demo-typeface__locale { display: grid; gap: var(--ob-space-1); font-size: var(--ob-font-size-body); }
 .demo-typeface__locale-label { color: var(--ob-color-text-secondary); font-size: var(--ob-font-size-xs); }
-.demo-typeface__locale-heading { font-family: var(--ob-font-display); font-size: var(--ob-font-size-xl); font-weight: var(--ob-font-weight-heading); letter-spacing: var(--ob-letter-spacing-heading); }
+.demo-typeface__locale-heading { font-family: var(--ob-font-display); font-feature-settings: var(--ob-font-features-display); font-size: var(--ob-font-size-xl); font-weight: var(--ob-font-weight-heading); letter-spacing: var(--ob-letter-spacing-heading); }

@@ -65,6 +65,7 @@
     "--ob-font-family-rounded",
     "--ob-font-family-sans",
     "--ob-font-family-serif",
+    "--ob-font-features-display",
     "--ob-font-size-2xl",
     "--ob-font-size-3xl",
     "--ob-font-size-4xl",

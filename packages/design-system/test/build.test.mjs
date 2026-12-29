@@ -653,6 +653,20 @@ describe('bundled fonts', () => {
     }
   });
 
+  it('keeps the Inter features off soft headings, and on in crisp and editorial as before', () => {
+    const tokens = outputs.get('dist/tokens.css');
+    const value = c => { const block = tokens.slice(tokens.indexOf(`[data-character="${c}"]`)); return /--ob-font-features-display: ([^;]+);/.exec(block)[1]; };
+    assert.equal(value('soft'), 'normal');
+    assert.equal(value('crisp'), '"cv11", "ss01"');
+    assert.equal(value('editorial'), '"cv11", "ss01"');
+    const all = outputs.get('dist/design-system.css');
+    const displayRules = all.split('}').filter(rule => /font-family: var\(--ob-font-display\)/.test(rule));
+    assert.ok(displayRules.length >= 3);
+    for (const rule of displayRules) assert.match(rule, /font-feature-settings: var\(--ob-font-features-display\);/);
+    const soft = id => model.list.find(t => t.id === `character.soft.${id}`).value;
+    assert.deepEqual([soft('letter-spacing.heading'), soft('letter-spacing.display'), soft('font-weight.display')], [0, -0.01, 700]);
+  });
+
   it('refuses a character whose typeface no bundled family provides', () => {
     const edited = structuredClone(manifest);
     edited.fonts.families = edited.fonts.families.filter(f => f.family !== 'Plus Jakarta Sans');

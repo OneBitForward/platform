@@ -54,6 +54,16 @@
           "$description": "Page and hero headings."
         }
       },
+      "font-features": {
+        "$type": "fontFeatureSettings",
+        "display": {
+          "$value": [
+            "cv11",
+            "ss01"
+          ],
+          "$description": "OpenType features for headings: the same as the body text."
+        }
+      },
       "letter-spacing": {
         "$type": "number",
         "$extensions": {
@@ -295,8 +305,15 @@
           "$description": "Section and card headings."
         },
         "display": {
-          "$value": 750,
+          "$value": 700,
           "$description": "Page and hero headings."
+        }
+      },
+      "font-features": {
+        "$type": "fontFeatureSettings",
+        "display": {
+          "$value": [],
+          "$description": "OpenType features for headings: none, so Plus Jakarta Sans keeps its default letterforms (the body sets Inter ss01, which in Plus Jakarta Sans switches to geometric alternates)."
         }
       },
       "letter-spacing": {
@@ -307,11 +324,11 @@
           }
         },
         "heading": {
-          "$value": -0.02,
+          "$value": 0,
           "$description": "Heading tracking in em."
         },
         "display": {
-          "$value": -0.03,
+          "$value": -0.01,
           "$description": "Display tracking in em."
         }
       },
@@ -542,6 +559,16 @@
         "display": {
           "$value": 480,
           "$description": "Page and hero headings."
+        }
+      },
+      "font-features": {
+        "$type": "fontFeatureSettings",
+        "display": {
+          "$value": [
+            "cv11",
+            "ss01"
+          ],
+          "$description": "OpenType features for headings: the same as the body text."
         }
       },
       "letter-spacing": {

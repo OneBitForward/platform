@@ -299,9 +299,10 @@ Characters change shape, density and type. Never colour.
 | `--ob-font-size-body` | Paragraphs. | `0.9375rem` | `1rem` | `1.125rem` |
 | `--ob-font-size-article` | Long-form reading text. | `1rem` | `1.0625rem` | `1.125rem` |
 | `--ob-font-weight-heading` | Section and card headings. | `620` | `700` | `500` |
-| `--ob-font-weight-display` | Page and hero headings. | `650` | `750` | `480` |
-| `--ob-letter-spacing-heading` | Heading tracking in em. | `-0.018em` | `-0.02em` | `-0.012em` |
-| `--ob-letter-spacing-display` | Display tracking in em. | `-0.03em` | `-0.03em` | `-0.02em` |
+| `--ob-font-weight-display` | Page and hero headings. | `650` | `700` | `480` |
+| `--ob-font-features-display` | OpenType features for headings: the same as the body text. | `"cv11", "ss01"` | `normal` | `"cv11", "ss01"` |
+| `--ob-letter-spacing-heading` | Heading tracking in em. | `-0.018em` | `0em` | `-0.012em` |
+| `--ob-letter-spacing-display` | Display tracking in em. | `-0.03em` | `-0.01em` | `-0.02em` |
 | `--ob-line-height-body` | Paragraph line height. | `1.55` | `1.6` | `1.65` |
 | `--ob-control-height` | Height of buttons, inputs and selects. | `36px` | `44px` | `40px` |
 | `--ob-control-padding-x` | Inline padding inside inputs. | `12px` | `16px` | `12px` |

@@ -85,6 +85,8 @@ describe('design tokens', () => {
     assert.equal(formatValue('duration', { value: 150, unit: 'ms' }), '150ms');
     assert.equal(formatValue('fontFamily', ['Inter', 'system-ui', 'Segoe "UI"']), '"Inter", system-ui, "Segoe UI"');
     assert.equal(formatValue('fontFamily', 'Georgia'), '"Georgia"');
+    assert.equal(formatValue('fontFeatureSettings', ['cv11', 'ss01']), '"cv11", "ss01"');
+    assert.equal(formatValue('fontFeatureSettings', []), 'normal');
     assert.equal(formatValue('cubicBezier', [0.2, 0.7, 0.2, 1]), 'cubic-bezier(0.2, 0.7, 0.2, 1)');
     assert.equal(formatValue('number', -0.02, { unit: 'em' }), '-0.02em');
     assert.equal(formatValue('fontWeight', 560), '560');
@@ -118,6 +120,13 @@ describe('design tokens', () => {
     rejects(d => { d.accent.a.light.focus.$value = '{accent.a.dark.fill}'; }, /another scope/);
     rejects(d => { d.space[2] = { $value: '{space.3}' }; d.space[3] = { $value: '{space.2}' }; }, /cycle/);
     rejects(d => { d.font = { $type: 'fontFamily', ui: { $value: [] } }; }, /fontFamily/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: 'ss01' } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: ['SS01'] } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: ['ss1'] } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: ['ss01', 'ss01'] } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: ['ss01"; color: red'] } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: [1] } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
+    rejects(d => { d.font = { $type: 'fontFeatureSettings', x: { $value: Array(21).fill(0).map((_, i) => `ss${String(i).padStart(2, '0')}`) } }; }, /fontFeatureSettings must be a list of distinct four-character feature tags/);
     rejects(d => { d.weight = { $type: 'fontWeight', x: { $value: 2000 } }; }, /1 to 1000/);
     rejects(d => { d.ease = { $type: 'cubicBezier', x: { $value: [1, 2] } }; }, /four numbers/);
     rejects(d => { d.n = { $type: 'number', x: { $value: '1' } }; }, /expected a number/);
