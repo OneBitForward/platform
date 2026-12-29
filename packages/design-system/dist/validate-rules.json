@@ -1,0 +1,407 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.0",
+  "classes": [
+    "ob-avatar",
+    "ob-avatar--lg",
+    "ob-avatar--sm",
+    "ob-badge",
+    "ob-badge--danger",
+    "ob-badge--info",
+    "ob-badge--success",
+    "ob-badge--warning",
+    "ob-brand",
+    "ob-brand__mark",
+    "ob-breadcrumb",
+    "ob-breadcrumb__item",
+    "ob-breadcrumb__list",
+    "ob-button",
+    "ob-button--danger",
+    "ob-button--ghost",
+    "ob-button--icon",
+    "ob-button--lg",
+    "ob-button--primary",
+    "ob-button--secondary",
+    "ob-button--sm",
+    "ob-callout",
+    "ob-callout--danger",
+    "ob-callout--info",
+    "ob-callout--success",
+    "ob-callout--warning",
+    "ob-callout__text",
+    "ob-callout__title",
+    "ob-card",
+    "ob-card--interactive",
+    "ob-card__body",
+    "ob-card__footer",
+    "ob-card__header",
+    "ob-card__title",
+    "ob-checkbox",
+    "ob-chip",
+    "ob-chip--accent",
+    "ob-chip__remove",
+    "ob-cluster",
+    "ob-code",
+    "ob-code--command",
+    "ob-code__header",
+    "ob-code__pre",
+    "ob-container",
+    "ob-count",
+    "ob-dialog",
+    "ob-dialog__actions",
+    "ob-dialog__body",
+    "ob-dialog__icon",
+    "ob-dialog__title",
+    "ob-empty-state",
+    "ob-empty-state__icon",
+    "ob-empty-state__text",
+    "ob-empty-state__title",
+    "ob-field",
+    "ob-field__error",
+    "ob-field__hint",
+    "ob-field__label",
+    "ob-field__optional",
+    "ob-fieldset",
+    "ob-icon",
+    "ob-icon--lg",
+    "ob-icon--sm",
+    "ob-input",
+    "ob-input-group",
+    "ob-kbd",
+    "ob-link",
+    "ob-link--subtle",
+    "ob-nav",
+    "ob-nav__heading",
+    "ob-nav__link",
+    "ob-numeric",
+    "ob-pagination",
+    "ob-pagination__link",
+    "ob-pagination__list",
+    "ob-progress",
+    "ob-prose",
+    "ob-radio",
+    "ob-segmented",
+    "ob-segmented__option",
+    "ob-select",
+    "ob-shell",
+    "ob-shell__layout",
+    "ob-shell__main",
+    "ob-sidebar",
+    "ob-sidebar__footer",
+    "ob-skeleton",
+    "ob-skeleton--block",
+    "ob-skeleton--circle",
+    "ob-skeleton--text",
+    "ob-spinner",
+    "ob-stack",
+    "ob-switch",
+    "ob-table",
+    "ob-table-scroll",
+    "ob-table__numeric",
+    "ob-tabs",
+    "ob-tabs__panel",
+    "ob-tabs__tab",
+    "ob-text-secondary",
+    "ob-text-tertiary",
+    "ob-textarea",
+    "ob-toast",
+    "ob-toast--success",
+    "ob-toast-region",
+    "ob-toast__action",
+    "ob-toast__message",
+    "ob-tooltip",
+    "ob-tooltip--dismissed",
+    "ob-tooltip__bubble",
+    "ob-topbar",
+    "ob-topbar__actions",
+    "ob-topbar__link",
+    "ob-topbar__nav",
+    "ob-visually-hidden"
+  ],
+  "tokens": [
+    "--ob-button-padding-x",
+    "--ob-button-secondary-background",
+    "--ob-button-secondary-border",
+    "--ob-card-border",
+    "--ob-card-shadow",
+    "--ob-chrome-background",
+    "--ob-color-accent",
+    "--ob-color-accent-hover",
+    "--ob-color-accent-soft",
+    "--ob-color-accent-text",
+    "--ob-color-backdrop",
+    "--ob-color-background",
+    "--ob-color-border",
+    "--ob-color-border-input",
+    "--ob-color-border-strong",
+    "--ob-color-code-background",
+    "--ob-color-danger",
+    "--ob-color-danger-fill",
+    "--ob-color-danger-fill-hover",
+    "--ob-color-danger-surface",
+    "--ob-color-focus",
+    "--ob-color-grey-0",
+    "--ob-color-grey-100",
+    "--ob-color-grey-150",
+    "--ob-color-grey-200",
+    "--ob-color-grey-300",
+    "--ob-color-grey-400",
+    "--ob-color-grey-50",
+    "--ob-color-grey-500",
+    "--ob-color-grey-600",
+    "--ob-color-grey-700",
+    "--ob-color-grey-800",
+    "--ob-color-grey-900",
+    "--ob-color-grey-950",
+    "--ob-color-info",
+    "--ob-color-info-surface",
+    "--ob-color-inverse-success",
+    "--ob-color-inverse-surface",
+    "--ob-color-inverse-text",
+    "--ob-color-on-accent",
+    "--ob-color-on-danger",
+    "--ob-color-selection",
+    "--ob-color-success",
+    "--ob-color-success-surface",
+    "--ob-color-surface",
+    "--ob-color-surface-muted",
+    "--ob-color-surface-raised",
+    "--ob-color-surface-strong",
+    "--ob-color-text",
+    "--ob-color-text-secondary",
+    "--ob-color-text-tertiary",
+    "--ob-color-transparent",
+    "--ob-color-warning",
+    "--ob-color-warning-surface",
+    "--ob-control-height",
+    "--ob-control-padding-x",
+    "--ob-duration-base",
+    "--ob-duration-fast",
+    "--ob-easing-standard",
+    "--ob-font-display",
+    "--ob-font-family-mono",
+    "--ob-font-family-rounded",
+    "--ob-font-family-sans",
+    "--ob-font-family-serif",
+    "--ob-font-size-2xl",
+    "--ob-font-size-3xl",
+    "--ob-font-size-4xl",
+    "--ob-font-size-5xl",
+    "--ob-font-size-article",
+    "--ob-font-size-base",
+    "--ob-font-size-body",
+    "--ob-font-size-lg",
+    "--ob-font-size-md",
+    "--ob-font-size-sm",
+    "--ob-font-size-ui",
+    "--ob-font-size-xl",
+    "--ob-font-size-xs",
+    "--ob-font-ui",
+    "--ob-font-weight-bold",
+    "--ob-font-weight-display",
+    "--ob-font-weight-heading",
+    "--ob-font-weight-medium",
+    "--ob-font-weight-regular",
+    "--ob-font-weight-semibold",
+    "--ob-input-background",
+    "--ob-input-background-hover",
+    "--ob-letter-spacing-display",
+    "--ob-letter-spacing-heading",
+    "--ob-line-height-body",
+    "--ob-line-height-tight",
+    "--ob-line-height-ui",
+    "--ob-mix-accent-soft",
+    "--ob-quiet-border",
+    "--ob-radius-badge",
+    "--ob-radius-button",
+    "--ob-radius-card",
+    "--ob-radius-chip",
+    "--ob-radius-control",
+    "--ob-radius-dialog",
+    "--ob-radius-mark",
+    "--ob-radius-segment",
+    "--ob-radius-segmented",
+    "--ob-shadow-1",
+    "--ob-shadow-2",
+    "--ob-shadow-3",
+    "--ob-shadow-none",
+    "--ob-size-border",
+    "--ob-size-content",
+    "--ob-size-focus-offset",
+    "--ob-size-focus-ring",
+    "--ob-size-reading",
+    "--ob-size-touch-target",
+    "--ob-space-1",
+    "--ob-space-10",
+    "--ob-space-12",
+    "--ob-space-16",
+    "--ob-space-2",
+    "--ob-space-20",
+    "--ob-space-24",
+    "--ob-space-3",
+    "--ob-space-4",
+    "--ob-space-5",
+    "--ob-space-6",
+    "--ob-space-8",
+    "--ob-space-gap",
+    "--ob-space-inset",
+    "--ob-space-page",
+    "--ob-space-row",
+    "--ob-space-section"
+  ],
+  "required": [
+    {
+      "tag": "button",
+      "class": "ob-button",
+      "attributes": [
+        "type"
+      ]
+    },
+    {
+      "class": "ob-button--icon",
+      "attributes": [
+        "aria-label"
+      ]
+    },
+    {
+      "class": "ob-segmented",
+      "attributes": [],
+      "element": "fieldset"
+    },
+    {
+      "class": "ob-chip__remove",
+      "attributes": [
+        "type",
+        "aria-label"
+      ]
+    },
+    {
+      "class": "ob-table-scroll",
+      "attributes": [
+        "role",
+        "tabindex",
+        "aria-label"
+      ]
+    },
+    {
+      "class": "ob-topbar__nav",
+      "attributes": [
+        "aria-label"
+      ],
+      "element": "nav"
+    },
+    {
+      "class": "ob-tabs",
+      "attributes": [
+        "role"
+      ]
+    },
+    {
+      "class": "ob-tabs__tab",
+      "attributes": [
+        "role",
+        "aria-selected",
+        "aria-controls"
+      ]
+    },
+    {
+      "class": "ob-tabs__panel",
+      "attributes": [
+        "role",
+        "aria-labelledby"
+      ]
+    },
+    {
+      "tag": "dialog",
+      "class": "ob-dialog",
+      "attributes": [
+        "aria-labelledby"
+      ]
+    },
+    {
+      "class": "ob-toast-region",
+      "attributes": [
+        "role"
+      ]
+    },
+    {
+      "class": "ob-toast__action",
+      "attributes": [
+        "type"
+      ]
+    },
+    {
+      "class": "ob-skeleton",
+      "attributes": [
+        "aria-hidden"
+      ]
+    },
+    {
+      "class": "ob-spinner",
+      "attributes": [
+        "role",
+        "aria-label"
+      ]
+    },
+    {
+      "class": "ob-pagination",
+      "attributes": [
+        "aria-label"
+      ],
+      "element": "nav"
+    },
+    {
+      "class": "ob-breadcrumb",
+      "attributes": [
+        "aria-label"
+      ],
+      "element": "nav"
+    },
+    {
+      "tag": "progress",
+      "class": "ob-progress",
+      "attributes": [
+        "max"
+      ]
+    },
+    {
+      "class": "ob-tooltip__bubble",
+      "attributes": [
+        "role",
+        "id"
+      ]
+    },
+    {
+      "tag": "svg",
+      "class": "ob-icon",
+      "attributes": [
+        "aria-hidden"
+      ]
+    }
+  ],
+  "attributes": {
+    "data-character": [
+      "crisp",
+      "soft",
+      "editorial"
+    ],
+    "data-accent": [
+      "ember",
+      "blue",
+      "violet",
+      "teal",
+      "green",
+      "pink",
+      "amber",
+      "graphite"
+    ],
+    "data-theme": [
+      "light",
+      "dark"
+    ]
+  },
+  "deprecated": {
+    "tokens": {},
+    "classes": {}
+  }
+}

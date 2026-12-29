@@ -1,7 +1,9 @@
 // Server-side HTML renderers for the design system's form controls and status
-// badge. Every label and value is escaped. Variants, types and states are
-// checked against fixed lists, so caller input never reaches a class name or an
-// attribute name.
+// badge. Every label and value is escaped and every attribute is written by
+// attribute(). Variants, types and states are checked against fixed lists, so
+// caller input never reaches a class name or an attribute name. Only the
+// caller's own properties are read: unknown keys are ignored and a polluted
+// Object.prototype cannot add options.
 
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escape = value => String(value).replace(/[&<>"']/g, character => entities[character]);
@@ -17,11 +19,21 @@ function oneOf(value, allowed, what) {
   return value;
 }
 
+// The single attribute writer. Names are always literals in this file.
 function attribute(name, value) {
   return value == null || value === false ? '' : ` ${name}="${escape(value)}"`;
 }
 
-const flag = (name, on) => (on ? ` ${name}` : '');
+const flag = (name, on) => (on === true ? ` ${name}` : '');
+
+/** Copy only the caller's own enumerable properties into an object with no prototype. */
+function own(options) {
+  const out = Object.create(null);
+  if (options !== null && typeof options === 'object') {
+    for (const key of Object.keys(options)) out[key] = options[key];
+  }
+  return out;
+}
 
 function requireId(id, what) {
   if (typeof id !== 'string' || id === '') throw new TypeError(`${what} needs an id so its label can point at it`);
@@ -29,64 +41,80 @@ function requireId(id, what) {
 }
 
 /** A decorative inline SVG icon that uses the icons.svg sprite. */
-export function icon(name, { size } = {}) {
+export function icon(name, options) {
+  const { size } = own(options);
   oneOf(name, ICONS, 'icon');
   const sizeClass = size ? ` ob-icon--${oneOf(size, ['sm', 'lg'], 'icon size')}` : '';
-  return `<svg class="ob-icon${sizeClass}" aria-hidden="true"><use href="#ob-icon-${name}"/></svg>`;
+  return `<svg${attribute('class', `ob-icon${sizeClass}`)} aria-hidden="true"><use${attribute('href', `#ob-icon-${name}`)}/></svg>`;
 }
 
-export function button(label, { variant, size = 'md', submit = false, disabled = false, name, value } = {}) {
-  const kind = oneOf(variant ?? (submit ? 'primary' : 'secondary'), BUTTON_VARIANTS, 'button variant');
+export const BUTTON = Object.freeze({ variants: Object.freeze([...BUTTON_VARIANTS]), sizes: Object.freeze([...BUTTON_SIZES]) });
+
+export function button(label, options) {
+  const { variant, size = 'md', submit = false, disabled = false, name, value } = own(options);
+  const kind = oneOf(variant ?? (submit === true ? 'primary' : 'secondary'), BUTTON_VARIANTS, 'button variant');
   const sizeClass = oneOf(size, BUTTON_SIZES, 'button size') === 'md' ? '' : ` ob-button--${size}`;
-  return `<button type="${submit ? 'submit' : 'button'}" class="ob-button ob-button--${kind}${sizeClass}"${attribute('name', name)}${attribute('value', value)}${flag('disabled', disabled)}>${escape(label)}</button>`;
+  return `<button${attribute('type', submit === true ? 'submit' : 'button')}${attribute('class', `ob-button ob-button--${kind}${sizeClass}`)}${attribute('name', name)}${attribute('value', value)}${flag('disabled', disabled)}>${escape(label)}</button>`;
 }
 
 // Label, control, hint and error, wired with aria-describedby and aria-invalid.
-function field({ id, label, hint, error }, renderControl) {
+function field(options, renderControl) {
+  const { id, label, hint, error } = own(options);
   requireId(id, 'A form field');
   const hintId = hint ? `${id}-hint` : null;
   const errorId = error ? `${id}-error` : null;
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || null;
-  const control = renderControl(attribute('aria-describedby', describedBy) + flag('aria-invalid="true"', Boolean(error)));
+  const control = renderControl(attribute('aria-describedby', describedBy) + attribute('aria-invalid', error ? 'true' : null));
   return `<div class="ob-field">
-  <label class="ob-field__label" for="${escape(id)}">${escape(label)}</label>
+  <label class="ob-field__label"${attribute('for', id)}>${escape(label)}</label>
   ${control}${hint ? `
-  <p class="ob-field__hint" id="${escape(hintId)}">${escape(hint)}</p>` : ''}${error ? `
-  <p class="ob-field__error" id="${escape(errorId)}">${icon('fail', { size: 'sm' })}${escape(error)}</p>` : ''}
+  <p class="ob-field__hint"${attribute('id', hintId)}>${escape(hint)}</p>` : ''}${error ? `
+  <p class="ob-field__error"${attribute('id', errorId)}>${icon('fail', { size: 'sm' })}${escape(error)}</p>` : ''}
 </div>`;
 }
 
-const common = ({ id, name, required, disabled }) => attribute('id', id) + attribute('name', name) + flag('required', required) + flag('disabled', disabled);
-
-export function textField({ type = 'text', value, placeholder, autocomplete, ...options }) {
-  oneOf(type, TEXT_TYPES, 'text field type');
-  return field(options, aria => `<input class="ob-input"${common(options)} type="${type}"${attribute('value', value)}${attribute('placeholder', placeholder)}${attribute('autocomplete', autocomplete)}${aria}>`);
+function common(options) {
+  const { id, name, required, disabled } = own(options);
+  return attribute('id', id) + attribute('name', name) + flag('required', required) + flag('disabled', disabled);
 }
 
-export function textArea({ value = '', placeholder, rows = 3, ...options }) {
+export function textField(input) {
+  const { type = 'text', value, placeholder, autocomplete, ...options } = own(input);
+  oneOf(type, TEXT_TYPES, 'text field type');
+  return field(options, aria => `<input class="ob-input"${common(options)}${attribute('type', type)}${attribute('value', value)}${attribute('placeholder', placeholder)}${attribute('autocomplete', autocomplete)}${aria}>`);
+}
+
+export function textArea(input) {
+  const { value = '', placeholder, rows = 3, ...options } = own(input);
   // HTML drops one newline straight after the opening tag, so add one to keep the value exact.
   return field(options, aria => `<textarea class="ob-textarea"${common(options)}${attribute('rows', rows)}${attribute('placeholder', placeholder)}${aria}>
 ${escape(value)}</textarea>`);
 }
 
-export function selectField({ options: choices, value, ...options }) {
+export function selectField(input) {
+  const { options: choices, value, ...options } = own(input);
   if (!Array.isArray(choices)) throw new TypeError('selectField needs an options list');
-  const items = choices.map(choice => `<option value="${escape(choice.value)}"${flag('selected', choice.value === value)}${flag('disabled', choice.disabled)}>${escape(choice.label)}</option>`);
+  const items = choices.map(item => {
+    const c = own(item);
+    return `<option${attribute('value', c.value ?? '')}${flag('selected', c.value === value)}${flag('disabled', c.disabled)}>${escape(c.label ?? '')}</option>`;
+  });
   return field(options, aria => `<span class="ob-select"><select${common(options)}${aria}>${items.join('')}</select></span>`);
 }
 
-function choice(kind, type, { label, value, checked, invalid, role, ...options }) {
+// kind, type and role come from this file only; the caller's options never set them.
+function choice(kind, type, role, input) {
+  const { label, value, checked, invalid, ...options } = own(input);
   if (label == null || label === '') throw new TypeError(`A ${kind} needs a visible label`);
-  return `<label class="ob-${kind}"><input type="${type}"${role ? ` role="${role}"` : ''}${common(options)}${attribute('value', value)}${flag('checked', checked)}${flag('aria-invalid="true"', invalid)}> ${escape(label)}</label>`;
+  return `<label${attribute('class', `ob-${kind}`)}><input${attribute('type', type)}${attribute('role', role)}${common(options)}${attribute('value', value)}${flag('checked', checked)}${attribute('aria-invalid', invalid === true ? 'true' : null)}> ${escape(label)}</label>`;
 }
 
-export const checkbox = options => choice('checkbox', 'checkbox', options);
-export const radio = options => choice('radio', 'radio', options);
-export const switchControl = options => choice('switch', 'checkbox', { ...options, role: 'switch' });
+export const checkbox = options => choice('checkbox', 'checkbox', null, options);
+export const radio = options => choice('radio', 'radio', null, options);
+export const switchControl = options => choice('switch', 'checkbox', 'switch', options);
 
 /** A status badge: an icon and a word, never colour alone. */
 export function statusBadge(label, status = 'neutral') {
   const icons = STATUS_ICONS[oneOf(status, Object.keys(STATUS_ICONS), 'status')];
   const variant = status === 'neutral' ? '' : ` ob-badge--${status}`;
-  return `<span class="ob-badge${variant}">${icon(icons)}${escape(label)}</span>`;
+  return `<span${attribute('class', `ob-badge${variant}`)}>${icon(icons)}${escape(label)}</span>`;
 }

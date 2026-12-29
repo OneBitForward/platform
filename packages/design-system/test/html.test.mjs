@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
-import { button, checkbox, escape, icon, ICONS, radio, selectField, statusBadge, switchControl, textArea, textField } from '../html.mjs';
+import { BUTTON, button, checkbox, escape, icon, ICONS, radio, selectField, statusBadge, switchControl, textArea, textField } from '../html.mjs';
 import { loadRules, validateSource } from '../validate.mjs';
 
 const rules = loadRules();
@@ -81,5 +81,93 @@ describe('server-side renderers', () => {
     assert.equal(icon('check', { size: 'lg' }), '<svg class="ob-icon ob-icon--lg" aria-hidden="true"><use href="#ob-icon-check"/></svg>');
     assert.throws(() => icon('rocket'), TypeError);
     assert.throws(() => icon('check', { size: 'xl' }), TypeError);
+  });
+
+  it('match the button variants and sizes in the manifest', () => {
+    const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, 'components.manifest.json'), 'utf8'));
+    const { variants } = manifest.components.find(c => c.name === 'button');
+    assert.deepEqual(BUTTON.variants.map(v => `ob-button--${v}`), variants.kind);
+    assert.deepEqual(BUTTON.sizes.filter(s => s !== 'md').map(s => `ob-button--${s}`), variants.size);
+    for (const variant of BUTTON.variants) for (const size of BUTTON.sizes) valid(button('x', { variant, size }));
+  });
+});
+
+// Hostile values for every option key, unknown keys and a polluted prototype.
+describe('renderers under attack', () => {
+  const HOSTILE = [
+    '"><img src=x onerror=alert(1)>',
+    "' onmouseover='alert(1)",
+    '</label><script>alert(1)</script>',
+    { toString: () => '" autofocus onfocus="alert(1)' },
+    ['"', '<b>'],
+  ];
+  const ATTRIBUTES = new Set(['class', 'type', 'role', 'id', 'name', 'value', 'placeholder', 'autocomplete', 'rows', 'for',
+    'aria-describedby', 'aria-invalid', 'aria-hidden', 'href', 'required', 'disabled', 'checked', 'selected']);
+  const TAGS = new Set(['button', 'div', 'label', 'input', 'textarea', 'select', 'option', 'span', 'p', 'svg', 'use']);
+  const UNKNOWN = ['role', 'type', 'class', 'style', 'onclick', 'kind', 'variant', 'aria', '"><x y="', 'constructor', '__proto__', 'toString'];
+  const renderers = {
+    button: [o => button('Go', o), ['variant', 'size', 'submit', 'disabled', 'name', 'value']],
+    textField: [o => textField({ id: 'f', label: 'F', ...o }), ['id', 'label', 'hint', 'error', 'name', 'required', 'disabled', 'type', 'value', 'placeholder', 'autocomplete']],
+    textArea: [o => textArea({ id: 'f', label: 'F', ...o }), ['id', 'label', 'hint', 'error', 'name', 'required', 'disabled', 'value', 'placeholder', 'rows']],
+    selectField: [o => selectField({ id: 'f', label: 'F', options: [{ value: 'a', label: 'A' }], ...o }), ['id', 'label', 'hint', 'error', 'name', 'required', 'disabled', 'value']],
+    selectOption: [o => selectField({ id: 'f', label: 'F', options: [{ value: 'a', label: 'A', ...o }] }), ['value', 'label', 'disabled']],
+    checkbox: [o => checkbox({ label: 'C', ...o }), ['label', 'value', 'checked', 'invalid', 'id', 'name', 'required', 'disabled']],
+    radio: [o => radio({ label: 'R', ...o }), ['label', 'value', 'checked', 'invalid', 'id', 'name', 'required', 'disabled']],
+    switchControl: [o => switchControl({ label: 'S', ...o }), ['label', 'value', 'checked', 'invalid', 'id', 'name', 'required', 'disabled']],
+    icon: [o => icon('check', o), ['size']],
+    statusBadge: [o => statusBadge(o.label ?? 'x', o.status ?? 'info'), ['label', 'status']],
+  };
+
+  // The whole output must be tags with known attributes and quoted values, and text without quotes.
+  function assertSafe(html, context) {
+    const token = /<\/?[a-z]+(?:\s[a-z-]+(?:="[^"<>]*")?)*\s*\/?>|[^<>"']+/gy;
+    let at = 0;
+    for (let match = token.exec(html); match; match = token.exec(html)) {
+      at = token.lastIndex;
+      if (match[0].startsWith('<')) {
+        assert.ok(TAGS.has(/^<\/?([a-z]+)/.exec(match[0])[1]), `${context}: tag in ${html}`);
+        for (const attr of match[0].replace(/="[^"]*"/g, '=""').matchAll(/\s([a-z-]+)(?==|\s|\/?>)/g)) assert.ok(ATTRIBUTES.has(attr[1]), `${context}: attribute ${attr[1]} in ${html}`);
+      }
+      if (at === html.length) break;
+    }
+    assert.equal(at, html.length, `${context}: unparsed output at ${at}: ${html.slice(at, at + 60)}`);
+  }
+
+  function attempt(render, options, context) {
+    let html;
+    try {
+      html = render(options);
+    } catch (error) {
+      assert.ok(error instanceof TypeError, `${context}: ${error}`); // refused, not rendered
+      return;
+    }
+    assertSafe(html, context);
+  }
+
+  it('escape or refuse hostile values for every option key, including unknown keys', () => {
+    for (const [name, [render, keys]] of Object.entries(renderers)) {
+      for (const key of [...keys, ...UNKNOWN]) {
+        for (const value of HOSTILE) attempt(render, { [key]: value }, `${name}.${key}`);
+        attempt(render, JSON.parse(`{${JSON.stringify(key)}: ${JSON.stringify('"><img>')}}`), `${name}.${key} (JSON)`);
+      }
+    }
+  });
+
+  it('ignore a polluted Object.prototype', () => {
+    for (const [name, [render, keys]] of Object.entries(renderers)) {
+      for (const key of [...keys, ...UNKNOWN.filter(k => k !== '__proto__' && k !== 'constructor' && k !== 'toString')]) {
+        for (const value of [...HOSTILE, true]) {
+          Object.prototype[key] = value; // eslint-disable-line no-extend-native
+          try {
+            attempt(render, {}, `${name} with Object.prototype.${key}`);
+            attempt(render, undefined, `${name} with Object.prototype.${key} and no options`);
+          } finally {
+            delete Object.prototype[key];
+          }
+        }
+      }
+    }
+    assert.equal(switchControl({ label: 'S', role: 'button' }), '<label class="ob-switch"><input type="checkbox" role="switch"> S</label>');
+    assert.equal(checkbox({ label: 'C', role: '"><img>' }), '<label class="ob-checkbox"><input type="checkbox"> C</label>');
   });
 });

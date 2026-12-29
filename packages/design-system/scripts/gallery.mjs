@@ -1,13 +1,15 @@
 // Serves the design system gallery on 127.0.0.1 with Node's built-in http.
 // Static files only, from demo/ and dist/; no directory listings; anything
-// that resolves outside those folders is refused. Every response carries a
-// strict Content-Security-Policy with no inline script or style.
+// that resolves outside those folders (after following symbolic links) is
+// refused. Requests must name this server in Host (127.0.0.1 or localhost on
+// its port), which stops DNS rebinding. Every response carries a strict
+// Content-Security-Policy with no inline script or style.
 //
 //   npm run design-system:gallery            (port 4173, or PORT)
 
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,21 +69,51 @@ function send(res, status, body, headers = {}) {
   res.end(body);
 }
 
+/** True when the Host header names this server: 127.0.0.1:<port> or localhost:<port>. */
+export function allowedHost(host, port) {
+  return typeof host === 'string' && (host === `127.0.0.1:${port}` || host.toLowerCase() === `localhost:${port}`);
+}
+
+/** True when file, after resolving symbolic links, is inside folder (also resolved). */
+export async function containedIn(file, folder) {
+  const [real, base] = await Promise.all([realpath(file), realpath(folder)]);
+  return real.startsWith(base + sep);
+}
+
+async function handle(req, res, root) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', { Allow: 'GET, HEAD' });
+  if (!allowedHost(req.headers.host, req.socket.localPort)) return send(res, 421, 'Misdirected request');
+  if (typeof req.url !== 'string' || !req.url.startsWith('/') || req.url.startsWith('//')) return send(res, 400, 'Bad request');
+  let path;
+  try {
+    path = new URL(req.url, 'http://localhost').pathname;
+  } catch {
+    return send(res, 400, 'Bad request');
+  }
+  if (path === '/' || path === '/demo' || path === '/demo/') return send(res, 302, '', { Location: '/demo/index.html' });
+  const file = resolveRequest(path, root);
+  if (!file) return send(res, 404, 'Not found');
+  try {
+    if (!(await containedIn(file, join(root, relative(root, file).split(sep)[0])))) return send(res, 404, 'Not found');
+    const info = await stat(file);
+    if (!info.isFile()) return send(res, 404, 'Not found'); // no directory listings
+    const body = await readFile(file);
+    return send(res, 200, req.method === 'HEAD' ? '' : body, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
+  } catch {
+    return send(res, 404, 'Not found');
+  }
+}
+
 export function createGalleryServer({ root = PACKAGE_DIR } = {}) {
-  return createServer(async (req, res) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', { Allow: 'GET, HEAD' });
-    const path = new URL(req.url, 'http://localhost').pathname;
-    if (path === '/' || path === '/demo' || path === '/demo/') return send(res, 302, '', { Location: '/demo/index.html' });
-    const file = resolveRequest(req.url, root);
-    if (!file) return send(res, 404, 'Not found');
-    try {
-      const info = await stat(file);
-      if (!info.isFile()) return send(res, 404, 'Not found'); // no directory listings
-      const body = await readFile(file);
-      return send(res, 200, req.method === 'HEAD' ? '' : body, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
-    } catch {
-      return send(res, 404, 'Not found');
-    }
+  // The handler never rejects: any unexpected error becomes a 500 (or a closed socket).
+  return createServer((req, res) => {
+    handle(req, res, root).catch(() => {
+      try {
+        if (!res.headersSent) send(res, 500, 'Server error'); else res.destroy();
+      } catch {
+        res.destroy();
+      }
+    });
   });
 }
 

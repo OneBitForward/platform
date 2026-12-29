@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { blankBetween, collectFiles, cssRules, elementBodies, isSystemFile, stripUrls, loadRules, main, PACKAGE_DIR, parseAttributes, validatePaths, validateSource } from '../validate.mjs';
+import { PACKAGE_DIR } from '../scripts/build.mjs';
+import {
+  blankBetween, collectFiles, decodeCssEscapes, elementBodies, isSystemFile, lineOf, lineStarts, loadRules, main, MAX_BYTES,
+  parseAttributes, scanCss, scanScript, startTags, stripUrls, validatePaths, validateSource,
+} from '../validate.mjs';
 
 const rules = loadRules();
 const REPO = resolve(PACKAGE_DIR, '../..');
 const rulesOf = (text, file) => validateSource(text, file, rules).map(f => `${f.line}:${f.rule}`);
 const temps = [];
 after(() => temps.forEach(dir => rmSync(dir, { recursive: true, force: true })));
+
+function tempDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'ob-validate-'));
+  temps.push(dir);
+  return dir;
+}
 
 describe('validator rules', () => {
   it('flags raw colour literals in CSS, HTML and scripts, but not in comments, URLs or ids', () => {
@@ -24,11 +34,34 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf('.a { color: var(--ob-color-text); background: color-mix(in oklch, var(--ob-color-accent) 10%, transparent); }', 'ok.css'), []);
   });
 
+  it('catches the colour forms a regex used to miss', () => {
+    // Hex in JS strings without a leading colon, and inside text.
+    assert.deepEqual(rulesOf("const theme = { brand: '#ff5500', border: '1px solid #ccc' };", 'x.js'), ['1:raw-colour', '1:raw-colour']);
+    // Multi-line template literals, including the part after an expression.
+    assert.deepEqual(rulesOf('const css = `\n  .a {\n    padding: ${p};\n    color: #abcdef;\n  }`;', 'x.js'), ['4:raw-colour']);
+    // "//" inside a string is not a comment.
+    assert.deepEqual(rulesOf("const u = 'https://x.test'; const c = '#123456';", 'x.js'), ['1:raw-colour']);
+    // Declarations directly inside at-rules.
+    assert.deepEqual(rulesOf('@property --x { syntax: "<color>"; initial-value: #fff; inherits: false; }\n@font-face { font-family: X; color: red; }\n@page { background: rgb(0 0 0); }', 'x.css'),
+      ['1:raw-colour', '2:raw-colour', '3:raw-colour']);
+    // CSS escapes in values and property names.
+    assert.deepEqual(rulesOf('.a { color: \\23 fff; }\n.b { colo\\72: red; }', 'x.css'), ['1:raw-colour', '2:raw-colour']);
+    // Named colours, whole words, in colour properties only.
+    assert.deepEqual(rulesOf('.a { color: red }\n.b { border: 1px solid Black }\n.c { box-shadow: 0 0 2px navy }\n.d { fill: white }', 'x.css'),
+      ['1:raw-colour', '2:raw-colour', '3:raw-colour', '4:raw-colour']);
+    assert.deepEqual(rulesOf('.a { color: transparent; background: currentColor; border-color: inherit; outline-color: initial }\n.b { font-family: Tan, serif; grid-area: red }\n.c { color: var(--ob-color-text); border: 1px solid var(--ob-color-border) }', 'x.css'), []);
+    // SVG attributes and SCSS.
+    assert.deepEqual(rulesOf('<svg><path fill="#000"/><path stroke="red"/><path fill="currentColor" stroke="none"/><path style="fill: blue"/></svg>', 'x.svg'), ['1:raw-colour', '1:raw-colour', '1:raw-colour']);
+    assert.equal(validateSource('<svg>\n<path fill="#000"/>\n<path stroke="red"/>\n<path style="fill: blue"/></svg>', 'x.svg', rules).length, 3);
+    assert.deepEqual(rulesOf('$brand: #f50;\n// .a { color: #000 }\n.a { color: $brand; @include tint(rgb(0 0 0)); }', 'x.scss'), ['1:raw-colour', '3:raw-colour']);
+  });
+
   it('flags ob- classes that are not in the manifest', () => {
     assert.deepEqual(rulesOf('.ob-made-up { padding: 0 }\n.ob-card { padding: 0 }', 'x.css'), ['1:unknown-class']);
     assert.deepEqual(rulesOf('<div class="ob-card ob-cardx">\n<div class="product-card">', 'x.html'), ['1:unknown-class']);
     assert.deepEqual(rulesOf("<div className=\"ob-nope\" />\nel.classList.add('ob-other');\nconst k = 'ob-theme';\nconst t = `ob-button--${v}`;", 'x.tsx'),
       ['1:unknown-class', '2:unknown-class']);
+    assert.deepEqual(rulesOf('.ob-\\63 ard { padding: 0 }\n.ob-\\78 { padding: 0 }', 'x.css'), ['2:unknown-class']);
   });
 
   it('flags unknown tokens', () => {
@@ -36,9 +69,24 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf("const s = { color: 'var(--ob-colour-text)' };", 'x.jsx'), ['1:unknown-token']);
   });
 
+  it('fails when a product redefines a design system token', () => {
+    assert.deepEqual(rulesOf(':root { --ob-color-accent: var(--ob-color-text); }\n.a { --brand-gap: 4px; }\n@layer product { .b { --ob-radius-card: 0; } }', 'x.css'),
+      ['1:token-override', '3:token-override']);
+    assert.deepEqual(rulesOf('<div style="--ob-space-gap: 0">x</div>', 'x.html'), ['1:token-override']);
+    assert.deepEqual(rulesOf("el.style.setProperty('--ob-color-accent', v);\nconst s = { '--ob-space-gap': 0 };\nconst v = get('--ob-space-gap');\nconst w = x ? '--ob-a' : '--ob-b';", 'x.js'),
+      ['1:token-override', '2:token-override']);
+  });
+
+  it('flags root attribute values that do not exist, and skips expressions', () => {
+    assert.deepEqual(rulesOf('<html data-character="crisp" data-accent="teal" data-theme="dark">\n<html data-accent="purple">\n<div data-character="Soft">\n<html data-theme="system">', 'x.html'),
+      ['2:root-attribute', '3:root-attribute', '4:root-attribute']);
+    assert.deepEqual(rulesOf('<html data-accent={accent} data-character="soft">', 'x.tsx'), []);
+  });
+
   it('flags underlined links and buttons only', () => {
     assert.deepEqual(rulesOf('a:hover { text-decoration: underline }\n.btn { text-decoration-line: underline }\np { text-decoration: underline }\nnav a { text-decoration: none }', 'x.css'),
       ['1:underline', '2:underline']);
+    assert.deepEqual(rulesOf('a { &:hover { text-decoration: underline } }', 'x.css'), ['1:underline']);
     assert.deepEqual(rulesOf('<a href="#x" style="text-decoration: underline">x</a>\n<span style="text-decoration: underline">x</span>', 'x.html'), ['1:underline']);
     assert.deepEqual(rulesOf("<a href='/x' style={{ textDecoration: 'underline' }}>x</a>", 'x.tsx'), ['1:underline']);
   });
@@ -56,8 +104,37 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf('<div className="ob-table-scroll" role="region" tabIndex={0} aria-label="Data" />', 'x.tsx'), []);
   });
 
-  it('parses CSS rules and attributes', () => {
-    assert.deepEqual(cssRules('@media (x) { .a { color: red } } .b{}').map(r => r.selector), ['.a', '.b']);
+  it('warns on deprecated names without failing', () => {
+    const withDeprecated = { ...rules, deprecated: new Map([['ob-card', 'ob-panel'], ['--ob-space-gap', '--ob-space-row']]) };
+    const findings = validateSource('.ob-card { gap: var(--ob-space-gap) }', 'x.css', withDeprecated);
+    assert.deepEqual(findings.map(f => [f.rule, f.severity]), [['deprecated', 'warning'], ['deprecated', 'warning']]);
+    assert.match(findings[0].message, /use ob-panel|use --ob-space-row/);
+  });
+});
+
+describe('validator scanners', () => {
+  it('scan CSS into preludes and declarations, with at-rule blocks', () => {
+    const { preludes, declarations } = scanCss('@media (x) { .a { color: red } } .b{} @font-face { src: x; }');
+    assert.deepEqual(preludes.map(p => p.text), ['@media (x)', '.a', '.b', '@font-face']);
+    assert.deepEqual(declarations.map(d => [d.property, d.value.trim(), d.context.trim()]), [['color', 'red', '.a'], ['src', 'x', '@font-face']]);
+    assert.deepEqual(scanCss('.a { background: url("x;y") ; color: "a;b" }').declarations.map(d => d.property), ['background', 'color']);
+  });
+
+  it('scan scripts: strings, template parts, nested expressions and comments together', () => {
+    const { code, strings } = scanScript("a('x'); /* '#fff' */ b(`one ${c(`two ${'three'}`)} four`); // 'nope'\n\"5\\\"6\"");
+    assert.deepEqual(strings.map(s => s.value), ['x', 'one ', 'two ', 'three', '', ' four', '5\\"6']);
+    assert.doesNotMatch(code, /#fff|nope/);
+    assert.deepEqual(scanScript('`open ${x').strings.map(s => s.value), ['open ']);
+    assert.deepEqual(scanScript("'unterminated\nnext").strings.map(s => s.value), ['unterminated']);
+  });
+
+  it('decodes CSS escapes and finds lines by binary search', () => {
+    assert.equal(decodeCssEscapes('\\23 fff \\# \\0 \\110000x'), '#fff # \ufffd\u{10ffff}x');
+    const starts = lineStarts('a\nb\n\nc');
+    assert.deepEqual([0, 1, 2, 3, 4, 5].map(o => lineOf(starts, o)), [1, 1, 2, 2, 3, 4]);
+  });
+
+  it('parse attributes', () => {
     const attrs = parseAttributes(' class="a b" disabled data-x=\'1\' onClick={() => go({ a: 1 })}');
     assert.equal(attrs.get('class'), 'a b');
     assert.equal(attrs.get('disabled'), '');
@@ -65,54 +142,110 @@ describe('validator rules', () => {
     assert.ok(attrs.has('onclick'));
   });
 
-  it('handles unterminated comments, spaced end tags and hostile input in linear time', () => {
+  it('keep scanning after an unterminated tag', () => {
+    const tags = [...startTags('<div class="a\n<p class="ob-nope">\n<span>')].map(t => t.tag);
+    assert.deepEqual(tags, ['p', 'span']);
+    assert.deepEqual(rulesOf('<div class="x\n<span class="ob-nope">', 'x.html'), ['2:unknown-class']);
+    assert.deepEqual(rulesOf(`<div title="${'a'.repeat(3000)}\n<span class="ob-nope">`, 'x.html'), ['2:unknown-class']);
+    assert.deepEqual([...startTags('a < b and 1<2 <i>')].map(t => t.tag), ['i']);
+  });
+
+  it('handle unterminated comments and spaced end tags', () => {
     assert.equal(blankBetween('a/*b*/c/*d', '/*', '*/'), 'a     c   ');
     assert.equal(stripUrls('x url( "a)b" ) y URL(c) z url(d'), 'x              y        z      ');
     assert.deepEqual(elementBodies('<scripts>x</scripts><SCRIPT type="module">y</script >', 'script'), [{ offset: 42, content: 'y' }]);
     assert.deepEqual(elementBodies('<script', 'script'), []);
     assert.deepEqual(rulesOf('<script>const a = "#123456";</script >\n<p>#fff</p>', 'x.html'), ['1:raw-colour']);
     assert.deepEqual(rulesOf('<style>.a { color: #000 }</style\n>', 'x.html'), ['1:raw-colour']);
-    const started = performance.now();
-    validateSource('/*'.concat('a/*'.repeat(50000)), 'x.css', rules);
-    validateSource('<!--'.repeat(50000), 'x.html', rules);
-    validateSource('/*'.concat('a/*'.repeat(50000)), 'x.js', rules);
-    validateSource('classList.add(('.repeat(50000), 'x.js', rules);
-    validateSource(`.a { b: ${'url('.repeat(40000)} }`, 'x.css', rules);
-    validateSource(`<div class${' '.repeat(50000)}`, 'x.html', rules);
-    validateSource('<a "'.repeat(20000), 'x.html', rules);
-    validateSource('<a b={'.repeat(20000), 'x.tsx', rules);
-    assert.ok(performance.now() - started < 2000, 'validator must stay fast on hostile input');
   });
 
-  it('ignores unknown file types', () => {
+  it('ignores unknown file types when given text directly', () => {
     assert.deepEqual(validateSource('color: #fff', 'notes.md', rules), []);
+  });
+});
+
+describe('validator performance on hostile input', () => {
+  const MB = 1024 * 1024;
+  const timed = (label, text, file) => {
+    const started = performance.now();
+    validateSource(text, file, rules);
+    const ms = performance.now() - started;
+    assert.ok(ms < 2000, `${label}: ${Math.round(ms)} ms`);
+    return ms;
+  };
+  const cases = [
+    ['CSS ".x{" + "a" x N', `.x{${'a'.repeat(MB)}`, 'x.css'],
+    ['CSS ".x{a:b;" nested x N', '.x{a:b;'.repeat(MB / 7), 'x.css'],
+    ['CSS "{" x N then declarations', `${'.x{'.repeat(MB / 6)}${'a:b;'.repeat(MB / 8)}`, 'x.css'],
+    ['CSS "url(" x N', `.a{b:${'url('.repeat(MB / 4)}}`, 'x.css'],
+    ['CSS escapes', `.a{color:${'\\'.repeat(MB)}}`, 'x.css'],
+    ['CSS many findings', '.a{color:#000}\n'.repeat(MB / 15), 'x.css'],
+    ['SCSS "//" x N', '//'.repeat(MB / 2), 'x.scss'],
+    ['JS unterminated quote', `'${'a'.repeat(MB)}`, 'x.js'],
+    ['JS quotes x N', '"\''.repeat(MB / 2), 'x.js'],
+    ['JS template nesting', '`${'.repeat(MB / 3), 'x.js'],
+    ['JS "/*" x N', '/*'.concat('a/*'.repeat(MB / 3)), 'x.js'],
+    ['JS many findings', "c('#000');\n".repeat(MB / 11), 'x.js'],
+    ['JS classList', 'classList.add(('.repeat(MB / 15), 'x.js'],
+    ['HTML "<a" x N', '<a'.repeat(MB / 2), 'x.html'],
+    ['HTML \'<a "\' x N', '<a "'.repeat(MB / 4), 'x.html'],
+    ['HTML "<!--" x N', '<!--'.repeat(MB / 4), 'x.html'],
+    ['HTML long attribute', `<div class${' '.repeat(MB)}`, 'x.html'],
+    ['HTML many findings', '<div class="ob-nope"></div>\n'.repeat(MB / 28), 'x.html'],
+    ['TSX "<a b={" x N', '<a b={'.repeat(MB / 6), 'x.tsx'],
+  ];
+  for (const [label, text, file] of cases) it(label, () => { timed(label, text, file); });
+
+  it('refuses a file over 2 MB', () => {
+    assert.throws(() => validateSource('a'.repeat(MAX_BYTES + 1), 'x.css', rules), /larger than 2 MB/);
   });
 });
 
 describe('validator files and command', () => {
   function fixture() {
-    const dir = mkdtempSync(join(tmpdir(), 'ob-validate-'));
-    temps.push(dir);
+    const dir = tempDir();
     mkdirSync(join(dir, 'src'));
     mkdirSync(join(dir, 'node_modules', 'lib'), { recursive: true });
+    mkdirSync(join(dir, 'dist'));
     writeFileSync(join(dir, 'src', 'app.css'), '.a { color: #000; }\n');
     writeFileSync(join(dir, 'src', 'app.test.js'), "const c = '#000';\n");
     writeFileSync(join(dir, 'src', 'notes.md'), '#000\n');
+    writeFileSync(join(dir, 'src', 'logo.svg'), '<svg><path fill="#000"/></svg>\n');
+    writeFileSync(join(dir, 'dist', 'out.css'), '.a { color: #000; }\n');
     writeFileSync(join(dir, 'node_modules', 'lib', 'x.css'), '.a { color: #000; }\n');
     return dir;
   }
 
-  it('walks folders, skipping dependencies, tests and the design system itself', () => {
+  it('walks folders, skipping dependencies, tests and the design system itself, but not product dist folders', () => {
     const dir = fixture();
-    assert.deepEqual(collectFiles([dir]).map(f => f.slice(dir.length)), ['/src/app.css']);
-    assert.equal(isSystemFile(join(PACKAGE_DIR, 'dist/design-system.css')), true);
-    assert.equal(isSystemFile(join(PACKAGE_DIR, 'demo/index.html')), false);
-    assert.equal(isSystemFile(join(REPO, 'products/x.css')), false);
-    assert.deepEqual(validatePaths([join(PACKAGE_DIR, 'dist')]), []);
+    assert.deepEqual(collectFiles([dir]).files.map(f => f.slice(dir.length)), ['/dist/out.css', '/src/app.css', '/src/logo.svg']);
+    assert.equal(isSystemFile(join(PACKAGE_DIR, 'dist/design-system.css'), PACKAGE_DIR), true);
+    assert.equal(isSystemFile(join(PACKAGE_DIR, 'demo/index.html'), PACKAGE_DIR), false);
+    assert.equal(isSystemFile(join(REPO, 'products/x.css'), PACKAGE_DIR), false);
+    assert.deepEqual(validatePaths([join(PACKAGE_DIR, 'dist')]).findings, []);
+  });
+
+  it('does not follow symbolic links', () => {
+    const dir = fixture();
+    const outside = tempDir();
+    writeFileSync(join(outside, 'secret.css'), '.a { color: #000; }\n');
+    symlinkSync(outside, join(dir, 'linked'));
+    symlinkSync(join(outside, 'secret.css'), join(dir, 'src', 'link.css'));
+    const { files, notes } = collectFiles([dir]);
+    assert.ok(files.every(f => !f.includes('secret') && !f.endsWith('link.css')));
+    assert.equal(notes.length, 2);
+    assert.match(notes[0], /symbolic link/);
+  });
+
+  it('refuses explicitly named unsupported files and files over 2 MB', () => {
+    const dir = fixture();
+    assert.throws(() => collectFiles([join(dir, 'src', 'notes.md')]), /unsupported file type/);
+    writeFileSync(join(dir, 'big.css'), 'a'.repeat(MAX_BYTES + 1));
+    assert.throws(() => collectFiles([join(dir, 'big.css')]), /larger than 2 MB/);
   });
 
   it('passes on this repository: products and the gallery', () => {
-    assert.deepEqual(validatePaths([join(REPO, 'products'), join(PACKAGE_DIR, 'demo')]), []);
+    assert.deepEqual(validatePaths([join(REPO, 'products'), join(PACKAGE_DIR, 'demo')]).findings, []);
   });
 
   it('exits 1 with file:line output, 0 when clean, 2 on bad input', () => {
@@ -126,7 +259,29 @@ describe('validator files and command', () => {
     assert.match(logs.at(-1), /passed/);
     assert.equal(main([], io), 2);
     assert.equal(main(['--help'], io), 0);
+    assert.match(logs.at(-1), /not a security control/);
     assert.equal(main(['does-not-exist'], io), 2);
     assert.match(errors.at(-1), /^validate: /);
+    assert.equal(main(['src/notes.md'], io), 2);
+    assert.match(errors.at(-1), /unsupported file type/);
+    writeFileSync(join(dir, 'big.css'), 'a'.repeat(MAX_BYTES + 1));
+    assert.equal(main(['big.css'], io), 2);
+    assert.match(errors.at(-1), /larger than 2 MB/);
+  });
+
+  it('prints notes and warnings without failing', () => {
+    const dir = fixture();
+    writeFileSync(join(dir, 'ok.css'), '.ob-card { gap: var(--ob-space-gap) }\n');
+    symlinkSync(join(dir, 'ok.css'), join(dir, 'link.css'));
+    const errors = [];
+    const logs = [];
+    const deprecatedRules = { ...rules, deprecated: new Map([['ob-card', 'ob-panel']]) };
+    assert.equal(main(['ok.css', 'link.css'], { log: m => logs.push(m), error: m => errors.push(m), cwd: dir, rules: deprecatedRules }), 0);
+    assert.match(errors[0], /^ok\.css:1: warning deprecated: ob-card is deprecated; use ob-panel\./);
+    assert.match(logs[0], /^note: skipped symbolic link/);
+  });
+
+  it('reports a missing rules file', () => {
+    assert.throws(() => loadRules(tempDir()), /validate-rules\.json not found/);
   });
 });

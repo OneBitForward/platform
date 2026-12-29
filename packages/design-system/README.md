@@ -46,19 +46,47 @@ setThemePreference('dark'); // 'light', 'dark' or 'system'
 3. Write HTML with the `ob-` classes from the agent guide.
 4. Run the validator on your product folder.
 
-The CSS uses cascade layers. Your own CSS is unlayered, so it always wins without `!important`.
+### Where product CSS goes
+
+The CSS declares `@layer reset, tokens, base, components, utilities, product;`. Write product CSS inside the last layer. It wins over every system layer without `!important`:
+
+```css
+@layer product {
+  .recipe-card__meta { color: var(--ob-color-text-secondary); }
+}
+```
+
+Unlayered CSS beats every layer. Use it only for a deliberate, commented override.
+
+Products never redefine `--ob-*` tokens, and the validator fails if they do. This is deliberate. A new accent, character or token is a platform change made in this package, so every product stays on the same contract.
+
+A new kind of setting, such as density, would be a new scope kind in the tokens with its own data attribute (for example `data-density`). It would not be folded into the characters.
 
 Server-rendered apps can use the escaping renderers in `html.mjs`:
 
 ```js
-import { button, textField, selectField, statusBadge } from '@onebitforward/design-system';
+import { button, textField, selectField, statusBadge } from '@onebitforward/design-system/html';
 
 const title = textField({ id: 'title', name: 'title', label: 'Title', hint: 'Keep it short', required: true });
 const save = button('Save', { submit: true });
 const state = statusBadge('Passing', 'success');
 ```
 
-Also available: `textArea`, `checkbox`, `radio`, `switchControl` and `icon`. Every label and value is escaped. Variants and states are checked against fixed lists.
+Also available: `textArea`, `checkbox`, `radio`, `switchControl` and `icon`. Every label and value is escaped. Variants and states are checked against fixed lists. Only the options object's own properties are read: unknown keys are ignored, and a polluted `Object.prototype` cannot add attributes.
+
+### Entry points
+
+| Import | What it is |
+| --- | --- |
+| `@onebitforward/design-system/html` | The server-side HTML renderers |
+| `@onebitforward/design-system/theme` | Light, dark and system preference |
+| `@onebitforward/design-system/validate` | The validator |
+| `@onebitforward/design-system/tokens.json` | Every token with its resolved value |
+| `@onebitforward/design-system/manifest` | The component manifest |
+| `@onebitforward/design-system/design-system.css` | The stylesheet (also `tokens.css` and `components.css`) |
+| `@onebitforward/design-system` | A small index: `VERSION` plus the `html` and `theme` exports |
+
+The root index is deliberately small and framework-free. Nothing React-specific is exported yet. Framework components will get their own entry point, such as `./react`.
 
 ## Rules for agents
 
@@ -70,7 +98,38 @@ Then check your work:
 node packages/design-system/validate.mjs products/<name>
 ```
 
-The validator fails on raw colours, unknown `ob-` classes or tokens, underlined links or buttons, hand-made select arrows and components missing required attributes. It prints `file:line` for each problem.
+The validator prints `file:line` for each problem. It exits with:
+
+- 1 when it finds problems.
+- 2 on bad input: no paths, a missing path, a named file of an unsupported type, or a file over 2 MB.
+
+The validator is a conformance lint that catches mistakes. It is not a security control, and passing it does not make untrusted code safe.
+
+**What it detects:**
+
+- **Raw colours:**
+  - hex colours, including inside JS strings, template literals and CSS escapes;
+  - colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`);
+  - CSS named colours used as whole-word values of colour properties and of SVG `fill` and `stroke`. `transparent`, `currentColor`, `inherit` and the other keywords are allowed;
+  - colours inside at-rule blocks such as `@font-face`, `@property` and `@page`.
+- **Unknown `ob-` classes** and unknown `--ob-*` tokens.
+- **Redefined tokens:** any `--ob-*` token a product redefines, in CSS, `style` attributes, `setProperty` or style objects.
+- **Underlined links or buttons.**
+- **Hand-made select arrows.**
+- **Missing attributes:** components without the attributes they require.
+- **Bad root attributes:** `data-character`, `data-accent` and `data-theme` values that do not exist.
+- **Deprecated names:** these print a warning and do not fail.
+
+**What it does not detect:**
+
+- colours built at run time (concatenated strings, numbers passed to canvas);
+- classes added through variables;
+- CSS-in-JS objects other than inline JSX `style`;
+- regular expression literals that contain quotes.
+
+**Files it reads:** `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. It never follows symbolic links; it skips them with a note. It skips `node_modules`, dotfolders, test files and the design system package itself, except its gallery. A product's own `dist` or `build` folder is checked.
+
+**Vendoring:** `dist/validate.mjs` and `dist/validate-rules.json` work on their own. Copy `dist/` into another repository and run `node <copy>/validate.mjs <paths>`.
 
 ## The gallery
 
@@ -91,7 +150,19 @@ npm run design-system:build   # regenerate dist/ and the gallery
 npm run design-system:check   # fail if dist/ is stale
 ```
 
-Commit `dist/` with your change. The build is deterministic, and a test fails when the committed output is stale. Tests also check contrast for every accent and mode, that the CSS and the manifest list the same classes, and that every component is in the gallery.
+Commit `dist/` with your change. `dist/`, `demo/index.html` and `demo/foundations.css` are generated (marked in `.gitattributes`). On a merge conflict in them, rebuild instead of resolving by hand. The build is deterministic, and a test fails when the committed output is stale. Tests also check contrast for every accent and mode, that the CSS and the manifest list the same classes, and that every component is in the gallery.
+
+### Versions and the public names
+
+`package.json` carries the version, and every generated file prints it in its header. The manifest has a `schemaVersion`.
+
+[`api-baseline.json`](api-baseline.json) lists every public `--ob-*` token and `ob-` class, and a test fails when one disappears. To remove a name:
+
+1. Move it to `deprecated` with its replacement.
+2. Keep it working as an alias for at least one minor release. The validator warns wherever it is still used.
+3. Record the removal under **Breaking** in [`CHANGELOG.md`](CHANGELOG.md).
+
+New names are added to the baseline in the same change.
 
 ## Fonts
 

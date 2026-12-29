@@ -83,6 +83,7 @@
     }, function () { /* clipboard refused: nothing to do */ });
   }
 
+  // ARIA tabs: the selected tab shows its panel (aria-controls) and hides the others.
   function selectTab(tab) {
     var list = tab.closest('[role="tablist"]');
     var tabs = list.querySelectorAll('[role="tab"]');
@@ -90,9 +91,13 @@
       var on = tabs[i] === tab;
       tabs[i].setAttribute('aria-selected', String(on));
       tabs[i].tabIndex = on ? 0 : -1;
+      var panel = document.getElementById(tabs[i].getAttribute('aria-controls') || '');
+      if (panel) panel.hidden = !on;
     }
     tab.focus();
   }
+
+  var TAB_KEYS = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' };
 
   document.addEventListener('DOMContentLoaded', function () {
     apply();
@@ -129,9 +134,10 @@
         for (var t = 0; t < tips.length; t++) tips[t].classList.add('ob-tooltip--dismissed');
       }
       var tab = event.target.closest && event.target.closest('[role="tab"]');
-      if (tab && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      var move = tab ? TAB_KEYS[event.key] : undefined;
+      if (move !== undefined && Object.prototype.hasOwnProperty.call(TAB_KEYS, event.key)) {
         var tabs = Array.prototype.filter.call(tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]'), function (x) { return !x.disabled; });
-        var index = tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1);
+        var index = move === 'first' ? 0 : move === 'last' ? tabs.length - 1 : tabs.indexOf(tab) + move;
         selectTab(tabs[(index + tabs.length) % tabs.length]);
         event.preventDefault();
       }

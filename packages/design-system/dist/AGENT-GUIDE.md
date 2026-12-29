@@ -36,7 +36,19 @@ Characters: `crisp`, `soft`, `editorial` (default `crisp`). Accents: `ember`, `b
 </body>
 ```
 
-Serve the files from your own origin. The CSS has no `@import` and no external URLs. Your unlayered CSS wins over the system's cascade layers, so you never need `!important`.
+Serve the files from your own origin. The CSS has no `@import` and no external URLs.
+
+## Where product CSS goes
+
+The system declares `@layer reset, tokens, base, components, utilities, product;` Write product CSS inside the last layer, so it wins over every system layer without `!important`:
+
+```css
+@layer product {
+  .recipe-card__meta { color: var(--ob-color-text-secondary); }
+}
+```
+
+Unlayered CSS beats every layer; use it only for a deliberate, commented override. Products never redefine `--ob-*` tokens (the validator fails on it). A new accent, character or token is a platform change made here, on purpose: that keeps every product on the same contract.
 
 ## Light, dark and system
 
@@ -607,7 +619,7 @@ Shell with sidebar:
 ```
 
 ### Tabs
-Switch between views of the same thing. Needs the ARIA tabs pattern: arrow keys move between tabs (the React component will provide it).
+Switch between views of the same thing. Uses the ARIA tabs pattern: only the selected panel is shown, Left and Right move between tabs, Home and End jump to the first and last. The gallery script is a working reference.
 
 - Classes: `ob-tabs`, `ob-tabs__tab`, `ob-tabs__panel`
 - Required: an element with `ob-tabs` needs `role`
@@ -622,6 +634,8 @@ Default:
   <button type="button" class="ob-tabs__tab" role="tab" id="tab-notes" aria-selected="false" aria-controls="panel-notes" tabindex="-1" disabled>Notes</button>
 </div>
 <div class="ob-tabs__panel" role="tabpanel" id="panel-ingredients" aria-labelledby="tab-ingredients">Two cups of rice, one block of tofu.</div>
+<div class="ob-tabs__panel" role="tabpanel" id="panel-method" aria-labelledby="tab-method" hidden>Press the tofu, then fry it until golden.</div>
+<div class="ob-tabs__panel" role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" hidden>No notes yet.</div>
 ```
 
 ### Dialog
@@ -848,6 +862,14 @@ Cluster and stack:
 ## Icons
 
 Stroke icons in `dist/icons.svg`, drawn in the current text colour. Reference them as `#ob-icon-<name>`: `mark`, `pass`, `warn`, `fail`, `info`, `chevron`, `check`, `close`, `copy`, `search`, `plus`, `external`, `menu`, `sun`, `moon`, `monitor`.
+
+## What the validator checks
+
+`validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.
+
+Detected: hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
+
+Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused and symbolic links are skipped.
 
 ## Never do this
 

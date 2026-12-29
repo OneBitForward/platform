@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createGalleryServer, CSP, main, PACKAGE_DIR, resolveRequest } from '../scripts/gallery.mjs';
+import { allowedHost, createGalleryServer, CSP, main, PACKAGE_DIR, resolveRequest } from '../scripts/gallery.mjs';
 
 let server;
 let port;
@@ -19,6 +22,18 @@ function get(path, method = 'GET') {
     req.end();
   });
 }
+
+// A raw HTTP/1.1 request over a socket: exact request line and headers. Resolves with the status code.
+function raw(text, toPort = port) {
+  return new Promise((resolvePromise, reject) => {
+    const socket = connect(toPort, '127.0.0.1', () => socket.write(text));
+    let data = '';
+    socket.on('data', chunk => { data += chunk; });
+    socket.on('end', () => resolvePromise(Number(/^HTTP\/1\.[01] (\d{3})/.exec(data)?.[1] ?? 0)));
+    socket.on('error', reject);
+  });
+}
+const line = (target, host = `127.0.0.1:${port}`) => `GET ${target} HTTP/1.1\r\n${host === null ? '' : `Host: ${host}\r\n`}Connection: close\r\n\r\n`;
 
 before(async () => {
   server = createGalleryServer();
@@ -81,5 +96,70 @@ describe('gallery server', () => {
     assert.equal(started.address().address, '127.0.0.1');
     assert.match(lines[0], /^Design system gallery: http:\/\/127\.0\.0\.1:\d+\/demo\/index\.html$/);
     await new Promise(r => started.close(r));
+  });
+
+  it('answers 400 to request targets URL parsing rejects, and keeps serving', async () => {
+    for (const target of ['//', '//evil.test/demo/index.html', '///demo/index.html', 'http://evil.test/demo/index.html', '*']) {
+      assert.equal(await raw(line(target)), 400, target);
+    }
+    assert.equal((await get('/demo/index.html')).status, 200);
+  });
+
+  it('refuses requests for another host (DNS rebinding) with 421', async () => {
+    assert.equal(await raw(line('/demo/index.html', `evil.test:${port}`)), 421);
+    assert.equal(await raw(line('/demo/index.html', '127.0.0.1:1')), 421);
+    assert.equal(await raw(line('/demo/index.html', '127.0.0.1')), 421);
+    assert.equal(await raw(line('/demo/index.html', `127.0.0.1:${port}.evil.test`)), 421);
+    assert.equal(await raw(`GET /demo/index.html HTTP/1.0\r\n\r\n`), 421);
+    assert.equal(await raw(line('/demo/index.html', `localhost:${port}`)), 200);
+    assert.equal(await raw(line('/demo/index.html', `LocalHost:${port}`)), 200);
+    assert.equal(allowedHost(undefined, 80), false);
+    assert.equal(allowedHost(['127.0.0.1:80'], 80), false);
+  });
+
+  it('refuses files that a symbolic link places outside the served folders', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ob-gallery-'));
+    const outside = mkdtempSync(join(tmpdir(), 'ob-outside-'));
+    try {
+      mkdirSync(join(root, 'demo'));
+      writeFileSync(join(root, 'demo', 'ok.html'), 'ok');
+      writeFileSync(join(outside, 'secret.txt'), 'secret');
+      symlinkSync(join(outside, 'secret.txt'), join(root, 'demo', 'leak.txt'));
+      symlinkSync(outside, join(root, 'demo', 'dir'));
+      const other = createGalleryServer({ root });
+      await new Promise(r => other.listen(0, '127.0.0.1', r));
+      const otherPort = other.address().port;
+      try {
+        assert.equal(await raw(line('/demo/ok.html', `127.0.0.1:${otherPort}`), otherPort), 200);
+        assert.equal(await raw(line('/demo/leak.txt', `127.0.0.1:${otherPort}`), otherPort), 404);
+        assert.equal(await raw(line('/demo/dir/secret.txt', `127.0.0.1:${otherPort}`), otherPort), 404);
+      } finally {
+        await new Promise(r => other.close(r));
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('never rejects, even when writing the response throws', async () => {
+    const rejections = [];
+    const onRejection = reason => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      let destroyed = 0;
+      const res = { headersSent: false, writeHead() { throw new Error('boom'); }, end() {}, destroy() { destroyed += 1; } };
+      const req = { method: 'GET', url: '/demo/index.html', headers: { host: '127.0.0.1:1' }, socket: { localPort: 1 } };
+      server.emit('request', req, res);
+      await new Promise(r => setTimeout(r, 50));
+      assert.equal(destroyed, 1);
+      const sent = { headersSent: true, writeHead() {}, end() {}, destroy() { destroyed += 1; } };
+      server.emit('request', { ...req, get method() { throw new Error('bad request object'); } }, sent);
+      await new Promise(r => setTimeout(r, 20));
+      assert.equal(destroyed, 2);
+      assert.deepEqual(rejections, []);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
   });
 });

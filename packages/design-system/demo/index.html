@@ -1155,7 +1155,7 @@
 </section>
 <section class="demo-section" id="component-tabs" data-component="tabs">
   <h2>Tabs</h2>
-  <p class="demo-lead">Switch between views of the same thing. Needs the ARIA tabs pattern: arrow keys move between tabs (the React component will provide it).</p>
+  <p class="demo-lead">Switch between views of the same thing. Uses the ARIA tabs pattern: only the selected panel is shown, Left and Right move between tabs, Home and End jump to the first and last. The gallery script is a working reference.</p>
   <p class="demo-classes"><code>ob-tabs</code> <code>ob-tabs__tab</code> <code>ob-tabs__panel</code></p>
   <div class="demo-examples">
     <div class="demo-example" data-component="tabs" data-variant="default">
@@ -1167,6 +1167,8 @@
           <button type="button" class="ob-tabs__tab" role="tab" id="tab-notes" aria-selected="false" aria-controls="panel-notes" tabindex="-1" disabled>Notes</button>
         </div>
         <div class="ob-tabs__panel" role="tabpanel" id="panel-ingredients" aria-labelledby="tab-ingredients">Two cups of rice, one block of tofu.</div>
+        <div class="ob-tabs__panel" role="tabpanel" id="panel-method" aria-labelledby="tab-method" hidden>Press the tofu, then fry it until golden.</div>
+        <div class="ob-tabs__panel" role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" hidden>No notes yet.</div>
       </div>
       <details class="demo-example__source">
         <summary>HTML</summary>
@@ -1177,7 +1179,9 @@
       &lt;button type=&quot;button&quot; class=&quot;ob-tabs__tab&quot; role=&quot;tab&quot; id=&quot;tab-method&quot; aria-selected=&quot;false&quot; aria-controls=&quot;panel-method&quot; tabindex=&quot;-1&quot;&gt;Method&lt;/button&gt;
       &lt;button type=&quot;button&quot; class=&quot;ob-tabs__tab&quot; role=&quot;tab&quot; id=&quot;tab-notes&quot; aria-selected=&quot;false&quot; aria-controls=&quot;panel-notes&quot; tabindex=&quot;-1&quot; disabled&gt;Notes&lt;/button&gt;
     &lt;/div&gt;
-    &lt;div class=&quot;ob-tabs__panel&quot; role=&quot;tabpanel&quot; id=&quot;panel-ingredients&quot; aria-labelledby=&quot;tab-ingredients&quot;&gt;Two cups of rice, one block of tofu.&lt;/div&gt;</code></pre>
+    &lt;div class=&quot;ob-tabs__panel&quot; role=&quot;tabpanel&quot; id=&quot;panel-ingredients&quot; aria-labelledby=&quot;tab-ingredients&quot;&gt;Two cups of rice, one block of tofu.&lt;/div&gt;
+    &lt;div class=&quot;ob-tabs__panel&quot; role=&quot;tabpanel&quot; id=&quot;panel-method&quot; aria-labelledby=&quot;tab-method&quot; hidden&gt;Press the tofu, then fry it until golden.&lt;/div&gt;
+    &lt;div class=&quot;ob-tabs__panel&quot; role=&quot;tabpanel&quot; id=&quot;panel-notes&quot; aria-labelledby=&quot;tab-notes&quot; hidden&gt;No notes yet.&lt;/div&gt;</code></pre>
         </div>
       </details>
     </div>
