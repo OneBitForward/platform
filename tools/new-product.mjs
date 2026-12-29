@@ -177,9 +177,17 @@ function sleep(ms) {
  * Writes the lockfile through an exclusively created temporary file and a rename. If the rename fails, the
  * temporary file is removed; a temporary file that already existed (not ours) is left alone.
  */
-export function writeLockfile(lockPath, lock, { rename = renameSync } = {}) {
+export function writeLockfile(lockPath, lock, { rename = renameSync, write = writeFileSync } = {}) {
   const tmp = `${lockPath}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(lock, null, 2)}\n`, { flag: 'wx' });
+  const fd = openSync(tmp, 'wx'); // fails, leaving it alone, if the file is not ours
+  try {
+    write(fd, `${JSON.stringify(lock, null, 2)}\n`);
+    closeSync(fd);
+  } catch (e) {
+    try { closeSync(fd); } catch { /* already closed */ }
+    rmSync(tmp, { force: true });
+    throw e;
+  }
   try {
     rename(tmp, lockPath);
   } catch (e) {

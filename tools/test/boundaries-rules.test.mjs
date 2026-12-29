@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, specifierCharProblem, specifierShapeProblem, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
+import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, specifierCharProblem, specifierShapeProblem, MAX_SPECIFIER, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
 import { baseRepo, cleanup, linearBudget, SCRIPTS, TURBO } from './helpers.mjs';
 
 after(cleanup);
@@ -231,6 +231,53 @@ describe('one specifier character policy (round 6, A)', () => {
     expectRule(withFile(css, 'a{b:url(../../../b/x.png)}'), css, 'outside-project');
     expectRule(withFile(js, "import '../../../b/src/index.mjs';\n"), js, 'outside-project');
     clean(withFile(css, 'a{b:url(./x/y.png);c:url("@/z.png");d:url(../c.png)}'));
+  });
+});
+
+describe('final round: suffixes on names, long specifiers, @ paths in CSS and markup, quoted scripts', () => {
+  const has = (root, file, rule) => {
+    const got = checkRepo(root).problems.filter(p => p.file === file).map(p => p.rule);
+    assert.ok(got.includes(rule), `${file}: ${JSON.stringify(got)} should include ${rule}`);
+  };
+  it('a ? or # on a package name or #name fails in every kind', () => {
+    const js = 'products/a/src/m.mjs';
+    for (const src of ["import '@x/b?x';\n", "import '@x/b#x';\n", "import '@x/b?';\n", "await import('@x/b?x');\n", "import.meta.resolve('@x/b?x');\n", "import '@x/ui/button?x';\n", "import '#a?x';\n", "import 'react?x';\n"]) {
+      has(withFile(js, src), js, 'non-literal-import');
+    }
+    has(withFile('products/a/src/m.cjs', "require('@x/b?x');\n"), 'products/a/src/m.cjs', 'non-literal-import');
+    for (const src of ['@import "@x/b?x";', '@import "@x/ui/x.css?x";', 'a{b:url("@x/b?x")}', 'a{b:url(x.png?v=1)}']) has(withFile('products/a/src/s.css', src), 'products/a/src/s.css', 'non-literal-import');
+    clean(withFile(js, "import s from './ok.css?raw';\nimport t from '../src/ok.css#x';\n", { 'products/a/src/ok.css': '.o{}\n' }));
+    clean(withFile('products/a/src/s.css', 'a{b:url(./x.png?v=1);c:url(./i.svg#m);d:url(#m)}'));
+    assert.equal(specifierShapeProblem('#top', 'asset'), null);
+  });
+  it('a specifier longer than 2048 characters fails, and a 2 MB ../ chain is linear', () => {
+    assert.equal(specifierShapeProblem(`./${'a'.repeat(MAX_SPECIFIER)}`, 'import')?.rule, 'non-literal-import');
+    const big = `${'../'.repeat(700000)}x`;
+    linearBudget();
+    const start = performance.now();
+    for (const opts of [{}, { trailingSlash: true }]) specifierShapeProblem(big.slice(0, MAX_SPECIFIER), 'import', opts);
+    const n = 2 * (1 << 20);
+    const segments = `${'../'.repeat(n / 3)}x`;
+    // The length cap answers first; without it the index loop is still linear.
+    specifierShapeProblem(segments, 'import');
+    assert.ok(performance.now() - start < linearBudget());
+    has(withFile('products/a/src/m.mjs', `import '${'../'.repeat(800)}x';\n`), 'products/a/src/m.mjs', 'non-literal-import');
+  });
+  it('@scope paths in url(), file functions and markup are packages too', () => {
+    const css = 'products/a/src/s.css';
+    has(withFile(css, 'a{b:url("@x/b/x.css")}'), css, 'product-to-product');
+    has(withFile(css, 'a{b:image-set("@x/b/x.png" 1x)}'), css, 'product-to-product');
+    has(withFile(css, 'a{b:url("@x/ui/src/internal.mjs")}'), css, 'deep-import');
+    has(withFile(css, 'a{b:url("@other/pkg/x.png")}'), css, 'undeclared-dependency');
+    has(withFile('products/a/index.html', '<img src="@x/b/x.png">\n'), 'products/a/index.html', 'product-to-product');
+    has(withFile(css, '@import "@other/pkg/x.css";'), css, 'undeclared-dependency');
+    clean(withFile(css, 'a{b:url("@x/ui/icons/a.svg");c:url("./@local/x.png")}'));
+  });
+  it('quotes and backslashes cannot hide a script escape', () => {
+    for (const cmd of ['node .\\./b/x.mjs', "node .''./b/x.mjs", 'node ."".b', 'node "/"etc', "node '$'HOME"]) {
+      const got = checkRepo(baseRepo({ 'products/a/package.json': pkgA({ scripts: { ...SCRIPTS, build: cmd } }) })).problems;
+      assert.ok(got.some(p => p.rule === 'conformance' && /reaches outside the project/.test(p.message)), cmd);
+    }
   });
 });
 

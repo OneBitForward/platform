@@ -183,6 +183,9 @@ describe('new-product: in a copy of the repository', () => {
     writeFileSync(`${lockPath}.${process.pid}.tmp`, 'theirs');
     assert.throws(() => writeLockfile(lockPath, { a: 1 }), /EEXIST/);
     assert.equal(readFileSync(`${lockPath}.${process.pid}.tmp`, 'utf8'), 'theirs');
+    rmSync(`${lockPath}.${process.pid}.tmp`);
+    assert.throws(() => writeLockfile(lockPath, { a: 1 }, { write: () => { throw new Error('disk full'); } }), /disk full/);
+    assert.equal(existsSync(`${lockPath}.${process.pid}.tmp`), false, 'a temporary file this run created is removed when its write fails');
     writeLockfile(join(dir, 'other.json'), { a: 1 });
     assert.equal(readFileSync(join(dir, 'other.json'), 'utf8'), '{\n  "a": 1\n}\n');
   });

@@ -19,7 +19,8 @@
 // --affected runs the task only for projects changed since the merge-base with origin/main, and their
 // dependents. docs/ and Markdown files outside every project affect nothing. It runs every project, and
 // says why, when the answer could be wrong: the clone is shallow, origin/main is missing, there is no
-// merge-base, or another file outside every project changed (root config, lockfile, tools and so on).
+// merge-base, another file outside every project changed (root config, lockfile, tools and so on), or a
+// project has uncommitted or untracked changes (turbo compares commits only).
 // --filter <package> runs the task for one workspace package (and what it depends on).
 // --force ignores cache hits and rewrites the local cache (--cache=local:w), for release builds.
 
@@ -145,6 +146,12 @@ export function planAffected(root, git = defaultGit(root)) {
     const shown = outside.slice(0, 3).join(', ') + (outside.length > 3 ? `, and ${outside.length - 3} more` : '');
     return { mode: 'full', reason: `files outside every project changed (${shown})` };
   }
+  // turbo --affected compares commits: a change in the working tree (staged, unstaged or untracked) inside a
+  // project could be missed, so then every project runs.
+  const status = run(['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  if (status === null) return { mode: 'full', reason: 'git could not list the working tree changes' };
+  const dirty = status.split('\0').filter(Boolean).map(t => (/^.. /.test(t) ? t.slice(3) : t)).filter(inProject);
+  if (dirty.length) return { mode: 'full', reason: `uncommitted or untracked changes inside a project (${dirty[0]}${dirty.length > 1 ? `, and ${dirty.length - 1} more` : ''}); turbo --affected compares commits only` };
   const projectFiles = changed.filter(inProject).length;
   return projectFiles ? { mode: 'affected', base, changed: projectFiles } : { mode: 'none', base };
 }

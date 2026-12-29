@@ -156,7 +156,7 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 **Paths and loaders**
 
-- Every specifier of every kind (JS, CSS, markup, `package.json` targets, tsconfig paths) must be in normal form before any other rule (`non-literal-import`). After one optional `?query` or `#fragment`, its `/`-separated segments are: a relative path (one leading `.`, or any number of leading `..`, then clean segments only), a bare or package name (clean segments only), a `#name` (clean segments), or a site-root path (`/` then clean segments). A clean segment is not empty, `.` or `..`. So `x/../../products/b`, `./a/../b`, `a//b` and `./.` fail. In markup, one trailing `/` is allowed (a link to a directory index, `href="../"`); elsewhere it fails. Module specifiers (`import`, `require`, `import()`, `import.meta.resolve`, `require.resolve`) take no scheme but `node:` with clean segments (`url-import`; `file:` is `outside-project`).
+- Every specifier of every kind (JS, CSS, markup, `package.json` targets, tsconfig paths) must be in normal form before any other rule (`non-literal-import`). After one optional `?query` or `#fragment`, its `/`-separated segments are: a relative path (one leading `.`, or any number of leading `..`, then clean segments only), a bare or package name (clean segments only), a `#name` (clean segments), or a site-root path (`/` then clean segments). A clean segment is not empty, `.` or `..`. So `x/../../products/b`, `./a/../b`, `a//b` and `./.` fail. A `?query` or `#fragment` is allowed only on a relative or site-root path: on a package name or `#name` (`@x/b?x`, `react#y`, `a.png?v=1`) it fails, because bundlers drop it and resolve the name. Write `./a.png?v=1`. A specifier longer than 2048 characters fails. In CSS and markup, an `@scope/name/…` path is read as a package as well (bundlers fall back to `node_modules`): a workspace package is checked as one, and any other must be a declared dependency (`undeclared-dependency`). In markup, one trailing `/` is allowed (a link to a directory index, `href="../"`); elsewhere it fails. Module specifiers (`import`, `require`, `import()`, `import.meta.resolve`, `require.resolve`) take no scheme but `node:` with clean segments (`url-import`; `file:` is `outside-project`).
 
 - One character policy for every specifier the check reads: JS imports, `require()`, `new URL(…, import.meta.url)`, workers and worklets, CSS `@import`, `url()` and file functions, markup URL attributes, `package.json` `exports`/`imports`/`main`/… targets and tsconfig paths. After the language's own decoding (CSS escapes, JS string escapes), a specifier may hold only `A-Z a-z 0-9 . _ - / @ # ? = + ,`, with `:` only after a known scheme (`node:`, `http:`, `https:`, `data:`, `blob:`, `file:`, `mailto:`, `tel:`) and `*` only in patterns (`exports`, `imports`, tsconfig, `import.meta.glob`). Anything else fails (`non-literal-import`): a backslash (a `/` to browsers), whitespace and control characters (stripped by browsers), `%` (percent-encoded `..`), `~` (a bundler package prefix), `& ; [ ] { } * ! $ |`, quotes and non-ASCII. So a `data:` URL with markup or `%`, or a URL with `&`, fails too. Relative specifiers must stay in the project under every reading: as a browser resolves a URL against the file (`new URL(spec, file)`, `?query` and `#fragment` dropped), and as Node's CommonJS resolver, esbuild and tsc join it as a path (where `?` and `#` are filename characters). A `/` after the first `?` or `#` fails (`non-literal-import`); `./a.css?raw` and `#internal/x` pass.
 - In scripts (`.js`, `.mjs`, `.cjs`, `.ts` and the rest), no specifier of any kind may start with `/` (a site-root, protocol-relative or filesystem path) or use `file:`, `blob:`, `javascript:` or `vbscript:` (`outside-project`); `data:` fails for workers and URLs (`outside-project`) and imports (`url-import`). A prototype page loads `/ds/` files with `<script src>`, not from a script. `new URL(literal, base)` is read only with `import.meta.url` as the base: as a worker, worklet or service-worker argument any other base fails, and anywhere a `..` literal with another base fails (`non-literal-import`).
@@ -234,7 +234,7 @@ Adding a preprocessor needs an architecture decision by the Director, plus an ex
 **Files and conformance**
 
 - Conformance:
-  - a project script with `..`, an absolute path or `~`, `cd`, `$(…)`, backticks or a `$VARIABLE`: a project script runs plain commands on its own files;
+  - a project script with `..`, an absolute path or `~`, `cd`, `$(…)`, backticks or a `$VARIABLE`, also after quotes and backslashes are removed (`.\./b`, `.''.`): a project script runs plain commands on its own files;
   - a project without `build`, `check`, `lint` and `test` scripts;
   - a product without `README.md`;
   - any script that mentions `turbo`;
@@ -274,6 +274,9 @@ The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, 
 - How esbuild, Vite and tsc resolve paths was read from their resolvers' documented behaviour, not executed against these fixtures.
 - Tools that read their own configuration from `package.json`: `postcss`, `browserslist` and `babel` keys fail today; when another such tool is adopted, add its key and config file names to the build-config list.
 - Scripts are arbitrary programs. The check refuses only the obvious escapes in project scripts (above); what a script's program does is controlled by review, not by this check. Root scripts are not checked.
+- `import.meta` aliased (`const m = import.meta; m.resolve(…)`) is not tracked. `resolve` only returns a string; loading it still needs an import the check reads.
+- How bundlers read bare names was taken from Vite's and esbuild's resolver code and one esbuild-derived runtime, not executed with Vite.
+- Bun as a runtime is not part of the stack; its resolver is not modelled.
 - Case: on macOS (case-insensitive) `./Foo.mjs` and `./foo.mjs` name the same file inside a project. Names that differ only in case are not compared.
 - Imports in files outside every project (root `tools/`, `.github/`). npm links every workspace into the root `node_modules`, so a root script could import a product without declaring it; root files are tooling and are reviewed, not boundary-checked.
 - Markdown and text files: `.md` and `.txt` are inert, so HTML written inside them is not scanned. Nothing serves them as pages here; MDX, which would run them, is refused.
@@ -284,13 +287,14 @@ It is a guard against mistakes and shortcuts, not a sandbox. Code review and the
 
 ## Affected runs
 
-`npm run affected:<task>` (`tools/run-tasks.mjs <task> --affected`) is for local use. It runs the task for projects changed since `git merge-base HEAD origin/main`, and for their dependents. Committed, staged, unstaged and untracked changes all count.
+`npm run affected:<task>` (`tools/run-tasks.mjs <task> --affected`) is for local use. It runs the task for projects changed since `git merge-base HEAD origin/main`, and for their dependents, comparing commits.
 
 - Changes to `docs/` and to Markdown files outside every project affect nothing. With only those, nothing runs.
 - It runs every project, and prints why, when:
   - the clone is shallow;
   - `origin/main` is missing, or there is no merge-base;
-  - any other file outside every project changed (lockfile, root config, `tools/`, `.github/` and so on).
+  - any other file outside every project changed (lockfile, root config, `tools/`, `.github/` and so on);
+  - a project has staged, unstaged or untracked changes (turbo's affected comparison reads commits only). Commit them for an affected run.
 
 **CI runs everything.** Every pull request runs the full `npm run test:ci`. The Director decided against affected-only CI for now. The coverage gates (total, per file, changed lines) are computed over the whole repository, as before.
 

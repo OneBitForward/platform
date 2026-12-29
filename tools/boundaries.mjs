@@ -1314,6 +1314,7 @@ export function specifierCharProblem(spec, { pattern = false } = {}) {
 
 const SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const isClean = segment => segment !== '' && segment !== '.' && segment !== '..';
+export const MAX_SPECIFIER = 2048;
 
 /**
  * The normal form every specifier of every kind must have, before any kind-specific rule. After one optional
@@ -1326,6 +1327,7 @@ const isClean = segment => segment !== '' && segment !== '.' && segment !== '..'
  */
 export function specifierShapeProblem(spec, kind, { trailingSlash = false, pattern = false } = {}) {
   if (typeof spec !== 'string' || spec === '') return null;
+  if (spec.length > MAX_SPECIFIER) return { rule: 'non-literal-import', message: `a specifier longer than ${MAX_SPECIFIER} characters cannot be checked` };
   const bad = why => ({ rule: 'non-literal-import', message: `${JSON.stringify(spec.slice(0, 60))} is not in normal form (${why}); write ./a/b, ../a/b, a/b or #a/b, with . and .. only at the start` });
   const scheme = SCHEME_PREFIX.exec(spec);
   if (scheme) {
@@ -1341,6 +1343,11 @@ export function specifierShapeProblem(spec, kind, { trailingSlash = false, patte
   if (cut >= 0) path = path.slice(0, cut + 1);
   if (trailingSlash && path.length > 1 && path.endsWith('/') && !path.endsWith('//')) path = path.slice(0, -1);
   let segments;
+  let first = 0;
+  const relative = path === '.' || path === '..' || path.startsWith('./') || path.startsWith('../') || path.startsWith('/');
+  // A ? or # suffix only on a relative (or site-root) path: on a package name or a #name, bundlers drop it and
+  // resolve the name (@x/b?y is a package import of @x/b), so it is refused rather than read two ways.
+  if (!relative && cut >= 0) return bad('a ? or # on a package name or #name');
   if (path.startsWith('#')) {
     if (path === '#') return null;
     segments = path.slice(1).split('/');
@@ -1348,10 +1355,10 @@ export function specifierShapeProblem(spec, kind, { trailingSlash = false, patte
     segments = path.slice(1).split('/');
   } else {
     segments = path.split('/');
-    if (segments[0] === '.') segments = segments.slice(1);
-    else while (segments[0] === '..') segments = segments.slice(1);
+    if (segments[0] === '.') first = 1;
+    else while (segments[first] === '..') first++;
   }
-  if (segments.every(isClean)) return null;
+  if (segments.every((segment, i) => i < first || isClean(segment))) return null;
   return bad(segments.includes('') ? 'an empty segment: // or a trailing /' : 'a . or .. segment after the start');
 }
 
@@ -1401,9 +1408,17 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
   const inPrototype = project.type === 'product' && within(join(projectAbs, 'prototype'), fileAbs);
   const relativePath = s => resolvesWithin(projectAbs, fileAbs, s) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; use the other package's exports` };
   if (kind === 'asset' || kind === 'style' || kind === 'glob') {
-    if (kind === 'style') {
-      // CSS bundlers look a bare name up as a package: if it names a workspace package, check it as one.
-      if (ctx.byLower.has(splitBare(spec)?.name.toLowerCase())) return checkBare(ctx, project, spec, STYLE_CONDITIONS);
+    if (kind === 'style' || kind === 'asset') {
+      // Bundlers may read a bare name as a package (always for @import; as a fallback for url() and markup
+      // URLs). A workspace package name is checked as a package; any other @scope name must be a declared
+      // dependency. The relative reading is checked below as well.
+      const parts = spec.startsWith('@') || kind === 'style' ? splitBare(spec) : null;
+      if (parts && ctx.byLower.has(parts.name.toLowerCase())) {
+        const problem = checkBare(ctx, project, spec, STYLE_CONDITIONS);
+        if (problem) return problem;
+      } else if (parts && spec.startsWith('@') && !DEP_FIELDS.some(f => project.pkg[f] && Object.hasOwn(project.pkg[f], parts.name))) {
+        return { rule: 'undeclared-dependency', message: `${spec}: bundlers read an @scope/name path as a package; declare ${parts.name} in ${project.dir}/package.json or write ./${spec}` };
+      }
     }
     if (kind === 'glob') {
       const pattern = spec.replace(/^!/, '').replace(/[*?{}[\]]/g, '_');
@@ -1440,7 +1455,8 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
 }
 
 function checkBare(ctx, project, spec, conditions = IMPORT_CONDITIONS) {
-  const parts = splitBare(spec);
+  // The name is read from the suffix-stripped specifier (bundlers drop ?query and #fragment).
+  const parts = splitBare(spec.split(/[?#]/)[0]);
   if (!parts) return null;
   const target = ctx.byLower.get(parts.name.toLowerCase());
   if (!target) return null; // a registry package (the dependency policy covers those)
@@ -1558,6 +1574,8 @@ function checkPackageJson(ctx, project) {
 // A project script that reaches out of the project in an obvious way: .., an absolute path or ~, cd, command
 // substitution or an environment variable. Scripts are programs; review is the control, this only refuses
 // the plain escapes.
+// Quotes and backslashes are dropped first, as the shell drops them (.\./b and .''. are ..).
+const scriptEscapes = cmd => SCRIPT_ESCAPE.test(cmd.replace(/[\\'"]/g, '')) || SCRIPT_ESCAPE.test(cmd);
 const SCRIPT_ESCAPE = /\.\.|(?:^|[\s=:;&|(])["']?[/~]|\bcd\s|\$|`/;
 
 function scriptTurboProblems(file, scripts, { root = false } = {}) {
@@ -1565,7 +1583,7 @@ function scriptTurboProblems(file, scripts, { root = false } = {}) {
   for (const [name, cmd] of Object.entries(scripts)) {
     if (typeof cmd !== 'string') continue;
     if (/\bturbo\b/i.test(cmd)) out.push({ file, line: 1, rule: 'conformance', message: `scripts.${name} mentions turbo; run tasks through node tools/run-tasks.mjs` });
-    if (!root && SCRIPT_ESCAPE.test(cmd)) out.push({ file, line: 1, rule: 'conformance', message: `scripts.${name} reaches outside the project (.., an absolute path or ~, cd, $(...), backticks or $VARIABLES); a project script runs plain commands on its own files` });
+    if (!root && scriptEscapes(cmd)) out.push({ file, line: 1, rule: 'conformance', message: `scripts.${name} reaches outside the project (.., an absolute path or ~, cd, $(...), backticks or $VARIABLES); a project script runs plain commands on its own files` });
   }
   return out;
 }

@@ -27,6 +27,7 @@ const healthy = (diff = '', untracked = '') => ({
   'merge-base': `${SHA}\n`,
   diff,
   'ls-files': untracked,
+  status: '',
 });
 
 /** A fixture with the pinned turbo and a fake platform package for darwin-arm64. */
@@ -150,6 +151,9 @@ describe('run-tasks: arguments', () => {
 
 describe('run-tasks: affected or full', () => {
   const root = baseRepo();
+  it('affected when only committed project files changed; outside changes in the tree do not count', () => {
+    assert.equal(planAffected(root, fakeGit({ ...healthy('products/a/x.mjs\0'), status: ' M docs/a.md\0' })).mode, 'affected');
+  });
   it('affected when only project files changed (committed, staged or untracked)', () => {
     const plan = planAffected(root, fakeGit(healthy('products/a/src/index.mjs\0packages/ui/index.mjs\0', 'products/b/new.mjs\0')));
     assert.deepEqual(plan, { mode: 'affected', base: SHA, changed: 3 });
@@ -179,6 +183,9 @@ describe('run-tasks: affected or full', () => {
       [{ ...healthy(), 'merge-base': 'garbage\n' }, /no merge-base/],
       [{ ...healthy(), diff: new Error('x') }, /could not list/],
       [{ ...healthy(), 'ls-files': new Error('x') }, /could not list/],
+      [{ ...healthy('products/a/x.mjs\0'), status: new Error('x') }, /working tree/],
+      [{ ...healthy('products/a/x.mjs\0'), status: ' M products/a/x.mjs\0' }, /uncommitted or untracked changes inside a project \(products\/a\/x\.mjs\)/],
+      [{ ...healthy('products/a/x.mjs\0'), status: '?? products/b/new.mjs\0R  products/a/n.mjs\0products/a/o.mjs\0' }, /products\/b\/new\.mjs, and 2 more/],
     ];
     for (const [answers, reason] of cases) {
       const plan = planAffected(root, fakeGit(answers));
@@ -202,6 +209,8 @@ describe('run-tasks: with real git', () => {
     execFileSync('git', ['clone', '-q', `file://${origin}`, full], { stdio: 'ignore' });
     git(full, 'checkout', '-qb', 'feature');
     appendFileSync(join(full, 'products/a/src/index.mjs'), '// change\n');
+    assert.match(planAffected(full).reason, /uncommitted or untracked changes inside a project/);
+    git(full, 'commit', '-qam', 'change');
     const plan = planAffected(full);
     assert.equal(plan.mode, 'affected');
     assert.equal(plan.base, git(full, 'rev-parse', 'origin/main').trim());
