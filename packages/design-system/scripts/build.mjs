@@ -123,7 +123,7 @@ export function tokenCatalogue(model) {
 }
 
 const cssHash = text => `sha256-${createHash('sha256').update(text).digest('base64')}`;
-const mdCell = text => String(text).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const mdCell = text => String(text).replace(/[\\|]/g, c => `\\${c}`).replace(/\n/g, ' ');
 
 function tokenTables(model) {
   const catalogue = tokenCatalogue(model);

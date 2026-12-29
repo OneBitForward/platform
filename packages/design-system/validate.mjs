@@ -42,7 +42,41 @@ const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 
 // Replace comments with spaces so offsets (and line numbers) stay true.
 const blank = match => match.replace(/[^\n]/g, ' ');
-const stripCssComments = css => css.replace(/\/\*[\s\S]*?\*\//g, blank);
+
+/** Blank every open...close span in linear time; an unterminated span runs to the end. */
+export function blankBetween(text, open, close) {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const start = text.indexOf(open, i);
+    if (start === -1) return out + text.slice(i);
+    const found = text.indexOf(close, start + open.length);
+    const end = found === -1 ? text.length : found + close.length;
+    out += text.slice(i, start) + blank(text.slice(start, end));
+    i = end;
+  }
+}
+
+/** Bodies of <tag>...</tag> elements, found in linear time. Matches end tags like </script >. */
+export function elementBodies(text, tag) {
+  const lower = text.toLowerCase();
+  const out = [];
+  let i = 0;
+  for (;;) {
+    const start = lower.indexOf(`<${tag}`, i);
+    if (start === -1) return out;
+    const next = lower[start + tag.length + 1];
+    if (next !== undefined && !/[\s>/]/.test(next)) { i = start + 1; continue; }
+    const open = lower.indexOf('>', start);
+    if (open === -1) return out;
+    const close = lower.indexOf(`</${tag}`, open);
+    const end = close === -1 ? text.length : close;
+    out.push({ offset: open + 1, content: text.slice(open + 1, end) });
+    i = end + 1;
+  }
+}
+
+const stripCssComments = css => blankBetween(css, '/*', '*/');
 const stripUrls = text => text.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, blank);
 
 /** Split CSS into style rules: { selector, body, offset }. At-rule blocks are walked through. */
@@ -107,7 +141,7 @@ const ALIASES = { classname: 'class', tabindex: 'tabindex', htmlfor: 'for' };
 
 function checkMarkup(text, report, rules) {
   // Embedded CSS and inline style attributes.
-  for (const match of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) checkCss(match[1], match.index + match[0].indexOf('>') + 1, report, rules);
+  for (const body of elementBodies(text, 'style')) checkCss(body.content, body.offset, report, rules);
   for (const match of text.matchAll(/<([a-zA-Z][\w.-]*)\b((?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*)>/g)) {
     const [, tag, attrSource] = match;
     const attrs = new Map([...parseAttributes(attrSource)].map(([k, v]) => [ALIASES[k] ?? k, v]));
@@ -178,14 +212,14 @@ export function validateSource(text, file, rules) {
   const ext = extname(file).toLowerCase();
   if (CSS.has(ext)) checkCss(text, 0, report, rules);
   else if (MARKUP.has(ext)) {
-    const withoutComments = text.replace(/<!--[\s\S]*?-->/g, blank);
+    const withoutComments = blankBetween(text, '<!--', '-->');
     checkMarkup(withoutComments, report, rules);
     checkClassNames(withoutComments, report, rules);
-    for (const match of withoutComments.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-      checkScript(match[1], (o, r, m) => report(match.index + match[0].indexOf('>') + 1 + o, r, m), rules);
+    for (const body of elementBodies(withoutComments, 'script')) {
+      checkScript(body.content, (o, r, m) => report(body.offset + o, r, m), rules);
     }
   } else if (SCRIPT.has(ext)) {
-    const withoutComments = text.replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/[^\n]*/g, blank);
+    const withoutComments = blankBetween(text, '/*', '*/').replace(/(^|[^:\\])\/\/[^\n]*/g, blank);
     checkScript(withoutComments, report, rules);
     checkClassNames(withoutComments, report, rules);
   }

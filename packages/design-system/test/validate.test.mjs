@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { collectFiles, cssRules, isSystemFile, loadRules, main, PACKAGE_DIR, parseAttributes, validatePaths, validateSource } from '../validate.mjs';
+import { blankBetween, collectFiles, cssRules, elementBodies, isSystemFile, loadRules, main, PACKAGE_DIR, parseAttributes, validatePaths, validateSource } from '../validate.mjs';
 
 const rules = loadRules();
 const REPO = resolve(PACKAGE_DIR, '../..');
@@ -63,6 +63,19 @@ describe('validator rules', () => {
     assert.equal(attrs.get('disabled'), '');
     assert.equal(attrs.get('data-x'), '1');
     assert.ok(attrs.has('onclick'));
+  });
+
+  it('handles unterminated comments, spaced end tags and hostile input in linear time', () => {
+    assert.equal(blankBetween('a/*b*/c/*d', '/*', '*/'), 'a     c   ');
+    assert.deepEqual(elementBodies('<scripts>x</scripts><SCRIPT type="module">y</script >', 'script'), [{ offset: 42, content: 'y' }]);
+    assert.deepEqual(elementBodies('<script', 'script'), []);
+    assert.deepEqual(rulesOf('<script>const a = "#123456";</script >\n<p>#fff</p>', 'x.html'), ['1:raw-colour']);
+    assert.deepEqual(rulesOf('<style>.a { color: #000 }</style\n>', 'x.html'), ['1:raw-colour']);
+    const started = performance.now();
+    validateSource('/*'.concat('a/*'.repeat(50000)), 'x.css', rules);
+    validateSource('<!--'.repeat(50000), 'x.html', rules);
+    validateSource('/*'.concat('a/*'.repeat(50000)), 'x.js', rules);
+    assert.ok(performance.now() - started < 2000, 'validator must stay fast on hostile input');
   });
 
   it('ignores unknown file types', () => {
