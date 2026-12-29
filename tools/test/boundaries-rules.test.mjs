@@ -124,6 +124,9 @@ describe('file listing and types (R2)', () => {
       expectRule(withFile(file, src), file, 'html-sink');
     }
     expectRule(withFile(file, "el['innerHTML'] = s;\n"), file, 'html-sink');
+    expectRule(withFile(file, "new DOMParser().parseFromString(s, 'text/html');\n"), file, 'html-sink');
+    expectRule(withFile(file, "document[w](s);\n"), file, 'html-sink');
+    expectRule(withFile(file, "document['write'](s);\n"), file, 'html-sink');
     clean(withFile(file, "el.textContent = '<b>';\nstream.write(s);\nconst names = ['innerHTML'];\n"));
   });
   it('TypeScript declare module is an import (C)', () => {
@@ -171,6 +174,15 @@ describe('CSS, Sass and Less (R2e, C3)', () => {
     clean(withFile(scss, "@use '@x/ui';\n@use 'partials/x';\n"));
     expectRule(withFile('products/a/src/s.less', '@plugin "./p.js";\n'), 'products/a/src/s.less', 'unsafe-loader');
     expectRule(withFile('products/a/src/s.less', '@PLUGIN "./p.js";\n'), 'products/a/src/s.less', 'unsafe-loader');
+  });
+  it('url() and file functions with a variable, interpolation or var() fail (F2)', () => {
+    const cases = {
+      'products/a/src/s.less': ['@b: "../b";\na{background:url("@{b}/x.png")}\n', '@b: "../b/x.png";\na{background:url(@b)}\n', 'a{background:data-uri("@{b}/x.png")}\n', 'a{background:data-uri(@b)}\n', 'a{width:image-size(@b)}\n', 'a{width:image-width(@b)}\n', 'a{height:image-height(@b)}\n'],
+      'products/a/src/s.scss': ['$b: "../b";\na{background:url("#{$b}/x.png")}\n', 'a{background:url($b)}\n'],
+      'products/a/src/s.css': ['a{background:url(var(--img))}\n', 'a{background:url( var(--img) )}\n'],
+    };
+    for (const [file, list] of Object.entries(cases)) for (const src of list) expectRule(withFile(file, src), file, 'non-literal-import');
+    clean(withFile('products/a/src/s.css', ':root{--img:url(./a.png)}\na{background:var(--img);mask:url(#m)}\n'));
   });
   it('a statement or function longer than the bound is a problem, not a skip (B2 item 5)', () => {
     const css = 'products/a/src/s.css';

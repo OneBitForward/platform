@@ -20,17 +20,17 @@ describe('markup: the subset that passes', () => {
     const page = [
       '<!doctype html>',
       '<html lang="en">',
-      '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>A <b> title</title>',
+      '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>A &amp; B</title>',
       '<link rel="stylesheet" href="./app.css"><script type="module" src="src/main.mjs"></script><script src=\'legacy.js\' defer></script>',
       '<script type="application/ld+json">{"@context":"https://schema.org","x":"<b>"}</script>',
       '<style>\n@import "./theme.css";\n.x { background: url(img.png) }\n</style></head>',
-      '<body><!-- a comment with -- dashes --><p class="a" data-x=\'1\' hidden>a < b & c</p>',
-      '<img srcset="a.png 1x, b.png 2x" src="a.png" alt=""><br/><textarea><img src="../b/x.png"></textarea>',
+      '<body><!-- a comment, with text only --><p class="a" data-x=\'1\' hidden>a < b & c</p>',
+      '<img srcset="a.png 1x, b.png 2x" src="a.png" alt=""><br/><textarea>plain text &lt;b&gt;</textarea>',
       '<svg viewBox="0 0 1 1"><use href="#icon"/></svg><svg/><a href="https://x.test/?a">x</a><a href="#top">y</a>',
-      '<iframe src="frame.html"><p>not markup</p></iframe></body></html>',
+      '<select name="s"><optgroup label="g"><option value="1" selected>One</option></optgroup><hr><option>Two</option></select></body></html>',
     ].join('\n');
     passes(page);
-    assert.deepEqual(specsOf(page).sort(), ['#icon', '#top', './app.css', './theme.css', 'a.png', 'b.png', 'frame.html', 'https://x.test/?a', 'img.png', 'legacy.js', 'src/main.mjs']);
+    assert.deepEqual(specsOf(page).sort(), ['#icon', '#top', './app.css', './theme.css', 'a.png', 'b.png', 'https://x.test/?a', 'img.png', 'legacy.js', 'src/main.mjs']);
     assert.deepEqual(repoRules({ [html]: page, 'products/a/README.md': '# a\n' }), []);
   });
   it('an SVG file with an XML declaration, namespaces and a style block', () => {
@@ -69,17 +69,25 @@ describe('markup: attribute syntax (B2 item 1)', () => {
     fails('<!doctype html>', 'markup', { svg: true });
     fails('<?xml version="1.0"?><?xml-stylesheet href="../b.css"?>', 'markup', { svg: true });
     fails('<?xml version="1.0" <x>?>', 'markup', { svg: true });
+    fails('<?xml-stylesheet type="text/css" href="../b/s.css"?><svg xmlns="http://www.w3.org/2000/svg"></svg>', 'markup', { svg: true });
+    fails('<?xml version="1.0" foo="x"?><svg/>', 'markup', { svg: true });
+    fails('<?xml version="1.0"?><svg><?pi x?></svg>', 'markup', { svg: true });
+    passes('<?xml version="1.0" encoding="UTF-8" standalone="no"?><svg/>', { svg: true });
+  });
+  it('a comment holds only text: no <, > or -- (F1c)', () => {
+    for (const src of ['<!-- <script type="module" src="../b/src/secret.mjs"></script> -->', '<!--[if IE]><script src="../b.js"></script><![endif]-->', '<!-- a -- b -->', '<!-- a > b -->', '<!-->']) fails(src, 'markup');
+    passes('<!-- TODO: tidy this up -->');
   });
   it('raw text ends only at a real end tag, and an unclosed one fails', () => {
     fails('<script src="a.js">', 'markup');
     fails('<style>.a{}', 'markup');
     fails('<script src="a.js"></script x>', 'markup');
-    // </scriptx> does not end the script: the body is not empty.
-    fails('<script src="a.js"></scriptx><img src="x.png"></script>', 'inline-script');
+    // </scriptx> does not end the script: the body holds a <.
+    fails('<script src="a.js"></scriptx><img src="x.png"></script>', 'markup');
     passes('<script src="a.js"></script\n>');
   });
   it('/> does not close a raw-text element in HTML', () => {
-    for (const tag of ['style', 'script', 'textarea', 'title', 'iframe']) fails(`<${tag}/>x</${tag}>`, 'markup');
+    for (const tag of ['style', 'script', 'textarea', 'title']) fails(`<${tag}/>x</${tag}>`, 'markup');
     fails('<script type="importmap" src="m.json"/>{"imports":{}}</script>', 'markup');
     passes('<svg><style/><path d="M0"/></svg><br/><img src="a.png"/>');
   });
@@ -137,7 +145,7 @@ describe('markup: no inline executable code (B2 item 4)', () => {
     for (const url of ["javascript:import('../b')", 'JavaScript:x', '  javascript:x', 'data:text/html,<script>', 'vbscript:x', 'blob:https://x.test/1']) {
       fails(`<a href="${url}">x</a>`, 'inline-script');
     }
-    fails('<iframe src="javascript:x"></iframe>', 'inline-script');
+    fails('<form action="javascript:x"></form>', 'inline-script');
   });
   it('base, meta http-equiv, srcdoc, object, embed, portal and friends fail', () => {
     for (const src of ['<base href="../b/">', '<meta http-equiv="refresh" content="0;url=../b/x.html">', '<meta http-equiv="content-security-policy" content="x">', '<iframe srcdoc="<script src=x></script>"></iframe>',
@@ -146,15 +154,16 @@ describe('markup: no inline executable code (B2 item 4)', () => {
     }
   });
   it('SVG script, foreignObject and href animation fail, inline or in .svg files', () => {
+    const has = (src, rule, opts) => assert.ok(rulesOf(src, opts).includes(rule), `${src} should fail ${rule}, got ${JSON.stringify(rulesOf(src, opts))}`);
     fails('<svg><script href="../b/x.js"></script></svg>', 'inline-script');
     fails("<svg><script>import('&#46;&#46;/b/x.mjs')</script></svg>", 'inline-script');
-    fails('<svg><foreignObject><p>x</p></foreignObject></svg>', 'inline-script');
-    fails('<svg><a href="#x"><set attributeName="href" to="javascript:x"/></a></svg>', 'inline-script');
-    fails('<svg><a><animate attributeName="xlink:href" values="javascript:x"/></a></svg>', 'inline-script');
+    has('<svg><foreignObject><p>x</p></foreignObject></svg>', 'inline-script');
+    fails('<svg><a href="#x"><set attributeName="href" to="javascript:x"/></a></svg>', 'markup');
+    fails('<svg><a><animate attributeName="xlink:href" values="javascript:x"/></a></svg>', 'markup');
     fails('<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>', 'inline-script', { svg: true });
-    fails('<svg xmlns="http://www.w3.org/2000/svg"><x:script xmlns:x="http://www.w3.org/2000/svg">x()</x:script></svg>', 'inline-script', { svg: true });
-    fails('<svg xmlns="http://www.w3.org/2000/svg"><h:script xmlns:h="http://www.w3.org/1999/xhtml" src="a.js"/></svg>', 'inline-script', { svg: true });
-    passes('<svg><animate attributeName="opacity" values="0;1"/></svg>');
+    has('<svg xmlns="http://www.w3.org/2000/svg"><x:script xmlns:x="http://www.w3.org/2000/svg">x()</x:script></svg>', 'inline-script', { svg: true });
+    has('<svg xmlns="http://www.w3.org/2000/svg"><h:script xmlns:h="http://www.w3.org/1999/xhtml" src="a.js"/></svg>', 'inline-script', { svg: true });
+    fails('<svg><animate attributeName="opacity" values="0;1"/></svg>', 'markup');
   });
 });
 
@@ -170,14 +179,43 @@ describe('markup: styles and SVG specifics (B2 item 5)', () => {
     fails('<svg><style>@import "&#46;&#46;/b.css";</style></svg>', 'markup');
     fails('<svg><style><a href="x"></a></style></svg>', 'markup');
   });
-  it('in SVG, title and textarea content is markup (only HTML treats it as text)', () => {
-    assert.ok(repoRules({ [html]: '<svg><title><a href="../b/x.html">x</a></title></svg>\n' }).includes(`${html}:outside-project`));
-    assert.ok(repoRules({ [html]: '<svg><textarea><img src="../b/x.png"></textarea></svg>\n' }).includes(`${html}:outside-project`));
+  it('only allowlisted SVG elements, spelled as in SVG; title and desc hold text only (F1a)', () => {
+    passes('<svg viewBox="0 0 2 2"><defs><linearGradient id="g"><stop offset="0"/></linearGradient><clipPath id="c"><rect width="1" height="1"/></clipPath></defs><g><title>T</title><desc>D</desc><circle r="1"/><text><tspan>x</tspan></text><filter id="f"><feGaussianBlur stdDeviation="1"/></filter></g></svg>');
+    for (const src of ['<svg><p></p></svg>', '<svg><font color="red"></font></svg>', '<svg><lineargradient></lineargradient></svg>', '<svg><textarea>x</textarea></svg>', '<svg><title><a href="x">x</a></title></svg>', '<svg><desc>a <b>b</b></desc></svg>', '<svg><switch></switch></svg>', '<svg><svg:path/></svg>']) {
+      fails(src, 'markup');
+    }
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/1999/xhtml"></g></svg>', 'markup', { svg: true });
+    fails('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="../b/x.svg"/></svg>', 'markup', { svg: true });
+  });
+  it('the gate\'s desync reproductions fail (F1)', () => {
+    const SEC = '../b/src/secret.mjs';
+    for (const src of [
+      `<svg><p><textarea><b title='</textarea><script type="module" src="${SEC}"></script>'></b></textarea></p></svg>`,
+      `<svg><p><title><!--</title><script type="module" src="${SEC}"></script>--></title></p></svg>`,
+      `<svg><title><iframe><!--</iframe><script>import('${SEC}')</script>--></iframe></title></svg>`,
+      `<svg><font color="red"></font><textarea><!--</textarea><script>import('${SEC}')</script>--></textarea></svg>`,
+    ]) assert.ok(rulesOf(src).includes('markup'), src);
+  });
+  it('text-only content holds no <, in any context (F1b)', () => {
+    for (const src of ['<textarea><b>x</b></textarea>', "<p><textarea><b title='</textarea><script src=\"x.js\"></script>'></b></textarea></p>", '<title><!--</title>--></title>', '<option>a <b>b</b></option>', '<style>a{content:"<"}</style>']) fails(src, 'markup');
+    for (const src of ['<iframe src="x.html"></iframe>', '<noembed></noembed>', '<noframes></noframes>', '<xmp></xmp>', '<plaintext>', '<listing></listing>']) fails(src, 'markup');
+    fails('<select><textarea>x</textarea></select>', 'markup');
+    fails('<select><select></select></select>', 'markup');
+    fails('<script type="application/json">{"a":"</scriptx>"}</script>', 'markup');
+    passes('<select><option>A &lt; B</option></select><textarea>x</textarea>');
   });
   it('line numbers follow the source', () => {
     const { problems, specs } = markupSpecifiers('<p>\n</p>\n<style>\n\n@import "y.css";\n</style>\n<img src=x>');
     assert.equal(specs.find(s => s.spec === 'y.css').line, 5);
     assert.equal(problems[0].line, 7);
+  });
+});
+
+describe('markup: a file reports at most 50 problems, plus a count', () => {
+  it('a page full of handlers', () => {
+    const found = checkRepo(baseRepo({ [html]: '<i onclick="x"></i>\n'.repeat(500) })).problems.filter(p => p.file === html);
+    assert.equal(found.length, 51);
+    assert.match(found.at(-1).message, /450 more problem\(s\) in this file not listed/);
   });
 });
 

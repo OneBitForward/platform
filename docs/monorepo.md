@@ -157,19 +157,21 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 - A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
   - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
-  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options, across lines), `url()`, `image-set()`, `image()`, `cross-fade()`, `src()`, Sass `load-css()` and Less `data-uri()`/`image-size()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`).
+  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options, across lines), `url()`, `image-set()`, `image()`, `cross-fade()`, `src()`, Sass `load-css()` and Less `data-uri()`/`image-size()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`). A `url()` or file-function argument made of a variable, interpolation or `var()` fails (`non-literal-import`).
 - Absolute (site-root) paths (`absolute-path`). Where `/` points depends on the server, so they fail everywhere except a product prototype, where only `/ds/<file>` is allowed.
 - Imports it cannot check, which fail closed:
   - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()`, `import.meta.glob()`, `new Worker()`, `importScripts()`, `addModule()`, `serviceWorker.register()` or Sass `load-css()` with a computed argument, a Sass/Less variable or interpolation in a style import, and an unreadable `/// <reference>`;
   - `require` used as a value, `module[...]`, `module.constructor`, and calls of `arguments[n]` (the CommonJS wrapper's `require`);
   - `createRequire`, `_load`, `getBuiltinModule`, `process.dlopen`, `process.binding`, `eval()`, `Function()`, any import of `node:module`, and Less `@plugin` (`unsafe-loader`);
-  - HTML built from strings: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `srcdoc`, `setHTMLUnsafe`, `createContextualFragment` (`html-sink`);
+  - HTML built from strings: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, computed `document[...]`, `srcdoc`, `setHTMLUnsafe`, `createContextualFragment`, `DOMParser`'s `parseFromString` (`html-sink`);
   - `http:`, `https:`, `data:` and `blob:` imports.
 
 **Markup: a strict subset of HTML and SVG**
 
 HTML and SVG files (in every project) must stay inside a strict subset. The check does not try to read markup the way a browser does; whatever falls outside the subset fails, with a message saying what to write instead.
 
+- Inside `<svg>` (inline or an `.svg` file), only the SVG elements in `SVG_ELEMENTS` may appear, spelled as SVG spells them (`linearGradient`, not `lineargradient`). An HTML tag such as `<p>` or `<font>` inside SVG fails, so the check never has to follow the browser out of SVG. Only the SVG and XLink namespaces may be declared.
+- Text-only content, the same in every context: `<textarea>`, `<title>`, `<desc>`, `<option>`, `<style>` and `<script>` may not contain `<` before their end tag. A JSON data block may not contain `<!--` or `</script`. A `<select>` holds only `<option>`, `<optgroup>` and `<hr>`.
 - Every attribute value is double- or single-quoted (`markup`). Attributes are separated by spaces, with no spaces around `=` and no duplicates.
 - URL attributes (`src`, `href`, `srcset`, `action`, `formaction`, `data`, `poster`, `ping`, `xlink:href` and the rest of `URL_ATTRS`) and `style` attributes may not contain `&` (so no character references), a backslash, a tab, a newline or a control character (`markup-url`). Their values are checked as paths, and `style` goes through the CSS scanner.
 - No inline executable code (`inline-script`):
@@ -178,8 +180,8 @@ HTML and SVG files (in every project) must stay inside a strict subset. The chec
   - any `on*` attribute fails;
   - `javascript:`, `data:`, `vbscript:` and `blob:` URLs fail;
   - in SVG (inline or `.svg` files), `<script>`, `<foreignObject>`, and `<set>`/`<animate*>` that target `href` fail.
-- Not allowed (`markup`): `<base>`, `<meta http-equiv>`, `srcdoc`, `xml:base`, `<object>`, `<embed>`, `<portal>`, `<noscript>`, `<xmp>`, `<math>` and similar.
-- Only `<!doctype html>`, plain comments (not `<!-->` or `--!>`), and an `<?xml …?>` declaration at the start of an `.svg` file. No CDATA and no other `<!…>` or `<?…?>`.
+- Not allowed (`markup`): `<base>`, `<meta http-equiv>`, `srcdoc`, `xml:base`, `<iframe>`, `<object>`, `<embed>`, `<portal>`, `<noscript>`, `<noembed>`, `<noframes>`, `<xmp>`, `<plaintext>`, `<listing>`, `<math>` and similar.
+- Only `<!doctype html>`, comments that hold only text (no `<`, `>` or `--` inside), and an `<?xml version="…" encoding="…" standalone="…"?>` declaration at the start of an `.svg` file. No CDATA, no `<?xml-stylesheet?>`, and no other `<!…>` or `<?…?>`.
 - In SVG, attribute values may not contain `&` or backslashes, and presentation attributes with `url()` are checked. A `<style>` may not contain `<` or `&`.
 - Caps are problems, never skips (`input`):
   - a start tag of 16 KB;
@@ -245,6 +247,7 @@ The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, 
   Direct `module[...]` and `arguments[n](…)` fail.
 - Bundler configuration such as Vite `resolve.alias`, and Wrangler's `main`. When products adopt Vite and Wrangler, extend the check to their configs.
 - Paths inside JSON data files (for example a web manifest named `manifest.json`).
+- Markdown and text files: `.md` and `.txt` are inert, so HTML written inside them is not scanned. Nothing serves them as pages here; MDX, which would run them, is refused.
 - Code generated at build time.
 - Files that git ignores.
 

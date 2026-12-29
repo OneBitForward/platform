@@ -27,7 +27,8 @@
 //                        style, new URL(..., import.meta.url), workers, worklets, importScripts(),
 //                        serviceWorker.register(), import.meta.glob(), /// <reference path>
 //   absolute-path        a site-root path; only /ds/<file> in a prototype (products/<name>/prototype/)
-//   markup               HTML/SVG outside the strict subset: unquoted values, <base>, <meta http-equiv>, srcdoc,
+//   markup               HTML/SVG outside the strict subset: unquoted values, SVG elements not in SVG_ELEMENTS,
+//                        < in text-only content or comments, <base>, <meta http-equiv>, srcdoc, <iframe>,
 //                        <object>, <embed>, odd comments, doctypes, CDATA (see markupSpecifiers)
 //   markup-url           a URL or style attribute with &, a backslash, a tab, a newline or a control character
 //   inline-script        an inline script body, a script without src, an on* attribute, a javascript:/data:/
@@ -88,6 +89,7 @@ export function isInertFile(name) {
   return ext ? INERT_EXT.has(ext) : INERT_NAMES.has(name);
 }
 export const MAX_CYCLES = 20;
+export const MAX_FILE_PROBLEMS = 50;
 const TYPES = new Set(Object.keys(EDGE_POLICY));
 const TYPE_FOLDER = { product: 'products', shared: 'packages' };
 const SCOPE_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -96,7 +98,7 @@ const TURBO_RE = /^turbo\.jsonc?$/;
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const ENTRY_FIELDS = ['exports', 'main', 'module', 'browser', 'types', 'typings', 'bin', 'typesVersions'];
 // Properties and functions that turn strings into HTML at run time.
-const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'srcdoc', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'createContextualFragment']);
+const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'srcdoc', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'createContextualFragment', 'parseFromString']);
 const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
 const PROTOTYPE_DS = /^\/ds\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 
@@ -425,7 +427,7 @@ export function scriptSpecifiers(src) {
       let j = k + 2;
       while (j < k + 10 && !isPunc(at(j), ']')) j++;
       if (isPunc(at(j), ']') && isPunc(at(j + 1), '(')) loader(tok.line, 'calling arguments[n] can call the module wrapper\'s require; use rest parameters');
-    } else if (HTML_SINKS.has(tok.v) || (afterDot && (tok.v === 'write' || tok.v === 'writeln') && at(k - 2).v === 'document')) {
+    } else if (HTML_SINKS.has(tok.v) || (afterDot && (tok.v === 'write' || tok.v === 'writeln') && at(k - 2).v === 'document') || (tok.v === 'document' && !afterDot && isPunc(next, '['))) {
       problems.push({ line: tok.line, rule: 'html-sink', message: `${tok.v}: HTML built from strings cannot be checked; create elements with document.createElement and textContent, or use a <template> in a markup file` });
     }
   }
@@ -566,6 +568,12 @@ export function styleSpecifiers(src, { sass = false } = {}) {
       for (const s of strings) specs.add(s, line, 'style');
     }
     done = 0;
+    // A url() or file-function argument built from a variable, interpolation or var() cannot be checked.
+    const computedArg = (value, index, fn) => {
+      if (!/^[$@]|#\{|@\{|var\(/i.test(value)) return false;
+      problems.push({ line: lineAt(index), rule: 'non-literal-import', message: `${fn}(${value.slice(0, 40)}): a variable, interpolation or var() cannot be checked; write the path` });
+      return true;
+    };
     for (const m of text.matchAll(/url\(/gi)) {
       if (m.index < done) continue;
       let j = m.index + m[0].length;
@@ -573,7 +581,7 @@ export function styleSpecifiers(src, { sass = false } = {}) {
       while (j < stop && /\s/.test(text[j])) j++;
       if (text[j] === '"' || text[j] === "'") {
         const s = readString(j);
-        if (s) { specs.add(s.value, lineAt(m.index), 'asset'); done = s.end; continue; }
+        if (s) { if (!computedArg(s.value, m.index, 'url')) specs.add(s.value, lineAt(m.index), 'asset'); done = s.end; continue; }
         bound(m.index, 'url()');
         break;
       }
@@ -581,7 +589,7 @@ export function styleSpecifiers(src, { sass = false } = {}) {
       while (j < stop && text[j] !== ')' && !/\s/.test(text[j])) j++;
       done = j;
       if (j >= stop && j < text.length) { bound(m.index, 'url()'); break; }
-      if (j > start) specs.add(text.slice(start, j), lineAt(m.index), 'asset');
+      if (j > start && !computedArg(text.slice(start, j), m.index, 'url')) specs.add(text.slice(start, j), lineAt(m.index), 'asset');
     }
     done = 0;
     for (const m of text.matchAll(CSS_FILE_FUNCS)) {
@@ -607,10 +615,12 @@ export function styleSpecifiers(src, { sass = false } = {}) {
       }
       done = j;
       if (depth > 0 && j < text.length) { bound(m.index, `${fn}()`); break; }
-      if (fn === 'load-css' && !found.length) {
-        problems.push({ line: lineAt(m.index), rule: 'non-literal-import', message: 'load-css() with a computed argument cannot be checked; pass a literal string' });
+      // load-css() and the Less file functions read the file named by their argument: it must be a literal.
+      const reads = fn === 'load-css' || fn === 'data-uri' || fn.startsWith('image-') && fn !== 'image-set';
+      if (reads && !found.length) {
+        problems.push({ line: lineAt(m.index), rule: 'non-literal-import', message: `${fn}() with a computed argument cannot be checked; pass a literal string` });
       }
-      for (const s of found) specs.add(s, lineAt(m.index), fn === 'load-css' ? 'style' : 'asset');
+      for (const s of found) if (!computedArg(s, m.index, fn)) specs.add(s, lineAt(m.index), fn === 'load-css' ? 'style' : 'asset');
     }
   }
   return { specs: specs.list, problems };
@@ -636,8 +646,10 @@ const BANNED_ELEMENTS = new Map([
   ['frameset', '<frameset> is not allowed'],
   ['xmp', '<xmp> is not allowed; use <pre> with &lt;'],
   ['plaintext', '<plaintext> is not allowed; use <pre>'],
+  ['listing', '<listing> is not allowed; use <pre>'],
   ['noembed', '<noembed> is not allowed'],
   ['noframes', '<noframes> is not allowed'],
+  ['iframe', '<iframe> is not allowed; link to the page instead'],
   ['noscript', '<noscript> is not allowed; its content is parsed differently with scripting on and off'],
   ['math', '<math> is not supported by the boundary check'],
 ]);
@@ -647,9 +659,20 @@ const SVG_BANNED = new Map([
   ['handler', '<handler> is not allowed'],
   ['listener', '<listener> is not allowed'],
 ]);
-const SVG_ANIMATION = new Set(['set', 'animate', 'animatemotion', 'animatetransform', 'animatecolor']);
-// Raw text and RCDATA elements of HTML (outside SVG): their content is not markup.
-const HTML_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'iframe']);
+// Inside <svg> (inline or an .svg file) only these elements may appear, spelled exactly so. Anything else
+// fails, so the check never has to follow the browser out of SVG (an HTML tag such as <p> or <font> ends it).
+export const SVG_ELEMENTS = new Set(['svg', 'g', 'defs', 'symbol', 'use', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon',
+  'text', 'tspan', 'textPath', 'title', 'desc', 'a', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'pattern', 'marker', 'image',
+  'style', 'filter', 'feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite', 'feConvolveMatrix', 'feDiffuseLighting', 'feDisplacementMap',
+  'feDistantLight', 'feDropShadow', 'feFlood', 'feFuncA', 'feFuncB', 'feFuncG', 'feFuncR', 'feGaussianBlur', 'feImage', 'feMerge', 'feMergeNode',
+  'feMorphology', 'feOffset', 'fePointLight', 'feSpecularLighting', 'feSpotLight', 'feTile', 'feTurbulence']);
+const SVG_NAMESPACES = new Set(['http://www.w3.org/2000/svg', 'http://www.w3.org/1999/xlink']);
+// Elements whose content, up to their end tag, is text: it may not contain < anywhere, in any context. (A
+// non-data <script> must be empty; a JSON data block may not contain <!-- or </script.)
+const TEXT_ONLY = new Set(['script', 'style', 'textarea', 'title', 'desc', 'option']);
+// Raw-text elements HTML does not let /> close.
+const HTML_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title']);
+const SELECT_CHILDREN = new Set(['option', 'optgroup', 'hr']);
 const UNSAFE_URL_CHARS = /[&\\\u0000-\u001f\u007f]/;
 const UNSAFE_SCHEME = /^(?:javascript|data|vbscript|blob):/i;
 const TAG_NAME = /^[A-Za-z][A-Za-z0-9-]*(?::[A-Za-z][A-Za-z0-9-]*)?$/;
@@ -707,11 +730,13 @@ export function markupSpecifiers(src, { svg = false } = {}) {
   const lineAt = index => lineOf(lines, Math.min(index, Math.max(0, n - 1)));
   const fail = (index, rule, message) => problems.push({ line: lineAt(index), rule, message });
   let svgDepth = svg ? 1 : 0;
+  let inSelect = false;
   let i = 0;
   if (src.charCodeAt(0) === 0xfeff) i = 1;
-  if (svg && src.startsWith('<?xml', i)) {
-    const m = /^<\?xml[^<>?]*\?>/.exec(src.slice(i, i + MARKUP_LIMITS.tag));
-    if (!m) { fail(i, 'markup', 'the <?xml ...?> declaration is outside the subset; write <?xml version="1.0" encoding="UTF-8"?>'); return { specs: specs.list, problems }; }
+  if (svg && src.startsWith('<?', i)) {
+    // Only <?xml version/encoding/standalone ?>; <?xml-stylesheet ...?> and every other instruction fail.
+    const m = /^<\?xml(?:[\t\n\r ]+(?:version|encoding|standalone)[\t\n\r ]*=[\t\n\r ]*(?:"[\w.-]*"|'[\w.-]*'))+[\t\n\r ]*\?>/.exec(src.slice(i, i + 256));
+    if (!m) { fail(i, 'markup', 'only an <?xml version="1.0" encoding="UTF-8"?> declaration is allowed (no <?xml-stylesheet?> or other instruction)'); return { specs: specs.list, problems }; }
     i += m[0].length;
   }
   if (src.includes('\0')) { fail(src.indexOf('\0'), 'markup', 'a NUL character; remove it'); return { specs: specs.list, problems }; }
@@ -745,12 +770,11 @@ export function markupSpecifiers(src, { svg = false } = {}) {
     const lt = src.indexOf('<', i);
     if (lt < 0) break;
     const next = src[lt + 1];
-    // Comments: <!-- ... -->, never <!--> or <!--->, never --!> inside.
+    // Comments: <!-- text -->, where the text has no <, > or --. Nothing can then end or start one early.
     if (src.startsWith('<!--', lt)) {
       const end = src.indexOf('-->', lt + 4);
-      const body = end < 0 ? '' : src.slice(lt + 4, end);
       if (end < 0) { fail(lt, 'markup', 'an unterminated comment; close it with -->'); break; }
-      if (body.startsWith('>') || body.startsWith('->') || body.includes('--!>')) { fail(lt, 'markup', 'a comment browsers end early (<!-->, <!--->, --!>); write <!-- text -->'); break; }
+      if (/[<>]|--/.test(src.slice(lt + 4, end))) { fail(lt, 'markup', 'a comment may hold only text: no <, > or -- inside <!-- ... -->'); break; }
       i = end + 3;
       continue;
     }
@@ -765,6 +789,7 @@ export function markupSpecifiers(src, { svg = false } = {}) {
       const m = /^<\/([A-Za-z][A-Za-z0-9:-]*)\s*>/.exec(src.slice(lt, lt + 256));
       if (!m) { fail(lt, 'markup', 'an end tag must be </name> with nothing else in it'); break; }
       if (localName(m[1]) === 'svg' && svgDepth > (svg ? 1 : 0)) svgDepth--;
+      if (m[1].toLowerCase() === 'select') inSelect = false;
       i = lt + m[0].length;
       continue;
     }
@@ -817,19 +842,22 @@ export function markupSpecifiers(src, { svg = false } = {}) {
     if (selfClosing && !inSvg && HTML_TEXT_ELEMENTS.has(name)) { fail(lt, 'markup', `<${name}/> is not self-closing in HTML; write <${name}></${name}>`); break; }
 
     // Elements.
-    if (BANNED_ELEMENTS.has(name)) fail(lt, 'markup', BANNED_ELEMENTS.get(name));
     if (inSvg && SVG_BANNED.has(name)) fail(lt, 'inline-script', SVG_BANNED.get(name));
-    if (name === 'meta' && attrs.has('http-equiv')) fail(lt, 'markup', '<meta http-equiv> is not allowed (refresh, CSP and cookies belong in the server configuration)');
-    if (inSvg && SVG_ANIMATION.has(name)) {
-      const target = attrs.get('attributename')?.value ?? '';
-      if (target === null || /&|\\/.test(target) || localName(target.trim()) === 'href') fail(lt, 'inline-script', `SVG <${name}> may not animate href; link to the final URL directly`);
+    else if (inSvg && !SVG_ELEMENTS.has(rawName)) fail(lt, 'markup', `<${rawName.slice(0, 40)}> is not an allowed SVG element (allowed: ${[...SVG_ELEMENTS].slice(0, 12).join(', ')}, ...; see SVG_ELEMENTS); close the <svg> first`);
+    else if (BANNED_ELEMENTS.has(name)) fail(lt, 'markup', BANNED_ELEMENTS.get(name));
+    if (inSelect && !SELECT_CHILDREN.has(name)) fail(lt, 'markup', `<${name}> inside <select>: a select may hold only <option>, <optgroup> and <hr>`);
+    if (name === 'select') {
+      if (inSelect) fail(lt, 'markup', 'a <select> inside a <select>');
+      inSelect = !selfClosing;
     }
+    if (name === 'meta' && attrs.has('http-equiv')) fail(lt, 'markup', '<meta http-equiv> is not allowed (refresh, CSP and cookies belong in the server configuration)');
     // Attributes.
     for (const [attr, { raw, value, index }] of attrs) {
       const local = localName(raw);
       if (local.startsWith('on')) { fail(index, 'inline-script', `${raw}: event handler attributes are not allowed; add listeners in a script file`); continue; }
       if (local === 'srcdoc') { fail(index, 'markup', 'srcdoc is not allowed; give the frame a src file'); continue; }
       if (attr === 'xml:base') { fail(index, 'markup', 'xml:base changes how URLs resolve; remove it'); continue; }
+      if ((attr === 'xmlns' || attr.startsWith('xmlns:')) && (value === null || !SVG_NAMESPACES.has(value))) { fail(index, 'markup', `${raw}: only the SVG and XLink namespaces are allowed`); continue; }
       if (value === null) continue;
       if (URL_ATTRS.has(local)) addUrl(local, value, index);
       else if (local === 'style') addCss(value, index, `${raw}="..."`, true);
@@ -841,9 +869,8 @@ export function markupSpecifiers(src, { svg = false } = {}) {
       svgDepth++;
     }
 
-    // Element content that is not markup: script and style everywhere, textarea/title/iframe in HTML.
-    const textContent = !selfClosing && (name === 'style' || (!inSvg && HTML_TEXT_ELEMENTS.has(name)));
-    if (!textContent) continue;
+    // Text-only content, the same in every context: up to the end tag, no < at all.
+    if (selfClosing || !TEXT_ONLY.has(name)) continue;
     const endRe = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
     endRe.lastIndex = p;
     const endMatch = endRe.exec(src);
@@ -852,12 +879,17 @@ export function markupSpecifiers(src, { svg = false } = {}) {
     const close = /^<\/[A-Za-z]+[\t\n\f\r ]*>/.exec(src.slice(endMatch.index, endMatch.index + 256));
     if (!close) { fail(endMatch.index, 'markup', `an end tag must be </${name}> with nothing else in it`); break; }
     i = endMatch.index + close[0].length;
+    const isData = name === 'script' && DATA_SCRIPT_TYPES.has((attrs.get('type')?.value ?? '').trim().toLowerCase());
+    if (isData ? /<!--|<\/script/i.test(body) : body.includes('<')) {
+      fail(lt, 'markup', isData ? 'a JSON data block may not contain <!-- or </script' : `<${name}> may hold only text: no < before </${name}> (write &lt; for a literal <)`);
+      continue;
+    }
     if (name === 'script' && !inSvg) {
       const typeAttr = attrs.get('type');
       const type = typeAttr ? (typeAttr.value ?? '').trim().toLowerCase() : '';
       const src_ = attrs.get('src');
       if (DATA_SCRIPT_TYPES.has(type)) {
-        if (body.includes('<!--')) fail(lt, 'markup', `a ${type} block may not contain <!--`);
+        // data, not code: checked above for <!-- and </script
       } else if (type === 'importmap') {
         fail(lt, 'importmap', 'import maps remap imports where the boundary check cannot see; import by package name instead');
       } else if (type === 'speculationrules') {
@@ -868,7 +900,7 @@ export function markupSpecifiers(src, { svg = false } = {}) {
         fail(lt, 'inline-script', 'inline scripts are not allowed; move the code to a .mjs file and load it with <script type="module" src="..."></script>');
       }
     } else if (name === 'style') {
-      if (inSvg && /[<&]/.test(body)) fail(lt, 'markup', 'an SVG <style> may not contain < or character references (&)');
+      if (inSvg && body.includes('&')) fail(lt, 'markup', 'an SVG <style> may not contain character references (&)');
       else addCss(body, p, '<style>', false);
     }
   }
@@ -1629,7 +1661,8 @@ export function checkRepo(root, { git } = {}) {
       if (SCRIPT_EXT.has(ext)) found = scriptSpecifiers(src);
       else if (STYLE_EXT.has(ext)) found = styleSpecifiers(src, { sass: ext === '.sass' });
       else found = markupSpecifiers(src, { svg: ext === '.svg' });
-      for (const p of found.problems) problems.push({ file, ...p });
+      for (const p of found.problems.slice(0, MAX_FILE_PROBLEMS)) problems.push({ file, ...p });
+      if (found.problems.length > MAX_FILE_PROBLEMS) problems.push({ file, line: found.problems[MAX_FILE_PROBLEMS].line, rule: found.problems[MAX_FILE_PROBLEMS].rule, message: `${found.problems.length - MAX_FILE_PROBLEMS} more problem(s) in this file not listed` });
       for (const s of found.specs) {
         const p = checkSpecifier(ctx, project, fileAbs, s);
         if (p) problems.push({ file, line: s.line, ...p });

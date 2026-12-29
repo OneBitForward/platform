@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn as spawnAsync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -80,7 +80,8 @@ describe('run-tasks: environment', () => {
 describe('run-tasks: the turbo binary (R1)', () => {
   it('resolves the platform package binary, never the JS shim', () => {
     const root = withTurbo();
-    assert.equal(turboBinary(root, 'darwin', 'arm64'), join(root, 'node_modules/@turbo/darwin-arm64/bin/turbo').replace(/^\/var\//, '/private/var/'));
+    // Compare real paths: the temporary folder may itself sit behind a link (macOS /var -> /private/var).
+    assert.equal(realpathSync(turboBinary(root, 'darwin', 'arm64')), realpathSync(join(root, 'node_modules/@turbo/darwin-arm64/bin/turbo')));
   });
   it('fails closed when the platform package is missing, so nothing is installed on the fly', () => {
     const root = withTurbo();
