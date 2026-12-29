@@ -6,7 +6,7 @@ The Product Director chooses what to fund, approves scope and risk, and decides 
 
 | Priority | Product | What it needs | Done when |
 | --- | --- | --- | --- |
-| First | [Reminders](reminders/README.md), rebuilt from scratch | An approved specification and the shared design system | One scheduled reminder reaches the sink once, including after a retried request. |
+| First | Reminders, rebuilt from scratch (an idea; no specification yet) | An approved specification and the shared design system | One scheduled reminder reaches the sink once, including after a retried request. |
 | Next | Reminders private trial | Working slice, delivery telemetry, staging recovery, recruited testers and Director approval | Unaided completion, repeat use and delivery failures are reported against thresholds approved in the specification. |
 | Next | Reminders agent workflow | Working scheduling contract and a scoped sandbox identity | An agent can create, inspect and cancel a reminder, and recover from a timeout without duplicating it. |
 | Maintain | Pocketcap | Check active users, hosting and the existing keep-alive utility | One repeat workflow and a maintenance owner are documented before a feature is chosen. |

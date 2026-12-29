@@ -5,7 +5,7 @@ Each product has one folder here, `products/<name>/`, and is an npm workspace (t
 ## Adding a product
 
 1. Get the Product Director's decision to start it. The [portfolio](../docs/products/portfolio.md) lists the stages.
-2. Write the specification in `docs/products/<name>/` and get it approved before building. See the [Reminders placeholder](../docs/products/reminders/README.md) for what it must cover.
+2. Write the specification in `docs/products/<name>/` and get it approved before building. The portfolio page lists what a product must define before starting.
 3. Run `npm run new:product -- <name>`. It creates `products/<name>/` in the standard layout, with the tags, tasks, a README, a design system prototype page and a placeholder test, and adds the product to the lockfile. Fill in the README's accent and character and link the specification. See [docs/monorepo.md](../docs/monorepo.md#adding-a-product).
 4. Open a pull request.
 
