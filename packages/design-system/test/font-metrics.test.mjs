@@ -146,6 +146,15 @@ describe('fallback overrides', () => {
     assert.throws(() => fallbackOverrides({ ...web, averageAdvance: undefined }, local), /averageAdvance/);
     assert.throws(() => fallbackOverrides(web, null), /unitsPerEm/);
     assert.throws(() => fallbackOverrides(web, { ...local, unitsPerEm: 0 }), /unitsPerEm/);
+    // Only finite numbers of type number, in a sane range.
+    for (const bad of [1e400, -1e400, Number.NaN, 'NaN', '5', true, [5], null, {}, -5, 1e9]) {
+      for (const key of ['unitsPerEm', 'averageAdvance', 'ascender', 'lineGap']) {
+        assert.throws(() => fallbackOverrides({ ...web, [key]: bad }, local), /^Error: font: metrics need/, `${key}: ${String(bad)}`);
+        assert.throws(() => fallbackOverrides(web, { ...local, [key]: bad }), /^Error: font: metrics need/, `fallback ${key}: ${String(bad)}`);
+      }
+    }
+    for (const bad of [5, 1e400, 'x', -1e9]) assert.throws(() => fallbackOverrides({ ...web, descender: bad }, local), /metrics need finite numbers/, String(bad));
+    assert.throws(() => fallbackOverrides({ ...web, unitsPerEm: 2000.5 }, local), /integer/);
   });
 });
 

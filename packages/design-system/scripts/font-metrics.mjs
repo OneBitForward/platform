@@ -272,10 +272,20 @@ const percent = value => `${(Math.round(value * 10000) / 100).toFixed(2)}%`;
  * size-adjust scales the fallback to the web font's average advance, then the
  * web font's vertical metrics are expressed relative to the adjusted size.
  */
+const finite = (value, min, max) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+/** Throw unless metrics are plain finite numbers in a sane range for their units per em. */
+export function checkMetrics(m) {
+  if (m === null || typeof m !== 'object' || !finite(m.unitsPerEm, 16, 16384) || !Number.isInteger(m.unitsPerEm)) fail('metrics need unitsPerEm, an integer from 16 to 16384');
+  const em = m.unitsPerEm;
+  const ok = finite(m.averageAdvance, 1, 4 * em) && finite(m.ascender, 0, 4 * em) && finite(m.descender, -4 * em, 0) && finite(m.lineGap, 0, 4 * em);
+  if (!ok) fail('metrics need finite numbers: averageAdvance, ascender, descender and lineGap within four em');
+  return m;
+}
+
 export function fallbackOverrides(web, fallback) {
-  for (const m of [web, fallback]) {
-    if (!(m?.unitsPerEm > 0) || !(m.averageAdvance > 0)) fail('metrics need unitsPerEm and averageAdvance');
-  }
+  checkMetrics(web);
+  checkMetrics(fallback);
   const scale = (web.averageAdvance / web.unitsPerEm) / (fallback.averageAdvance / fallback.unitsPerEm);
   return {
     sizeAdjust: percent(scale),

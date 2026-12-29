@@ -34,6 +34,8 @@ export function loadSources(root = PACKAGE_DIR) {
   const manifest = JSON.parse(read(root, 'components.manifest.json'));
   const css = Object.fromEntries(SOURCES.map(name => [name, read(root, `src/${name}.css`).trim()]));
   const { version } = JSON.parse(read(root, 'package.json'));
+  // Checked once, before any output is built: the version is written into every generated header.
+  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) throw new Error(`package.json: bad version ${JSON.stringify(version)}`);
   const baseline = JSON.parse(read(root, 'api-baseline.json'));
   const masks = readdirSync(join(root, 'src/masks')).filter(name => name.endsWith('.svg')).sort().map(name => [name, read(root, `src/masks/${name}`)]);
   return {
@@ -142,7 +144,6 @@ const fontFace = lines => `@font-face {\n${indent(lines.filter(Boolean).join('\n
 
 /** One fonts stylesheet: the web font faces and a metric-matched local fallback per family. */
 export function buildFontsCss({ manifest, fonts, version }, sheet) {
-  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) throw new Error(`package.json: bad version ${JSON.stringify(version)}`);
   const families = sheet.families.map(name => manifest.fonts.families.find(f => f.family === name));
   const credits = families.map(f => `${f.family} ${f.version} (${f.licence})`).join(', ');
   const parts = [header(version), `/* ${sheet.use} ${credits}: SIL Open Font License 1.1. Keep fonts/ next to this file. */`];
@@ -173,10 +174,34 @@ export function cssHasDataUrl(text) {
   return DATA_URL.test(css) || (/image-set\(|@import/i.test(css) && QUOTED_DATA.test(css));
 }
 
-const FONT_URL = /url\("([^"()]*)"\)/g;
-const FONT_PROPERTIES = new Set(['font-family', 'src', 'font-weight', 'font-style', 'font-display', 'size-adjust', 'ascent-override', 'descent-override', 'line-gap-override', 'unicode-range']);
-// Values the build writes: names in quotes, local(), url() format(), numbers, percentages, unicode ranges. No escapes, no braces, no "@", no ";".
-const FONT_VALUE = /^[A-Za-z0-9 ,.%"()\/+-]{1,2000}$/;
+// The exact grammar of a fonts stylesheet, per descriptor. Strict by construction:
+// lowercase function names, and "(" only inside the two src item forms.
+const SRC_URL = /^url\("(fonts\/[a-z0-9]+(?:-[a-z0-9]+)*\.woff2)"\) format\("woff2"\)$/;
+const SRC_LOCAL = /^local\("[A-Za-z][A-Za-z0-9]*(?:[ -][A-Za-z0-9]+)*"\)$/;
+const PERCENT = /^\d{1,3}\.\d{2}%$/;
+const RANGE = '[uU]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?';
+const FONT_DESCRIPTORS = new Map([
+  ['font-family', /^"[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*"$/],
+  ['font-weight', /^[1-9][0-9]{2}(?: [1-9][0-9]{2})?$/],
+  ['font-style', /^(?:normal|italic)$/],
+  ['font-display', /^swap$/],
+  ['size-adjust', PERCENT],
+  ['ascent-override', PERCENT],
+  ['descent-override', PERCENT],
+  ['line-gap-override', PERCENT],
+  ['unicode-range', new RegExp(`^${RANGE}(?:, ?${RANGE}){0,200}$`)],
+]);
+
+/** The font files an src value names, or null when it is not a list of exact url() and local() items. */
+export function srcFiles(value) {
+  const files = [];
+  for (const item of value.split(',')) {
+    const url = SRC_URL.exec(item.trim());
+    if (url) files.push(url[1]);
+    else if (!SRC_LOCAL.test(item.trim())) return null;
+  }
+  return files;
+}
 
 /**
  * Remove CSS comments in one pass, as a browser reads them: "/*" inside a
@@ -192,6 +217,8 @@ export function stripCssComments(css) {
       if (ch === '\\') i += 1;
       else if (ch === quote) quote = null;
       else if (ch === '\n' || ch === '\r' || ch === '\f') throw new Error('unterminated string');
+    } else if (ch === '\\') {
+      i += 1; // an escaped character outside a string (\" is not a string start)
     } else if (ch === '"' || ch === "'") {
       quote = ch;
     } else if (ch === '/' && css[i + 1] === '*') {
@@ -206,12 +233,31 @@ export function stripCssComments(css) {
   return out + css.slice(last);
 }
 
+const MASK_URL = /url\("(masks\/[a-z0-9]+(?:-[a-z0-9]+)*\.svg)"\)/g;
+
+/**
+ * The other shipped stylesheets: no backslash at all (so no CSS escape can
+ * spell url( or data: another way), no @import or image-set(), and every
+ * url( in any letter case is exactly url("masks/<file>.svg") naming a
+ * shipped mask.
+ */
+export function assertPlainCss(path, css, outputs = new Map()) {
+  const lower = css.toLowerCase();
+  if (css.includes('\\')) throw new Error(`${path} contains a backslash. Shipped CSS uses no escapes.`);
+  if (lower.includes('@import') || lower.includes('image-set(')) throw new Error(`${path} uses @import or image-set(). Shipped CSS loads only the mask files.`);
+  let count = 0;
+  for (let i = lower.indexOf('url('); i !== -1; i = lower.indexOf('url(', i + 4)) count += 1;
+  const urls = [...css.matchAll(MASK_URL)].map(m => m[1]);
+  if (urls.length !== count) throw new Error(`${path} has a url() that is not url("masks/<file>.svg").`);
+  for (const url of urls) if (!outputs.has(`dist/${url}`)) throw new Error(`${path} points at ${url}, which is not a shipped mask file.`);
+}
+
 /**
  * Throw unless a fonts stylesheet is, after its comments, only @font-face
  * blocks whose declarations use the fixed font-face properties and plain
  * values. Any @import, other at-rule, selector or escape fails the build.
  */
-export function assertFontFaceOnly(path, css) {
+export function assertFontFaceOnly(path, css, shipped = null) {
   const fail = why => { throw new Error(`${path}: ${why}. A fonts stylesheet may hold only @font-face blocks.`); };
   let body;
   try {
@@ -232,14 +278,25 @@ export function assertFontFaceOnly(path, css) {
     if (end === -1) fail('unclosed @font-face block');
     const block = body.slice(i + 1, end);
     if (block.includes('{') || block.includes('@')) fail('nested block or at-rule inside @font-face');
+    const seen = new Set();
     for (const piece of block.split(';')) {
       if (!piece.trim()) continue;
       const colon = piece.indexOf(':');
       if (colon === -1) fail(`declaration without a value: ${JSON.stringify(piece.trim().slice(0, 40))}`);
       const property = piece.slice(0, colon).trim();
-      if (!FONT_PROPERTIES.has(property)) fail(`property ${JSON.stringify(property.slice(0, 40))} is not a font-face descriptor`);
-      if (!FONT_VALUE.test(piece.slice(colon + 1).trim())) fail(`unexpected value for ${property}`);
+      const value = piece.slice(colon + 1).trim();
+      if (property === 'src') {
+        const files = value.length <= 2000 ? srcFiles(value) : null;
+        if (!files) fail('src must be a list of url("fonts/<file>.woff2") format("woff2") and local("<name>") items');
+        for (const file of files) if (shipped && !shipped.has(`dist/${file}`)) fail(`src points at ${file}, which is not a shipped font file`);
+      } else if (!FONT_DESCRIPTORS.has(property)) {
+        fail(`property ${JSON.stringify(property.slice(0, 40))} is not a font-face descriptor`);
+      } else if (!FONT_DESCRIPTORS.get(property).test(value)) {
+        fail(`unexpected value for ${property}`);
+      }
+      seen.add(property);
     }
+    if (!seen.has('font-family') || !seen.has('src')) fail('@font-face needs font-family and src');
     i = end + 1;
   }
 }
@@ -255,12 +312,8 @@ export function assertCspSafe(outputs) {
   for (const [path, content] of outputs) {
     if (path.endsWith('.css') && cssHasDataUrl(content)) throw new Error(`${path} uses a data: URL. Ship the image as a file in src/masks/ instead.`);
     if (path.startsWith('dist/masks/') && !SAFE_MASK.test(content)) throw new Error(`${path} is not a plain shape-only SVG.`);
-    if (isFontsCss(path)) {
-      assertFontFaceOnly(path, content);
-      const urls = [...content.matchAll(FONT_URL)].map(m => m[1]);
-      if (urls.length !== content.split('url(').length - 1) throw new Error(`${path} has a url() that is not a quoted relative font file.`);
-      for (const url of urls) if (!FONT_FILE.test(url) || !outputs.has(`dist/${url}`)) throw new Error(`${path} points at ${url}, which is not a shipped font file in fonts/.`);
-    }
+    if (isFontsCss(path)) assertFontFaceOnly(path, content, outputs);
+    else if (path.endsWith('.css')) assertPlainCss(path, content, outputs);
   }
   return outputs;
 }
@@ -535,8 +588,8 @@ export function buildGuide({ model, manifest }) {
 
   p('## What the validator checks');
   p('`validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.');
-  p('Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, unknown `data-character`/`data-accent`/`data-theme` values, and fonts loaded from another origin (`remote-font`: an `https://` or `//` URL in `@font-face` `src`, an `@import` or `<link>` of a font service such as Google Fonts, Adobe Fonts or Bunny Fonts, and a `<link rel="preload" as="font">` of another origin, after undoing CSS escapes, HTML character references and `\\` used as `/`). Deprecated names give a warning.');
-  p('Not detected: for `remote-font`, fonts loaded by script (`new FontFace()`, a `<link>` added at run time); an `@import` or `<link>` of another origin that is not a known font service (that stylesheet may load fonts itself); a remote font URL in a custom property or built with `var()` (`src: var(--font-url)`); font URLs in script strings or framework configuration; a `<link>` href given as a JSX expression that is not a string literal; and remote fonts in files the validator does not read, such as server templates. Colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
+  p('Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, unknown `data-character`/`data-accent`/`data-theme` values, and fonts loaded from another origin (`remote-font`: an `https://` or `//` URL in `@font-face` `src`, an `@import` or `<link>` of a font service such as Google Fonts, Adobe Fonts or Bunny Fonts, and a `<link rel="preload" as="font">` of another origin, after undoing CSS escapes, HTML character references, `\\` used as `/` and characters a URL parser drops from host names; font services are matched by exact host name). Deprecated names give a warning.');
+  p('Not detected: for `remote-font`, fonts loaded by script (`new FontFace()`, a `<link>` added at run time); an `@import` or `<link>` of another origin that is not a known font service (that stylesheet may load fonts itself); a remote font URL in a custom property or built with `var()` (`src: var(--font-url)`); font URLs in script strings or framework configuration; a `<link>` href given as a JSX expression that is not a string literal; a font service that is not on the list, or a listed one reached through another host name (a CNAME, a redirect or an IDN look-alike beyond the case, full-width and ignored-character folding the validator does); and remote fonts in files the validator does not read, such as server templates. Colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
 
   p('## Never do this');
   for (const rule of manifest.neverDo) lines.push(`- ${rule.text}`);
@@ -828,6 +881,8 @@ export function build(root = PACKAGE_DIR) {
 export function staleFiles(outputs, root = PACKAGE_DIR) {
   return [...outputs].filter(([path, content]) => {
     try {
+      // A symbolic link (or anything but a regular file) is a mismatch, even with the same content.
+      if (!lstatSync(join(root, path)).isFile()) return true;
       // Font files are Buffers; everything else is text.
       return Buffer.isBuffer(content) ? !readFileSync(join(root, path)).equals(content) : readFileSync(join(root, path), 'utf8') !== content;
     } catch {

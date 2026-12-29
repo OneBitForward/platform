@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import {
-  blankBetween, collectFiles, decodeCssEscapes, elementBodies, FONT_HOSTS, hasDataUrl, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
+  blankBetween, collectFiles, decodeCssEscapes, elementBodies, FONT_HOSTS, fontService, hasDataUrl, urlHost, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
   parseAttributes, scanCss, scanScript, startTags, stripUrls, validatePaths, validateSource,
 } from '../validate.mjs';
 
@@ -158,6 +158,40 @@ describe('validator rules', () => {
     ];
     html.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.html'), ['1:remote-font'], `${i}: ${text}`));
     assert.deepEqual(rulesOf('<link rel="preload" as="font" href="/fonts/a&amp;b.woff2" crossorigin>\n<link rel="icon" href="&#x2F;favicon.svg">', 'x.html'), []);
+  });
+
+  it('compares font services by exact host name, as a URL parser reads it', () => {
+    const cases = [
+      ['https://fonts.googleapis.com/css2', 'fonts.googleapis.com'],
+      ['HTTPS://FONTS.GOOGLEAPIS.COM./css', 'fonts.googleapis.com'],
+      ['//user:pw@fonts.gstatic.com:443/x', 'fonts.gstatic.com'],
+      ['https:\\\\fonts.googleapis.com\\css', 'fonts.googleapis.com'],
+      ['https:fonts.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https:/fonts.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts.goo\u00ADgleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts\u2060.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts.google\u200Bapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts%2Egoogleapis.com/css', 'fonts.googleapis.com'],
+      ['https://ｆｏｎｔｓ.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts\u3002googleapis.com/css', 'fonts.googleapis.com'],
+      [' "https://fonts.bunny.net/x"', 'fonts.bunny.net'],
+    ];
+    for (const [url, host] of cases) assert.equal(fontService(url), host, url);
+    for (const url of ['https://fonts.googleapis.com.evil.example/x.css', 'https://evil.example/fonts.googleapis.com', 'https://fonts.googleapis.com@evil.example/x',
+      '/local?u=//fonts.googleapis.com', 'fonts/a.woff2', '/fonts.googleapis.com/x', '#//fonts.gstatic.com', 'https://xfonts.googleapis.com/']) {
+      assert.equal(fontService(url), undefined, url);
+    }
+    assert.equal(urlHost('https://[::1]:8080/x'), '[::1]');
+    assert.equal(urlHost('/same/origin'), null);
+    // In markup and CSS: a look-alike host is not a font service, and a local URL that mentions one is fine.
+    assert.deepEqual(rulesOf('<link rel="stylesheet" href="https://fonts.googleapis.com.evil.example/x.css">\n<link rel="stylesheet" href="/css?from=//fonts.googleapis.com">\n@import url("/x?//fonts.gstatic.com");', 'x.html'), []);
+    assert.deepEqual(rulesOf('@import url("https://fonts.googleapis.com.evil.example/x.css");\n@import url("/x?u=//fonts.gstatic.com");', 'x.css'), []);
+    assert.deepEqual(rulesOf('<link rel="stylesheet" href="https://fonts.goo&shy;gleapis.com/css">\n<link rel="preconnect" href="https://fonts.gstatic&NoBreak;.com">', 'x.html'), ['1:remote-font', '2:remote-font']);
+    // Any other remote host in @font-face src is still reported by the general rule.
+    for (const src of ['url(https://fonts.googleapis.com.evil.example/a.woff2)', 'url(https:\\\\evil.example/a.woff2)', 'url("https:evil.example/a.woff2")', 'url(HTTP:/evil.example/a)']) {
+      assert.deepEqual(rulesOf(`@font-face { src: ${src}; }`, 'x.css'), ['1:remote-font'], src);
+    }
+    assert.deepEqual(rulesOf('<link rel="preload" as="font" href="https:evil.example/a.woff2" crossorigin>', 'x.html'), ['1:remote-font']);
   });
 
   it('says a preconnect or dns-prefetch connects to a font service', () => {
@@ -405,6 +439,13 @@ describe('validator performance on hostile input', () => {
     ['remote-font: href of 1 MB of backslashes', `<link as="font" href="${'\\'.repeat(MB)}">`, 'x.html'],
     ['remote-font: @font-face src of 1 MB of backslashes', `@font-face{src:url(${'\\'.repeat(MB)})}`, 'x.css'],
     ['remote-font: escaped property "s\\72 c" x N', `@font-face{${'s\\72 c'.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: href "https:" + 1 MB of slashes', `<link rel="stylesheet" href="https:${'/'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: href "https://" + 1 MB host', `<link rel="stylesheet" href="https://${'a'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: href "https://" + 1 MB of "@:"', `<link rel="stylesheet" href="https://${'@:'.repeat(MB / 2)}">`, 'x.html'],
+    ['remote-font: href scheme of 1 MB then "://"', `<link rel="stylesheet" href="${'a'.repeat(MB)}://x">`, 'x.html'],
+    ['remote-font: href of soft hyphens x N', `<link rel="stylesheet" href="https://${'&shy;'.repeat(MB / 5)}">`, 'x.html'],
+    ['remote-font: @import "url(" x N', `@import ${'url( '.repeat(MB / 5)};`, 'x.css'],
+    ['remote-font: @font-face src "url(h" x N', `@font-face{src:${'url(h'.repeat(MB / 5)}}`, 'x.css'],
     ['remote-font: "s\\72 c:" then 1 MB of spaces', `@font-face{s\\72 c:${' '.repeat(MB)}}`, 'x.css'],
   ];
   for (const [label, text, file] of rules020) it(label, () => { fast(label, text, file); });

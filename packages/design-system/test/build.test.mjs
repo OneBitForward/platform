@@ -7,7 +7,7 @@ import { after, describe, it } from 'node:test';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { symlinkSync, unlinkSync } from 'node:fs';
-import { assertCspSafe, assertFontFaceOnly, build, cssHasDataUrl, buildTokensCss, extraFiles, FONT_FILE, SAFE_PROSE, SAFE_TEXT, stripCssComments, hostProperties, isFontsCss, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
+import { assertCspSafe, assertFontFaceOnly, assertPlainCss, build, cssHasDataUrl, buildTokensCss, extraFiles, FONT_FILE, SAFE_PROSE, SAFE_TEXT, stripCssComments, hostProperties, isFontsCss, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
 import { fallbackOverrides, fontMetrics } from '../scripts/font-metrics.mjs';
 import { loadTokens, readTokenFiles } from '../lib/tokens.mjs';
 
@@ -212,6 +212,7 @@ describe('build command', () => {
       pkgJson.version = version;
       writeFileSync(join(root, 'package.json'), JSON.stringify(pkgJson));
       assert.throws(() => build(root), /package\.json: bad version/, version);
+      assert.throws(() => loadSources(root), /package\.json: bad version/, 'checked in loadSources, before any output');
     }
   });
 
@@ -224,6 +225,16 @@ describe('build command', () => {
       symlinkSync(real, join(root, file));
       assert.throws(() => build(root), /must be a regular file, not a symbolic link/, file);
     }
+  });
+
+  it('treats a symbolic link in dist/ as stale, even with the same content', () => {
+    const root = copyPackage();
+    assert.equal(main([], { root, ...quiet }), 0);
+    const file = join(root, 'dist/masks/check.svg');
+    writeFileSync(`${file}.real`, readFileSync(file));
+    unlinkSync(file);
+    symlinkSync(`${file}.real`, file);
+    assert.ok(staleFiles(build(root), root).includes('dist/masks/check.svg'));
   });
 
   it('refuses a licence text that does not match its sha256 in fonts/SOURCES.json', () => {
@@ -524,7 +535,9 @@ describe('CSP-strict hosts', () => {
       assert.throws(() => assertCspSafe(new Map([['dist/components.css', bad]])), /data: URL/, bad);
     }
     // Strict on purpose for our own CSS: a quoted "data:" anywhere in a file with @import would also be refused.
-    assert.doesNotThrow(() => assertCspSafe(new Map([['dist/x.css', '.a{content:"data: none"}'], ['dist/y.css', '@import url(/a.css);'], ['dist/x.js', 'url(data:x)']])));
+    assert.doesNotThrow(() => assertCspSafe(new Map([['dist/x.css', '.a{content:"data: none"}'], ['dist/x.js', 'url(data:x)']])));
+    // Since 0.3.0 shipped CSS may not @import at all.
+    assert.throws(() => assertCspSafe(new Map([['dist/y.css', '@import url(/a.css);']])), /@import/);
   });
 
   it('keeps every 0.2.0 build pattern linear on about 1 MB of hostile input', () => {
@@ -682,7 +695,7 @@ describe('bundled fonts', () => {
 
   it('refuses a fonts stylesheet that points anywhere but a shipped file in fonts/', () => {
     const font = Buffer.from('wOF2');
-    const ok = new Map([['dist/fonts/a.woff2', font], ['dist/fonts.css', '@font-face { src: url("fonts/a.woff2") format("woff2"); }']]);
+    const ok = new Map([['dist/fonts/a.woff2', font], ['dist/fonts.css', '@font-face { font-family: "A"; src: url("fonts/a.woff2") format("woff2"); }']]);
     assert.doesNotThrow(() => assertCspSafe(ok));
     for (const css of ['@font-face { src: url("https://cdn.test/a.woff2"); }', '@font-face { src: url("fonts/missing.woff2"); }', '@font-face { src: url(fonts/a.woff2); }',
       '@font-face { src: url("../a.woff2"); }', '@font-face { src: url("fonts/a.woff2"), url(\'//x.test/a\'); }']) {
@@ -725,6 +738,61 @@ describe('bundled fonts', () => {
     assert.equal(stripCssComments('a/*x*/b/**/c'), 'a b c');
     assert.equal(stripCssComments('a "/*" b /* c */'), 'a "/*" b  ');
     assert.equal(stripCssComments("'\\'' x"), "'\\'' x");
+  });
+
+  it('holds fonts stylesheets to an exact grammar: no other function, no other letter case', () => {
+    const font = Buffer.from('wOF2');
+    const outs = css => new Map([['dist/fonts.css', css], ['dist/fonts/a.woff2', font]]);
+    const ok = '@font-face {\n  font-family: "A";\n  src: url("fonts/a.woff2") format("woff2"), local("Arial Bold");\n  font-weight: 100 599;\n  font-style: italic;\n  font-display: swap;\n  size-adjust: 107.32%;\n  unicode-range: U+0000-00FF, U+0131;\n}\n';
+    assert.doesNotThrow(() => assertCspSafe(outs(ok)));
+    // The gate's payloads, then every function that could load or compute something.
+    const src = [
+      'URL(//evil.com/a.woff2) format("woff2")',
+      'url("fonts/a.woff2") format("woff2"), uRl(//evil.com/a.woff2)',
+      'url( "fonts/a.woff2") format("woff2")',
+      'url(fonts/a.woff2) format("woff2")',
+      'url("fonts/a.woff2") FORMAT("woff2")',
+      'url("fonts/a.woff2") format("woff2") tech(variations)',
+      'url("fonts/a.woff2") format("woff2") !important',
+      'url("fonts/missing.woff2") format("woff2")',
+      'url("../a.woff2") format("woff2")',
+      'url("https://evil.example/a.woff2") format("woff2")',
+      'local("//evil.com/x")',
+      'LOCAL("Arial")',
+      ...['src', 'image-set', 'var', 'env', 'attr', 'Url', 'u\\72l', 'ｕｒｌ'].map(fn => `${fn}("fonts/a.woff2") format("woff2")`),
+    ];
+    for (const value of src) assert.throws(() => assertCspSafe(outs(`@font-face { font-family: "A"; src: ${value}; }`)), /fonts\.css: (src must be|src points at)/, value);
+    const descriptors = [
+      ['font-family', ['A', "'A'", '"A" , "B"', 'var(--x)', '"a:b"', '"A\\22"', 'env(x)']],
+      ['font-weight', ['bold', '100 900 1000', 'calc(100)', '1000', '099']],
+      ['font-style', ['oblique', 'italic 10deg', 'Italic']],
+      ['font-display', ['block', 'var(--d)']],
+      ['size-adjust', ['107%', '107.32', 'calc(1%)', '-1.00%', '1000.00%']],
+      ['unicode-range', ['U+0000-00FF,', 'U+0000-00FF; x', 'attr(x)', 'U+1234567']],
+    ];
+    for (const [property, values] of descriptors) {
+      for (const value of values) {
+        assert.throws(() => assertFontFaceOnly('dist/fonts.css', `@font-face { font-family: "A"; src: local("A"); ${property}: ${value}; }`), /dist\/fonts\.css: /, `${property}: ${value}`);
+      }
+    }
+  });
+
+  it('holds the other shipped stylesheets to exact mask url()s in any letter case, with no escapes', () => {
+    const svg = outputs.get('dist/masks/check.svg');
+    const outs = css => new Map([['dist/components.css', css], ['dist/masks/check.svg', svg]]);
+    assert.doesNotThrow(() => assertCspSafe(outs('.a { mask: var(--ob-mask-check, url("masks/check.svg")); }')));
+    for (const css of ['.a { mask: URL(//evil.com/x.svg) }', '.a { mask: uRl("masks/check.svg") }', '.a { mask: url("masks/check.svg"), Url(https://evil.example/a) }',
+      '.a { mask: u\\72l(//evil.com/x) }', '.a { mask: \\75rl(x) }', '.a { content: "\\2014" }', '.a { mask: url("masks/missing.svg") }', '.a { mask: url(masks/check.svg) }',
+      '@IMPORT "x.css";', '.a { background: Image-Set("a.png" 1x) }', '.a { mask: url("https://evil.example/masks/check.svg") }']) {
+      assert.throws(() => assertCspSafe(outs(css)), /components\.css/, css);
+    }
+    assert.throws(() => assertPlainCss('dist/x.css', '.a{mask:url("masks/check.svg")}'), /not a shipped mask file/);
+    const MB1 = 1024 * 1024;
+    for (const css of ['url('.repeat(MB1 / 4), 'URL("masks/'.repeat(MB1 / 11), `url("${'a'.repeat(MB1)}`]) {
+      const started = performance.now();
+      assert.throws(() => assertPlainCss('dist/x.css', css));
+      assert.ok(performance.now() - started < 1000);
+    }
   });
 
   it('keeps the fonts build patterns linear on about 1 MB of hostile input', () => {

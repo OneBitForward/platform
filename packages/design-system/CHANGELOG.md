@@ -20,10 +20,12 @@ Convention: every release lists its changes under **Breaking**, **Added**, **Cha
 - Gallery: loads every family and shows a "Typefaces" section with one card per character: its heading face, the four weights, a sample paragraph with italic and bold, and tabular figures. The gallery server serves `.ttf` (`font/ttf`) and `.txt`, along with `.woff2`.
 - Build guards for the fonts:
   - every manifest font text is checked against an allowlist before it reaches CSS, HTML or Markdown;
-  - a fonts stylesheet may hold only `@font-face` blocks with font-face descriptors;
+  - a fonts stylesheet may hold only `@font-face` blocks in an exact grammar: `src` is a list of `url("fonts/<shipped file>") format("woff2")` and `local("<name>")` items, and every other descriptor has its own value pattern;
+  - the other shipped stylesheets contain no backslash, no `@import` or `image-set()`, and every `url(` in any letter case is exactly `url("masks/<shipped file>.svg")`;
   - font, licence and record files must be regular files (no symbolic links), and each licence must match its sha256 in `fonts/SOURCES.json`;
-  - `--check` fails on files in `dist/fonts/` or `dist/masks/` that the build does not produce.
-- `remote-font` undoes CSS escapes, HTML character references and `\` used as `/` before matching. A preconnect or dns-prefetch to a font service is reported as a connection. The forms it does not detect are listed in the README and the guide.
+  - `--check` fails on files in `dist/fonts/` or `dist/masks/` that the build does not produce, and on a symbolic link anywhere in the output;
+  - the package version is checked once before any output is built, and the fallback metrics must be finite numbers within four em.
+- `remote-font` undoes CSS escapes, HTML character references, `\` used as `/` and IDNA-ignored characters before matching, compares font services by exact host name and treats `https:` with any number of slashes as remote. A preconnect or dns-prefetch to a font service is reported as a connection. The forms it does not detect are listed in the README and the guide.
 - A vendored copy of `dist/` treats `fonts/<name>` one level down as its own, exactly like `masks/<name>`: exact names from the rules, never `..`, absolute or deeper.
 
 Size: the font files add 1,171,020 bytes. `fonts/` and `dist/fonts/` hold identical copies, which Git stores once; the two licence texts add about 8.8 KB per copy. Download per character, without italics: crisp and soft 352,240 bytes (Inter); editorial 547,308 bytes (Inter and Fraunces). Italic text adds 387,976 bytes (Inter) or 235,736 bytes (Fraunces). Each fonts stylesheet is under 2.4 KB.
