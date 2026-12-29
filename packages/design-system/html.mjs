@@ -101,6 +101,7 @@ export function selectField(input) {
   const { length } = choices;
   if (!Number.isSafeInteger(length) || length > MAX_OPTIONS) throw new TypeError(`selectField takes at most ${MAX_OPTIONS} options`);
   const items = Array.from({ length }, (_, i) => {
+    if (!Object.hasOwn(choices, i)) throw new TypeError(`selectField options have an empty slot at ${i}`);
     const c = own(choices[i]);
     const optionValue = String(c.value ?? '');
     return `<option${attribute('value', optionValue)}${flag('selected', optionValue === selected)}${flag('disabled', c.disabled)}>${escape(c.label ?? '')}</option>`;
@@ -130,61 +131,118 @@ export function statusBadge(label, status = 'neutral') {
 
 const MAX_ITEMS = 1000;
 
+/**
+ * Names an id must never take: an element id becomes a property of window (and,
+ * on some elements, of document), so these would shadow what dist/copy.js and
+ * dist/theme-switch.js read (DOM clobbering).
+ */
+const RESERVED_IDS = Object.freeze(['obCopy', 'createRange', 'getElementById', 'getSelection', 'addEventListener', 'querySelectorAll', 'readyState', 'documentElement', 'isSecureContext', 'clipboard', 'localStorage']);
+const RESERVED = new Set(RESERVED_IDS.map(name => name.toLowerCase()));
+
 /** An id that is safe in an IDREF list (aria-describedby): a letter, then letters, digits, - or _. */
 function safeId(id, what) {
   if (typeof id !== 'string' || !/^[A-Za-z][\w-]{0,127}$/.test(id)) throw new TypeError(`${what} needs an id: a letter, then letters, digits, - or _`);
+  if (RESERVED.has(id.toLowerCase())) throw new TypeError(`${what} cannot use the id "${id}": the design system scripts read that name`);
   return id;
 }
 
 /**
- * A link target: a relative URL, a fragment or query, or an http, https or mailto URL.
- * Refuses other schemes (javascript:, data:, vbscript: ...), control characters,
- * spaces and backslashes, which browsers strip or rewrite before reading the scheme.
+ * A link target, returned unchanged, that is safe in an attribute by itself
+ * (it holds none of & " ' < > or a backtick) and whose meaning browsers do not
+ * rewrite and readers cannot misread (no spaces, no control, bidi or zero-width
+ * characters, no backslashes). At most 2048
+ * characters. Throws a TypeError for anything else.
+ *
+ * With { external: false } only same-origin forms pass:
+ *   a path ("/health", "health/studio", "./a", "../a"), a query ("?status=fail")
+ *   or a fragment ("#checks"). Refused: "//host" (protocol-relative) and any
+ *   scheme ("https:", "javascript:", "foo:bar").
+ * With { external: true } (the default) these also pass:
+ *   "http://..." and "https://..." (the scheme must be followed by "//", so
+ *   "https:evil.test" is refused) and "mailto:...", plus "//host".
+ *   Every other scheme (javascript:, data:, vbscript:, blob: ...) is refused.
+ * Query strings cannot use "&": pass one parameter, or build the link elsewhere.
  */
-export function safeHref(value) {
+export function safeHref(value, options) {
+  const { external = true } = own(options);
   if (typeof value !== 'string' || value === '' || value.length > 2048) throw new TypeError('A link needs an href');
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u0020\u007f-\u009f\\]/.test(value)) throw new TypeError('An href must not contain spaces, control characters or backslashes');
+  if (/[\u0000-\u0020\u007f-\u00a0\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\\&"'<>`]/.test(value)) throw new TypeError('An href must not contain spaces, control or invisible characters, backslashes or & " \' < > `');
   const scheme = /^([^/?#:]*):/.exec(value);
-  if (scheme && !['http', 'https', 'mailto'].includes(scheme[1].toLowerCase())) throw new TypeError(`Unsupported link scheme: ${scheme[1]}`);
-  return value;
+  if (external !== true) {
+    if (scheme || value.startsWith('//')) throw new TypeError('A same-origin link must be a path, a ?query or a #fragment; pass external: true for other sites');
+    return value;
+  }
+  if (!scheme) return value;
+  const name = scheme[1].toLowerCase();
+  if ((name === 'http' || name === 'https') && value.startsWith('//', scheme[0].length)) return value;
+  if (name === 'mailto') return value;
+  throw new TypeError(`Unsupported link: ${scheme[1]}: (use http://, https:// or mailto:)`);
 }
 
-/** Read list items by index into a fresh array, so the caller's methods are never called. */
+/**
+ * Read list items by index into a fresh array, so the caller's methods are never
+ * called. Own indexes only: a sparse array is refused, so a hole can never be
+ * filled from Array.prototype.
+ */
 function items(list, what) {
   if (!Array.isArray(list)) throw new TypeError(`${what} needs a list`);
   const { length } = list;
   if (!Number.isSafeInteger(length) || length > MAX_ITEMS) throw new TypeError(`${what} takes at most ${MAX_ITEMS} items`);
-  return Array.from({ length }, (_, i) => list[i]);
+  return Array.from({ length }, (_, i) => {
+    if (!Object.hasOwn(list, i)) throw new TypeError(`${what} has an empty slot at ${i}`);
+    return list[i];
+  });
 }
 
 const join = list => Array.prototype.join.call(list, '');
 const badgeHtml = (variant, iconName, label) => `<span${attribute('class', variant === 'neutral' ? 'ob-badge' : `ob-badge ob-badge--${variant}`)}>${icon(iconName)}${escape(label)}</span>`;
 
 export const COPY_SIZES = Object.freeze(['sm', 'md', 'lg']);
+export const COPY_TIPS = Object.freeze(['center', 'start', 'end']);
+
+// Text that must never be copied: bidi controls and marks, zero-width and other
+// invisible characters, C0 and C1 controls (tab and an interior line feed are
+// allowed), line and paragraph separators, and a line feed at the end (a pasted
+// trailing newline runs a command in a terminal). dist/copy.js refuses the same.
+// eslint-disable-next-line no-control-regex
+const UNSAFE_COPY = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\n$/;
+
+/** Throw when text holds a character the copy button refuses. */
+function copyableText(text, what) {
+  const value = String(text);
+  if (UNSAFE_COPY.test(value)) throw new TypeError(`${what} holds a hidden or control character, or ends with a line break; it would not copy what the user sees`);
+  return value;
+}
 
 /**
  * A copy-to-clipboard button. dist/copy.js does the copying. It copies the text
- * of the element whose id is target, or the literal text. iconOnly needs name
- * (the accessible name); a labelled button may add context, read only by
- * screen readers. The button keeps its size: on success the icon becomes a
- * check and a tooltip appears; the status region announces the result.
+ * of the element whose id is target (that element must carry the
+ * data-ob-copy-source attribute and hold text only), or the literal text.
+ * Text with hidden or control characters, or a trailing line break, is refused.
+ * iconOnly needs name (the accessible name); a labelled button may add context,
+ * read only by screen readers. tip aligns the tooltip: center (default), start
+ * or end (use end for a button at the inline end of a row or cell). The button
+ * keeps its size: on success the icon becomes a check and a tooltip appears;
+ * the status region announces the result.
  */
 export function copyButton(input) {
-  const { id, target, text, iconOnly = false, name, context, size = 'md' } = own(input);
+  const { id, target, text, iconOnly = false, name, context, size = 'md', tip: tipAlign = 'center' } = own(input);
   safeId(id, 'A copy button');
   const hasTarget = target != null;
   if (hasTarget === (text != null)) throw new TypeError('A copy button needs exactly one of target (an element id) or text');
   if (hasTarget) safeId(target, 'A copy button target');
   else if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('A copy button text must be a string');
+  else copyableText(text, 'A copy button text');
   oneOf(size, COPY_SIZES, 'copy button size');
+  oneOf(tipAlign, COPY_TIPS, 'copy tooltip alignment');
   const icon_ = iconOnly === true;
   if (icon_ && (typeof name !== 'string' || name.trim() === '')) throw new TypeError('An icon-only copy button needs a name, for example "Copy order ID"');
   const classes = ['ob-copy__button', ...(icon_ ? ['ob-copy__button--icon'] : []), ...(size === 'md' ? [] : [`ob-copy__button--${size}`])].join(' ');
   const tip = `${id}-tip`;
   const source = hasTarget ? attribute('data-ob-copy-target', target) : attribute('data-ob-copy-text', String(text));
   const label = icon_ ? '' : `<span class="ob-copy__label">Copy</span>${context == null || context === '' ? '' : `<span class="ob-visually-hidden"> ${escape(context)}</span>`}`;
-  return `<span class="ob-copy"><button type="button"${attribute('class', classes)}${attribute('id', id)}${source}${attribute('aria-label', icon_ ? name : null)}${attribute('aria-describedby', tip)}><span class="ob-copy__glyph">${icon('copy')}${icon('check')}</span>${label}</button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip"${attribute('id', tip)}></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>`;
+  return `<span${attribute('class', tipAlign === 'center' ? 'ob-copy' : `ob-copy ob-copy--tip-${tipAlign}`)}><button type="button"${attribute('class', classes)}${attribute('id', id)}${source}${attribute('aria-label', icon_ ? name : null)}${attribute('aria-describedby', tip)}><span class="ob-copy__glyph">${icon('copy')}${icon('check')}</span>${label}</button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip"${attribute('id', tip)}></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>`;
 }
 
 /**
@@ -195,30 +253,32 @@ export function command(text, options) {
   const { id, label = 'Command', wrap = false } = own(options);
   safeId(id, 'A command block');
   if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('A command block needs the command text');
+  copyableText(text, 'A command');
   return `<div${attribute('class', wrap === true ? 'ob-command ob-command--wrap' : 'ob-command')}>
   <div class="ob-command__header">
     <span class="ob-command__label">${escape(label)}</span>
-    ${copyButton({ id: `${id}-copy`, target: `${id}-code`, size: 'sm', context: `command: ${String(label)}` })}
+    ${copyButton({ id: `${id}-copy`, target: `${id}-code`, size: 'sm', tip: 'end', context: `command: ${String(label)}` })}
   </div>
-  <pre class="ob-command__pre"><code class="ob-command__code"${attribute('id', `${id}-code`)}>${escape(text)}</code></pre>
+  <pre class="ob-command__pre"><code class="ob-command__code"${attribute('id', `${id}-code`)} data-ob-copy-source>${escape(text)}</code></pre>
 </div>`;
 }
 
-export const STAT_STATUSES = Object.freeze(['neutral', 'success', 'warning', 'danger', 'info']);
-const STAT_ICONS = { success: 'pass', warning: 'warn', danger: 'fail', info: 'info' };
+export const STAT_STATUSES = Object.freeze(['neutral', 'success', 'warning', 'danger', 'info', 'needs-you']);
+const STAT_ICONS = { success: 'pass', warning: 'warn', danger: 'fail', info: 'info', 'needs-you': 'user' };
 
 /**
  * A count tile. With pressed (true or false) it is a filter button with
  * aria-pressed; with href it is a link (current: true sets aria-current);
- * otherwise a plain tile.
+ * otherwise a plain tile. Links are same-origin only (see safeHref) unless
+ * external: true. The needs-you status uses the same icon as check rows.
  */
 export function stat(input) {
-  const { label, value, status = 'neutral', pressed, href, current, disabled } = own(input);
+  const { label, value, status = 'neutral', pressed, href, current, disabled, external = false } = own(input);
   if (label == null || label === '') throw new TypeError('A stat tile needs a label');
   oneOf(status, STAT_STATUSES, 'stat status');
   const cls = attribute('class', status === 'neutral' ? 'ob-stat' : `ob-stat ob-stat--${status}`);
   const inner = `<span class="ob-stat__label">${status === 'neutral' ? '' : icon(STAT_ICONS[status])}${escape(label)}</span><span class="ob-stat__value">${escape(value ?? '')}</span>`;
-  if (href != null) return `<a${cls}${attribute('href', safeHref(href))}${attribute('aria-current', current === true ? 'true' : null)}>${inner}</a>`;
+  if (href != null) return `<a${cls}${attribute('href', safeHref(href, { external: external === true }))}${attribute('aria-current', current === true ? 'true' : null)}>${inner}</a>`;
   if (typeof pressed === 'boolean') return `<button type="button"${cls}${attribute('aria-pressed', String(pressed))}${flag('disabled', disabled)}>${inner}</button>`;
   return `<div${cls}>${inner}</div>`;
 }
@@ -300,14 +360,17 @@ export function navStatus(status, label) {
 }
 
 function navLink(input, depth) {
-  const { href, label, icon: iconName, current = false, status, statusLabel, children } = own(input);
+  const { href, label, icon: iconName, current = false, status, statusLabel, children, external = false } = own(input);
   if (label == null || label === '') throw new TypeError('A navigation item needs a label');
-  const link = `<a class="ob-nav__link"${attribute('href', safeHref(href))}${attribute('aria-current', current === true ? 'page' : null)}>${iconName == null ? '' : icon(iconName)}${escape(label)}${status == null ? '' : navStatus(status, statusLabel)}</a>`;
+  const link = `<a class="ob-nav__link"${attribute('href', safeHref(href, { external: external === true }))}${attribute('aria-current', current === true ? 'page' : null)}>${iconName == null ? '' : icon(iconName)}${escape(label)}${status == null ? '' : navStatus(status, statusLabel)}</a>`;
   if (children == null || depth > 0) return `<li>${link}</li>`;
   return `<li class="ob-nav__item">${link}<ul class="ob-nav__sub">${join(items(children, 'navItem children').map(c => navLink(c, 1)))}</ul></li>`;
 }
 
-/** One sidebar navigation item, with optional status and one level of sub-items. */
+/**
+ * One sidebar navigation item, with optional status and one level of sub-items.
+ * href is same-origin only (see safeHref); set external: true on an item to link to another site.
+ */
 export const navItem = input => navLink(input, 0);
 
 /** A labelled sidebar navigation list. */
@@ -317,14 +380,20 @@ export function nav(input) {
   return `<nav${attribute('aria-label', label)}>${heading == null ? '' : `<p class="ob-nav__heading">${escape(heading)}</p>`}<ul class="ob-nav">${join(items(list, 'nav').map(navItem))}</ul></nav>`;
 }
 
-/** The light, dark or system switch. dist/theme-switch.js wires it. Give each switch on a page its own name. */
+/**
+ * The light, dark or system switch. dist/theme-switch.js wires it and keeps
+ * every switch on the page in step. id is required and must be unique on the
+ * page: it is the fieldset's id and the radio group's name, so two switches
+ * never share one radio group.
+ */
 export function themeSwitch(input) {
-  const { name = 'ob-theme', legend = 'Colour mode', value = 'system', compact = true } = own(input);
-  if (typeof name !== 'string' || !/^[A-Za-z][\w-]{0,63}$/.test(name)) throw new TypeError('A theme switch needs a name: a letter, then letters, digits, - or _');
+  const { id, legend = 'Colour mode', value = 'system', compact = true } = own(input);
+  safeId(id, 'A theme switch');
+  const name = id;
   oneOf(value, ['light', 'dark', 'system'], 'theme value');
   const option = (v, iconName, text) => `
   <label class="ob-segmented__option"><input type="radio"${attribute('name', name)}${attribute('value', v)}${flag('checked', v === value)}><span>${icon(iconName, { size: 'sm' })}<span class="ob-theme-switch__text">${text}</span></span></label>`;
-  return `<fieldset${attribute('class', compact === false ? 'ob-segmented ob-theme-switch' : 'ob-segmented ob-segmented--compact ob-theme-switch')}>
+  return `<fieldset${attribute('class', compact === false ? 'ob-segmented ob-theme-switch' : 'ob-segmented ob-segmented--compact ob-theme-switch')}${attribute('id', id)}>
   <legend>${escape(legend)}</legend>${option('light', 'sun', 'Light')}${option('dark', 'moon', 'Dark')}${option('system', 'monitor', 'System')}
 </fieldset>`;
 }

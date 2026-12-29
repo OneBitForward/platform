@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { assertCspSafe, build, buildTokensCss, hostProperties, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
+import { assertCspSafe, build, cssHasDataUrl, buildTokensCss, hostProperties, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
 import { loadTokens, readTokenFiles } from '../lib/tokens.mjs';
 
 const outputs = build();
@@ -379,12 +379,27 @@ describe('CSP-strict hosts', () => {
   });
 
   it('has no data: URL in any shipped or gallery stylesheet, and the build refuses one', () => {
-    const dataUrl = /(?:url|src|image-set)\(\s*["']?\s*data:|["']\s*data:/i;
+    const dataUrl = /(?:url|src|image-set)\(\s*(?:["']\s*)?data:|["']\s*data:/i;
     for (const [path, content] of outputs) if (path.endsWith('.css')) assert.doesNotMatch(content, dataUrl, path);
     for (const file of ['demo/gallery.css']) assert.doesNotMatch(readFileSync(join(PACKAGE_DIR, file), 'utf8'), dataUrl, file);
     assert.doesNotMatch(gallery, /(?:href|src)="data:/i);
-    for (const bad of ['.a{mask:url("data:image/svg+xml,x")}', '.a{background:url( data:image/png;base64,AA)}', ".a{background:image-set('data:x' 1x)}"]) {
-      assert.throws(() => assertCspSafe(new Map([['dist/components.css', bad]])), /data: URL/);
+    for (const bad of ['.a{mask:url("data:image/svg+xml,x")}', '.a{background:url( data:image/png;base64,AA)}', ".a{background:image-set('data:x' 1x)}",
+      '.a{background:image-set(url(a.png) 1x, "data:x" 2x)}', '@import "data:text/css,x";', '@import url(data:text/css,x);', '.a{background:url("da\\\nta:x")}', '.a{mask:-webkit-image-set(url( data:x) 1x)}']) {
+      assert.throws(() => assertCspSafe(new Map([['dist/components.css', bad]])), /data: URL/, bad);
+    }
+    // Strict on purpose for our own CSS: a quoted "data:" anywhere in a file with @import would also be refused.
+    assert.doesNotThrow(() => assertCspSafe(new Map([['dist/x.css', '.a{content:"data: none"}'], ['dist/y.css', '@import url(/a.css);'], ['dist/x.js', 'url(data:x)']])));
+  });
+
+  it('keeps every 0.2.0 build pattern linear on about 1 MB of hostile input', () => {
+    const MB = 1024 * 1024;
+    const time = fn => { const started = performance.now(); fn(); return performance.now() - started; };
+    for (const css of [`url(${' '.repeat(MB)}`, `url(${'\n'.repeat(MB)}`, 'image-set('.repeat(100000), `@import${'" '.repeat(MB / 2)}`, 'url(" '.repeat(MB / 5), '\\\n'.repeat(MB / 2)]) {
+      assert.ok(time(() => cssHasDataUrl(css)) < 1000);
+    }
+    const head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"';
+    for (const svg of [`${head}${' fill="a"'.repeat(MB / 9)}`, `${head}${' stroke="a a a'.repeat(MB / 14)}`, `${head}><path${' d="0"'.repeat(MB / 6)}`, `${head}>${'<path d="0"/>'.repeat(MB / 13)}</svg>`, `${head} fill="${' '.repeat(MB)}`]) {
+      assert.ok(time(() => SAFE_MASK.test(svg)) < 1000);
     }
   });
 

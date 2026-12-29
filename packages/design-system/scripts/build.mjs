@@ -46,12 +46,19 @@ export function loadSources(root = PACKAGE_DIR) {
 
 /** A mask file: one <svg> with shapes only. No script, no style, no links, no event handlers, no entities. */
 export const SAFE_MASK = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"(?: (?:fill|stroke|stroke-width|stroke-linecap|stroke-linejoin)="[\w .-]+")*>(?:<(?:path|circle|rect|polyline|line)(?: (?:d|cx|cy|r|x|y|width|height|rx|points|x1|y1|x2|y2)="[\w .,-]+")+\/>)+<\/svg>\n$/;
-const DATA_URL = /(?:url|src|image-set)\(\s*["']?\s*data:/i;
+// Linear patterns (no adjacent repeats over the same characters): see the timing tests.
+const DATA_URL = /(?:-webkit-)?(?:url|src|image-set)\(\s*(?:["']\s*)?data:/i;
+const QUOTED_DATA = /["']\s*data:/i;
+/** True when shipped CSS loads a data: URL: url(), src(), image-set() with a quoted URL, or @import. */
+export function cssHasDataUrl(text) {
+  const css = text.replace(/\\(?:\r\n|[\n\r\f])/g, ''); // undo line continuations (da\<newline>ta:)
+  return DATA_URL.test(css) || (/image-set\(|@import/i.test(css) && QUOTED_DATA.test(css));
+}
 
 /** Throw when a shipped stylesheet uses a data: URL (a strict CSP blocks them) or a mask file is not plain shapes. */
 export function assertCspSafe(outputs) {
   for (const [path, content] of outputs) {
-    if (path.endsWith('.css') && DATA_URL.test(content)) throw new Error(`${path} uses a data: URL. Ship the image as a file in src/masks/ instead.`);
+    if (path.endsWith('.css') && cssHasDataUrl(content)) throw new Error(`${path} uses a data: URL. Ship the image as a file in src/masks/ instead.`);
     if (path.startsWith('dist/masks/') && !SAFE_MASK.test(content)) throw new Error(`${path} is not a plain shape-only SVG.`);
   }
   return outputs;
@@ -245,6 +252,14 @@ export function buildGuide({ model, manifest }) {
   p(`If you serve the masks somewhere else, repoint them in CSS with an absolute URL; these are the only \`--ob-*\` properties a product may set: ${manifest.masks.map(mk => '`' + mk.property + '`').join(', ')}.`);
   p('```css\n@layer product {\n  :root { --ob-mask-chevron: url("/static/ui/chevron.svg"); }\n}\n```');
 
+  p('## Copy buttons and the theme switch');
+  p('`copy.js` copies only from an element that opts in. The element named by `data-ob-copy-target` must carry `data-ob-copy-source`, be rendered (not `display: none`) and visible (where the browser supports `checkVisibility()`, not `visibility: hidden` or `opacity: 0`), hold text only (no child elements) and not be a `script`, `style`, `template`, `textarea` or `input`. Anything else is refused: the tooltip says "Copy is not available here" and nothing is selected. `command()` and the command block examples add the marker for you; add it yourself to a `<code>` you point a copy button at:');
+  p('```html\n<code id="order-id" data-ob-copy-source>ORD-2026-0042</code>\n```');
+  p('Text with bidi controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), zero-width or invisible characters (U+200B to U+200D, U+2060 to U+2064, U+FEFF, U+00AD, U+180E), line or paragraph separators, C0 or C1 control characters, or a line break at the end is never copied, so a paste is always what the user sees. Tab and a line feed inside the text are allowed. `command()` and `copyButton()` in `html.mjs` throw on the same text, so it is never rendered.');
+  p('If the clipboard is unavailable, a target\'s text is selected and the tooltip says "Select and copy manually"; with `data-ob-copy-text` there is nothing to select, so it says "Copying is not available in this browser". Ids that the scripts read as globals (`obCopy` and a few DOM method names) are refused by the renderers, so an element id can never switch `copy.js` off.');
+  p('Without JavaScript, copy buttons do nothing and the text stays selectable by hand; theme switches show the radios but do not change the mode. Both are fine as they are: nothing breaks and nothing is hidden.');
+  p('Give every theme switch a unique `id` and use it as the radio group\'s `name`, so two switches on one page (say, a top bar and a settings panel) never share one radio group. `themeSwitch({ id })` requires the id and does this for you; `theme-switch.js` keeps every switch in step.');
+
   p('## Where product CSS goes');
   p(`The system declares \`${LAYERS}\` Write product CSS inside the last layer, so it wins over every system layer without \`!important\`:`);
   p('```css\n@layer product {\n  .recipe-card__meta { color: var(--ob-color-text-secondary); }\n}\n```');
@@ -282,8 +297,8 @@ export function buildGuide({ model, manifest }) {
 
   p('## What the validator checks');
   p('`validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.');
-  p('Detected: `data:` URLs in CSS `url()`, `image-set()` and `src()` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.');
-  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
+  p('Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.');
+  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
 
   p('## Never do this');
   for (const rule of manifest.neverDo) lines.push(`- ${rule.text}`);

@@ -100,7 +100,8 @@
 .ob-toast-region.demo-static { display: grid; justify-items: start; }
 .demo-force-open > .ob-tooltip__bubble { opacity: 1; visibility: visible; translate: -50% 0; }
 .demo-example[data-component="tooltip"] .demo-example__preview { padding-block-start: var(--ob-space-12); justify-content: center; }
-.demo-example[data-component="copy"]:is([data-variant="copied"], [data-variant="failed"]) .demo-example__preview { padding-block-start: var(--ob-space-10); justify-content: center; column-gap: var(--ob-space-16); }
+/* The two "copied" tooltips align away from each other (end, then start), so they never meet. */
+.demo-example[data-component="copy"]:is([data-variant="copied"], [data-variant="failed"], [data-variant="refused"]) .demo-example__preview { padding-block-start: var(--ob-space-10); justify-content: center; column-gap: var(--ob-space-8); }
 
 /* ---------- Foundations ---------- */
 .demo-ramp { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: var(--ob-space-1); }

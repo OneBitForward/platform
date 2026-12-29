@@ -5,22 +5,33 @@
 //   <script src="/design-system/copy.js" defer></script>
 //
 // One delegated click listener on the document, so buttons added later work too.
-// The text to copy comes from the element named by data-ob-copy-target (its
-// textContent; it must hold text only) or from data-ob-copy-text. That text only
-// ever goes to the clipboard. The clipboard write happens inside the click
-// handler (user activation). The button's content never changes: the icons swap
-// by CSS through data-state, the tooltip and the status region get fixed
-// messages through textContent. The only global is window.obCopy.init(root),
-// which attaches the listener to another root (a shadow root, say) and is safe
-// to call twice.
+// The text to copy comes from the element named by data-ob-copy-target or from
+// data-ob-copy-text. A target must carry data-ob-copy-source, be rendered, hold
+// text only and not be a script, style, template, textarea or input; otherwise
+// the copy is refused ("Copy is not available here") and nothing is selected.
+// Text with bidi controls, zero-width or other invisible characters, C0 or C1
+// controls (tab and an interior line feed are allowed) or a trailing line break
+// is refused the same way, so the clipboard only ever gets what the user sees.
+// The clipboard write happens inside the click handler (user activation). The
+// button's content never changes: the icons swap by CSS through data-state, the
+// tooltip and the status region get fixed messages through textContent. The only
+// global is window.obCopy.init(root), which attaches the listener to another
+// root (a shadow root, say) and is safe to call twice.
 (function () {
   'use strict';
-  if (window.obCopy) return;
+  // A real obCopy has a function init; an element named obCopy (DOM clobbering) does not.
+  if (window.obCopy && typeof window.obCopy.init === 'function') return;
 
   var COPIED = 'Copied to clipboard';
-  var FAILED = 'Select and copy manually';
+  var MANUAL = 'Select and copy manually';
+  var REFUSED = 'Copy is not available here';
+  var UNAVAILABLE = 'Copying is not available in this browser';
   var SHOW_MS = 2000;
   var FAILED_MS = 4000;
+  // The same characters command() in html.mjs refuses.
+  // eslint-disable-next-line no-control-regex
+  var UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\n$/;
+  var NOT_A_SOURCE = /^(?:script|style|template|textarea|input)$/i;
   var timers = new WeakMap();
   var roots = new WeakSet();
 
@@ -62,28 +73,36 @@
     return finder.getElementById(id);
   }
 
+  // A usable source: marked, rendered and visible, text only, and not a raw-text or form element.
+  function isSource(target) {
+    return !!target &&
+      target.hasAttribute('data-ob-copy-source') &&
+      !NOT_A_SOURCE.test(target.localName || '') &&
+      !(target.children && target.children.length > 0) &&
+      typeof target.getClientRects === 'function' && target.getClientRects().length > 0 &&
+      // Where the browser can tell, also refuse text made invisible with visibility or opacity.
+      (typeof target.checkVisibility !== 'function' || target.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  }
+
   function copy(button) {
     var id = button.getAttribute('data-ob-copy-target');
     var target = null;
     var text;
     if (id !== null) {
       target = targetOf(button, id);
-      if (!target) return;
+      // Hidden child elements could put text on the clipboard that the user
+      // cannot see (pastejacking): refuse, and select nothing.
+      if (!isSource(target)) { show(button, 'failed', REFUSED); return; }
       text = target.textContent;
     } else {
       text = button.getAttribute('data-ob-copy-text');
       if (text === null) return;
     }
+    if (typeof text !== 'string' || UNSAFE.test(text)) { show(button, 'failed', REFUSED); return; }
+    // With a target the user can still copy by hand; literal text has nothing to select.
     var failed = function () {
-      selectText(target);
-      show(button, 'failed', FAILED);
+      if (target) { selectText(target); show(button, 'failed', MANUAL); } else show(button, 'failed', UNAVAILABLE);
     };
-    // Text only: hidden child elements could put text on the clipboard that the
-    // user cannot see (pastejacking), so a target with elements inside is never copied.
-    if (target && target.children && target.children.length > 0) {
-      failed();
-      return;
-    }
     var clipboard = navigator.clipboard;
     if (!window.isSecureContext || !clipboard || typeof clipboard.writeText !== 'function') {
       failed();

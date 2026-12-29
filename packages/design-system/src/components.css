@@ -1148,6 +1148,16 @@ a.ob-button:hover { box-shadow: none; }
   translate: -50% 0;
   transition-delay: 0s;
 }
+/* Alignment, so a bubble never leaves the viewport at a row's edge: start pins
+   its inline-start edge to the button's, end pins its inline-end edge. A copy
+   button that is the last item of a command header or a table cell aligns to
+   the end by default. */
+.ob-copy--tip-start > .ob-copy__tip.ob-tooltip__bubble { left: auto; inset-inline-start: 0; translate: 0 4px; }
+.ob-copy--tip-end > .ob-copy__tip.ob-tooltip__bubble,
+:is(.ob-command__header, td, th) .ob-copy:last-child:not(.ob-copy--tip-start) > .ob-copy__tip.ob-tooltip__bubble { left: auto; inset-inline-end: 0; translate: 0 4px; }
+.ob-copy--tip-start > .ob-copy__button[data-state] ~ .ob-copy__tip.ob-tooltip__bubble,
+.ob-copy--tip-end > .ob-copy__button[data-state] ~ .ob-copy__tip.ob-tooltip__bubble,
+:is(.ob-command__header, td, th) .ob-copy:last-child:not(.ob-copy--tip-start) > .ob-copy__button[data-state] ~ .ob-copy__tip.ob-tooltip__bubble { translate: 0 0; }
 .ob-copy__status { pointer-events: none; }
 @media (width < 600px), (pointer: coarse) {
   .ob-copy__button, .ob-copy__button--sm { min-block-size: var(--ob-size-touch-target); }
@@ -1176,15 +1186,6 @@ a.ob-button:hover { box-shadow: none; }
   font-weight: var(--ob-font-weight-medium);
 }
 .ob-command__label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* In the header the tooltip opens to the inline start, over the label, so it never leaves the block. */
-.ob-command__header .ob-copy__tip.ob-tooltip__bubble {
-  inset-block: 50% auto;
-  inset-inline-end: calc(100% + 6px);
-  left: auto;
-  translate: 4px -50%;
-}
-.ob-command__header .ob-copy__tip.ob-tooltip__bubble:dir(rtl) { translate: -4px -50%; }
-.ob-command__header .ob-copy__button[data-state] ~ .ob-copy__tip.ob-tooltip__bubble { translate: 0 -50%; }
 .ob-command__pre {
   margin: 0;
   padding: 12px var(--ob-space-inset);
@@ -1238,7 +1239,7 @@ a.ob-button:hover { box-shadow: none; }
 .ob-stat--success .ob-stat__label > .ob-icon { color: var(--ob-color-success); }
 .ob-stat--warning .ob-stat__label > .ob-icon { color: var(--ob-color-warning); }
 .ob-stat--danger .ob-stat__label > .ob-icon { color: var(--ob-color-danger); }
-.ob-stat--info .ob-stat__label > .ob-icon { color: var(--ob-color-info); }
+.ob-stat--info .ob-stat__label > .ob-icon, .ob-stat--needs-you .ob-stat__label > .ob-icon { color: var(--ob-color-info); }
 .ob-stat__value {
   font-family: var(--ob-font-display);
   font-size: var(--ob-font-size-3xl);

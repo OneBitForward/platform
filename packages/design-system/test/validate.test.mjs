@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import {
-  blankBetween, collectFiles, decodeCssEscapes, elementBodies, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
+  blankBetween, collectFiles, decodeCssEscapes, elementBodies, hasDataUrl, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
   parseAttributes, scanCss, scanScript, startTags, stripUrls, validatePaths, validateSource,
 } from '../validate.mjs';
 
@@ -95,10 +95,40 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf('.a { background: url("/img/a.svg"), url(masks/check.svg) }\n.b { content: "data: none" }\n.c { mask: var(--ob-mask-check, url("masks/check.svg")) }', 'x.css'), []);
   });
 
+  it('flags data: URLs in @import, image-set strings, line-continued schemes, JSX style objects and script strings', () => {
+    const css = [
+      '@import url(data:text/css,a{});',
+      '@import "data:text/css,a{}";',
+      "@import  'data:text/css,x' screen;",
+      '@\\69mport url(data:x);',
+      '.a { background: image-set(url(a.png) 1x, "data:x" 2x) }',
+      '.a { background: -webkit-image-set(url(a.png) 1x, \'data:x\' 2x) }',
+      '.a { background: url("da\\\nta:x") }',
+      '.a { background: url(da\\\r\nta:x) }',
+      '.a { background: url(/**/data:x) }',
+      '.a { background: url(\n\t data:x) }',
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css'), ['1:data-url'], `${i}: ${text}`));
+    assert.deepEqual(rulesOf('@import "data:text/css,a{}";', 'x.scss'), ['1:data-url']);
+    assert.deepEqual(rulesOf('const a = <div style={{ backgroundImage: "url(data:x)" }} />;', 'x.tsx'), ['1:data-url']);
+    assert.deepEqual(rulesOf('const a = <div style={{\n  maskImage: `url(data:image/svg+xml,x)`,\n}} />;', 'x.jsx'), ['2:data-url']);
+    assert.deepEqual(rulesOf('el.style.background = "url(data:x)";\nconst s = \'image-set("data:x" 1x)\';\nconst t = "url(\\"data:x\\")";', 'x.js'), ['1:data-url', '2:data-url', '3:data-url']);
+    assert.deepEqual(rulesOf('<div style={{ backgroundImage: "url(data:x)" }}></div>', 'x.html'), ['1:data-url']);
+    assert.deepEqual(rulesOf('a.style.background = "url(\\x64ata:x)";\nb.style.background = "url(\\u0064ata:x)";\nc.style.background = `url(\\u{64}ata:x)`;\nd.style.background = "url(\\u{110000}x)";', 'x.js'), ['1:data-url', '2:data-url', '3:data-url']);
+    assert.deepEqual(rulesOf('<script>document.body.style.background = "url(data:x)";</script>', 'x.html'), ['1:data-url']);
+    // Not data: URLs.
+    assert.deepEqual(rulesOf('@import url(/a.css);\n@import "theme.css" layer(product);\n.a { content: "data: none" }\n.b { background: image-set("a.png" 1x) }', 'x.css'), []);
+    assert.deepEqual(rulesOf('const s = "data:text";\nconst label = "Metadata: x";\nconst u = "url(/a.png)";', 'x.js'), []);
+    assert.equal(hasDataUrl('"data:x"'), false); // a bare quoted data: counts only inside image-set() or @import
+    assert.equal(hasDataUrl('"data:x"', { quoted: true }), true);
+  });
+
   it('lets a host repoint the mask files, and nothing else', () => {
     assert.deepEqual(rulesOf('@layer product { :root { --ob-mask-chevron: url("/static/chevron.svg"); --ob-mask-check: url(/c.svg); --ob-mask-separator: url(/s.svg); } }', 'x.css'), []);
     assert.deepEqual(rulesOf(':root { --ob-mask-rocket: url(/r.svg); }\n:root { --ob-color-accent: var(--ob-color-text); }', 'x.css'), ['1:token-override', '2:token-override']);
     assert.deepEqual(rulesOf(':root { --ob-mask-check: url("data:image/svg+xml,x"); }', 'x.css'), ['1:data-url']);
+    assert.deepEqual(rulesOf('<div style={{ "--ob-mask-check": "url(/c.svg)" }} />;\nel.style.setProperty("--ob-mask-chevron", "url(/c.svg)");', 'x.tsx'), []);
+    assert.deepEqual(rulesOf('<div style={{ "--ob-mask-rocket": "url(/r.svg)" }} />;\nel.style.setProperty("--ob-color-accent", "x");', 'x.tsx'), ['1:token-override', '2:token-override']);
   });
 
   it('is not fooled by comparisons that look like tags in script code', () => {
@@ -259,6 +289,46 @@ describe('validator performance on hostile input', () => {
     ['TSX "<a b={" x N', '<a b={'.repeat(MB / 6), 'x.tsx'],
   ];
   for (const [label, text, file] of cases) it(label, () => { timed(label, text, file); });
+
+  // Every pattern added in 0.2.0, on about 1 MB of the input that would make a
+  // backtracking pattern super-linear. Each must finish well under a second.
+  const fast = (label, text, file) => assert.ok(timed(label, text, file) < 1000, label);
+  const rules020 = [
+    ['data-url: "url(" + 1 MB of spaces', `.a{b:url(${' '.repeat(MB)}}`, 'x.css'],
+    ['data-url: "url(" + 1 MB of newlines', `.a{b:url(${'\n'.repeat(MB)}}`, 'x.css'],
+    ['data-url: "image-set(" x 100k', `.a{b:${'image-set('.repeat(100000)}}`, 'x.css'],
+    ['data-url: \'image-set("\' x N', `.a{b:${'image-set("'.repeat(MB / 11)}}`, 'x.css'],
+    ['data-url: \'url(" \' x N', `.a{b:${'url(" '.repeat(MB / 6)}}`, 'x.css'],
+    ['data-url: "-webkit-" x N', `.a{b:${'-webkit-'.repeat(MB / 8)}}`, 'x.css'],
+    ['data-url: image-set( + quote and space x N', `.a{b:image-set(${'\' '.repeat(MB / 2)}}`, 'x.css'],
+    ['data-url: quote + 1 MB of spaces', `.a{b:image-set("${' '.repeat(MB)}}`, 'x.css'],
+    ['data-url: line continuations x N', `.a{b:url(${'\\\n'.repeat(MB / 2)}}`, 'x.css'],
+    ['data-url: @import + quotes x N', `@import ${'" '.repeat(MB / 2)};`, 'x.css'],
+    ['data-url: "@import" x N', '@import '.repeat(MB / 8), 'x.css'],
+    ['data-url: style attribute "image-set(" x N', `<div style="${'image-set('.repeat(100000)}"></div>`, 'x.html'],
+    ['data-url: JSX style + 1 MB of spaces', `<div style={{ a: "url(${' '.repeat(MB)}" }} />`, 'x.tsx'],
+    ['data-url: script strings "url(" x N', `"${'url( '.repeat(MB / 5)}"`, 'x.js'],
+    ['data-url: script string escapes "\\u{" x N', `"url(${'\\u{1'.repeat(MB / 4)}"`, 'x.js'],
+    ['data-url: script string escapes "\\x6" x N', `"url(${'\\x6'.repeat(MB / 3)}"`, 'x.js'],
+    ['token-override: --ob-mask- with a 1 MB name', `:root{--ob-mask-${'a-'.repeat(MB / 2)}:x}`, 'x.css'],
+    ['link fragment: " to=" x N', `${' to='.repeat(MB / 4)}"#fff"`, 'x.tsx'],
+    ['link fragment: "x to={" x N', `${'x to={'.repeat(MB / 6)}"#fff"`, 'x.tsx'],
+    ['link fragment: href= + spaces before every string', `${'href=      "#a" '.repeat(MB / 16)}`, 'x.tsx'],
+    ['link fragment: 1 MB of spaces then to=', `${' '.repeat(MB)}to="#fff"`, 'x.tsx'],
+  ];
+  for (const [label, text, file] of rules020) it(label, () => { fast(label, text, file); });
+
+  it('hasDataUrl and the vendored-name pattern stay linear on 1 MB', () => {
+    for (const text of [`url(${' '.repeat(MB)}`, 'image-set('.repeat(100000), `image-set(${'" '.repeat(MB / 2)}`, '\\\n'.repeat(MB / 2), '\\64 '.repeat(MB / 4)]) {
+      const started = performance.now();
+      hasDataUrl(text);
+      hasDataUrl(text, { quoted: true });
+      assert.ok(performance.now() - started < 1000);
+    }
+    const started = performance.now();
+    vendoredFiles(tempDir(), { [`masks/${'a.'.repeat(MB / 2)}!`]: 'x', [`${'a-'.repeat(MB / 2)}.`]: 'y', [`${'.a'.repeat(MB / 2)}`]: 'z' });
+    assert.ok(performance.now() - started < 1000);
+  });
 
   it('keeps memory flat on 2 MB of deep CSS nesting, Latin and non-Latin, under a 256 MB heap', () => {
     const script = `

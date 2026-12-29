@@ -66,6 +66,8 @@
     "ob-command__pre",
     "ob-container",
     "ob-copy",
+    "ob-copy--tip-end",
+    "ob-copy--tip-start",
     "ob-copy__button",
     "ob-copy__button--icon",
     "ob-copy__button--lg",
@@ -134,6 +136,7 @@
     "ob-stat",
     "ob-stat--danger",
     "ob-stat--info",
+    "ob-stat--needs-you",
     "ob-stat--success",
     "ob-stat--warning",
     "ob-stat-grid",
@@ -322,7 +325,9 @@
     },
     {
       "class": "ob-theme-switch",
-      "attributes": [],
+      "attributes": [
+        "id"
+      ],
       "element": "fieldset"
     },
     {
@@ -518,13 +523,13 @@
     "classes": {}
   },
   "files": {
-    "validate.mjs": "sha256-bj39CSKF6ee8k1+OZt4mAl7rcJGoZreXR0aXRnayr1E=",
-    "design-system.css": "sha256-chJSE3T1KgGK5kqCyQ1pttXaxhf5Tzl7D5ELYwmgbFY=",
+    "validate.mjs": "sha256-jqTLTxdCfynyyRb2+JmpEXMD3V1dv9bHMiZ37h+e/gs=",
+    "design-system.css": "sha256-uPK/p6ZZOTGNS5j1FGQvD/7UA/yq2GpNbZGIEvoFzmw=",
     "tokens.css": "sha256-YpHxaILqR1wv+isjUuUP1MPicpVE2MS9p+teP+wTBSI=",
-    "components.css": "sha256-jmXPktUzqJBQsUjxt6xT8P5LWxDisuLkl7yX47kbLXw=",
+    "components.css": "sha256-bb/BaoiDqCCZJptwZnqMUEMNonrPBOpEG7Zi/4EvEx0=",
     "theme-init.js": "sha256-Gb/6bVLhdfh/9b37lHo5Vvx48YTjdo/5BA8X/8t7I7Y=",
     "theme-switch.js": "sha256-61lJwYq9L10/OgWb9jPRHijq0fbiWYa2Htvytgr85LI=",
-    "copy.js": "sha256-kooaUHhJhBeEV0LgT7F9E1GpyP9ZftwQldmQJ8FKqW0=",
+    "copy.js": "sha256-vXRdH5nb3iRvjoxvvIOBKa56s81KBmB64JmjtWJZTtg=",
     "icons.svg": "sha256-a9swTAUs2Ajp1kmKkCh3QvxuxluvDwrZd5WYQVne+HM=",
     "masks/check.svg": "sha256-YhUmWVKWYZRsLhc9/iDOtWjepmdQA3ipi/sVqUqRubM=",
     "masks/chevron.svg": "sha256-+/9fmRQf7FUM86ZGb4yzKWEKt7u7t2YhR9/njU/P70Q=",

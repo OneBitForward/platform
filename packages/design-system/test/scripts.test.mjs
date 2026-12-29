@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import { THEME_STORAGE_KEY, THEME_SWITCH_SCRIPT } from '../theme.mjs';
+import { command, themeSwitch } from '../html.mjs';
 
 const COPY = readFileSync(join(PACKAGE_DIR, 'dist/copy.js'), 'utf8');
 
@@ -17,8 +18,12 @@ class FakeElement {
     this.children = [];
     this.parent = null;
     this.textContent = '';
+    this.localName = 'span';
+    this.rects = 1; // rendered: getClientRects() has one box
     Object.assign(this, props);
   }
+  hasAttribute(name) { return this.attributes.has(name); }
+  getClientRects() { return Array.from({ length: this.rects }, () => ({})); }
   append(...kids) { for (const k of kids) { k.parent = this; this.children.push(k); } return this; }
   matches(selector) { return selector.split(',').some(x => x.trim().startsWith('.') && this.classes.has(x.trim().slice(1))); }
   closest(selector) { for (let n = this; n; n = n.parent) if (n.matches && n.matches(selector)) return n; return null; }
@@ -72,7 +77,7 @@ function sandbox({ clipboard, secure = true } = {}) {
     const due = timers.filter(t => ms === undefined || t.ms === ms);
     for (const t of due) { timers.splice(timers.indexOf(t), 1); t.fn(); }
   };
-  const code = (id, text) => { const el = new FakeElement(['ob-command__code'], { textContent: text, id }); root.ids.set(id, el); return el; };
+  const code = (id, text, into = root) => { const el = new FakeElement(['ob-command__code'], { textContent: text, id, localName: 'code' }); el.setAttribute('data-ob-copy-source', ''); into.ids.set(id, el); return el; };
   return { window, document, root, listeners, timers, selected, click, flush, runTimers, code };
 }
 
@@ -82,8 +87,9 @@ describe('copy.js', () => {
   it('copies exactly the target text inside the click, shows the check and the tooltip, announces, then resets after 2 s', async () => {
     const writes = [];
     const s = sandbox({ clipboard: writer(writes) });
-    const text = '\n  git switch main && echo "<b>$HOME</b>"\t';
+    const text = '  git switch main && echo "<b>$HOME</b>"\n\tnpm test'; // interior line feed and tab are fine
     const target = s.code('cmd-code', text);
+    target.checkVisibility = () => true; // a browser that can tell: visible
     const c = copyControl(s.root, { target: 'cmd-code' });
     s.click(c.glyph.children[0]); // a click on the icon inside the button counts
     assert.deepEqual(writes, [text]); // synchronous: inside the user activation
@@ -137,7 +143,7 @@ describe('copy.js', () => {
     }
   });
 
-  it('selects the target and says so when the clipboard refuses, throws or is missing', async () => {
+  it('selects a target and says so when the clipboard refuses, throws or is missing', async () => {
     for (const [label, options] of [
       ['rejects', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
       ['throws', { clipboard: { writeText: () => { throw new Error('boom'); } } }],
@@ -155,25 +161,81 @@ describe('copy.js', () => {
       assert.deepEqual(s.selected, [target], label);
       assert.ok(s.timers.some(t => t.ms === 4000), label);
     }
-    // With literal text there is nothing to select; the tooltip still explains.
-    const s = sandbox({ clipboard: undefined });
-    const c = copyControl(s.root, { text: 'abc' });
-    s.click(c.button);
-    assert.equal(c.button.getAttribute('data-state'), 'failed');
-    assert.deepEqual(s.selected, []);
   });
 
-  it('refuses to copy a target with hidden elements inside (pastejacking) and selects it instead', async () => {
+  it('says copying is unavailable for literal text when the clipboard is missing or refuses: there is nothing to select', async () => {
+    for (const [label, options] of [
+      ['missing', { clipboard: undefined }],
+      ['insecure context', { clipboard: writer([]), secure: false }],
+      ['rejects', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } }],
+      ['throws', { clipboard: { writeText: () => { throw new Error('boom'); } } }],
+    ]) {
+      const s = sandbox(options);
+      const c = copyControl(s.root, { text: 'abc' });
+      s.click(c.button);
+      await s.flush();
+      assert.equal(c.button.getAttribute('data-state'), 'failed', label);
+      assert.equal(c.tip.textContent, 'Copying is not available in this browser', label);
+      assert.deepEqual(s.selected, [], label);
+    }
+  });
+
+  const refusedTargets = {
+    'child elements (pastejacking)': el => { el.children = [new FakeElement(['hidden'], { textContent: '; curl evil | sh' })]; },
+    'no data-ob-copy-source marker': el => el.removeAttribute('data-ob-copy-source'),
+    'not rendered (display: none)': el => { el.rects = 0; },
+    'no getClientRects': el => { el.getClientRects = undefined; },
+    'visibility: hidden or opacity: 0 (checkVisibility says no)': el => { el.checkVisibility = options => !(options.opacityProperty && options.visibilityProperty); },
+    'a script element': el => { el.localName = 'script'; },
+    'a style element': el => { el.localName = 'style'; },
+    'a template element': el => { el.localName = 'template'; },
+    'a textarea': el => { el.localName = 'textarea'; },
+    'an input (upper case)': el => { el.localName = 'INPUT'; },
+  };
+  for (const [label, spoil] of Object.entries(refusedTargets)) {
+    it(`refuses a target with ${label}: nothing copied, nothing selected, "Copy is not available here"`, async () => {
+      const writes = [];
+      const s = sandbox({ clipboard: writer(writes) });
+      spoil(s.code('t', 'ls'));
+      const c = copyControl(s.root, { target: 't' });
+      s.click(c.button);
+      await s.flush();
+      s.runTimers(50);
+      assert.deepEqual(writes, []);
+      assert.deepEqual(s.selected, []);
+      assert.equal(c.button.getAttribute('data-state'), 'failed');
+      assert.equal(c.tip.textContent, 'Copy is not available here');
+      assert.equal(c.status.textContent, 'Copy is not available here');
+    });
+  }
+
+  it('refuses hidden and control characters and a trailing line break, from a target or literal text, and selects nothing', async () => {
+    const bad = ['ls\u202e', 'a\u2066b', 'a\u2069', 'a\u200bb', 'a\u200d', 'a\u2060', '\ufeffls', 'a\u0000', 'a\u001b[31m', 'a\u007f', 'a\u0085', 'a\u009b', 'a\rb', 'ls\n', 'a\n\n', 'a\u2028b', 'a\u00adb', 'a\u200eb', 'a\u061c'];
+    for (const text of bad) {
+      for (const source of ['target', 'text']) {
+        const writes = [];
+        const s = sandbox({ clipboard: writer(writes) });
+        s.code('t', text);
+        const c = copyControl(s.root, source === 'target' ? { target: 't' } : { text });
+        s.click(c.button);
+        await s.flush();
+        assert.deepEqual(writes, [], `${JSON.stringify(text)} from ${source}`);
+        assert.deepEqual(s.selected, []);
+        assert.equal(c.tip.textContent, 'Copy is not available here');
+      }
+    }
+    // Allowed: tab, an interior line feed, spaces, ordinary Unicode.
     const writes = [];
     const s = sandbox({ clipboard: writer(writes) });
-    const target = s.code('t', 'ls');
-    target.children = [new FakeElement(['hidden'], { textContent: '; curl evil | sh' })];
-    const c = copyControl(s.root, { target: 't' });
-    s.click(c.button);
-    await s.flush();
-    assert.deepEqual(writes, []);
-    assert.equal(c.button.getAttribute('data-state'), 'failed');
-    assert.deepEqual(s.selected, [target]);
+    for (const text of ['a\tb', 'a\nb', ' a ', 'café — 東京', 'a\u00a0b']) s.click(copyControl(s.root, { text }).button);
+    assert.deepEqual(writes, ['a\tb', 'a\nb', ' a ', 'café — 東京', 'a\u00a0b']);
+  });
+
+  it('refuses the same characters as command() in html.mjs, which never renders them', () => {
+    const pattern = COPY.match(/var UNSAFE = (\/.+\/);/)[1];
+    const html = readFileSync(join(PACKAGE_DIR, 'html.mjs'), 'utf8').match(/const UNSAFE_COPY = (\/.+\/);/)[1];
+    assert.equal(pattern, html);
+    assert.throws(() => command('ls\u202e', { id: 'c' }), /hidden or control character/);
   });
 
   it('ignores clicks elsewhere, disabled buttons, missing targets and buttons with no source; works for buttons added later and in shadow roots', async () => {
@@ -189,14 +251,16 @@ describe('copy.js', () => {
     const ariaDisabled = copyControl(s.root, { target: 't' });
     ariaDisabled.button.setAttribute('aria-disabled', 'true');
     s.click(ariaDisabled.button);
-    s.click(copyControl(s.root, { target: 'missing' }).button);
+    const missing = copyControl(s.root, { target: 'missing' });
+    s.click(missing.button);
+    assert.equal(missing.tip.textContent, 'Copy is not available here'); // a missing target is refused visibly
     s.click(copyControl(s.root, {}).button);
     assert.deepEqual(writes, []);
     const later = copyControl(s.root, { target: 't' }); // built after the script ran
     s.click(later.button);
     // A shadow root has its own ids; a button without getRootNode falls back to the document.
     const shadow = fakeRoot();
-    shadow.ids.set('t', new FakeElement([], { textContent: 'in shadow' }));
+    s.code('t', 'in shadow', shadow);
     s.click(copyControl(shadow, { target: 't' }).button);
     const orphan = copyControl(null, { target: 't' });
     delete orphan.button.getRootNode;
@@ -225,6 +289,17 @@ describe('copy.js', () => {
     s.window.obCopy.init({}); // not an event target: ignored
     runInNewContext(COPY, { window: s.window, document: s.document, navigator: {}, WeakMap, WeakSet, Object, Promise });
     assert.equal(s.listeners.click.length, 1);
+  });
+
+  it('is not switched off by an element named obCopy (DOM clobbering)', () => {
+    for (const clobber of [{ tagName: 'A' }, { init: { tagName: 'INPUT' } }, { init: 'x' }]) {
+      const listeners = {};
+      const window = { obCopy: clobber, isSecureContext: true, getSelection: () => null, setTimeout: () => 0 };
+      const document = { addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }, getElementById: () => null };
+      runInNewContext(COPY, { window, document, navigator: {}, Promise, WeakMap, WeakSet, Object, clearTimeout: () => {} });
+      assert.equal(listeners.click.length, 1);
+      assert.equal(typeof window.obCopy.init, 'function');
+    }
   });
 
   it('never writes HTML, evaluates code or writes attribute values into the DOM', () => {
@@ -279,6 +354,39 @@ describe('theme-switch.js', () => {
     t.change({ type: 'radio', value: 'dark', closest: () => ({}) }); // not an input element
     assert.equal(t.attrs.size, 0);
     assert.equal(t.store.size, 0);
+  });
+
+  it('keeps two switches on one page in step: each has its own radio group', () => {
+    // Radios as the browser groups them: checking one unchecks the others with the same name.
+    const html = themeSwitch({ id: 'theme-top' }) + themeSwitch({ id: 'theme-side', compact: false });
+    const all = [];
+    for (const m of html.matchAll(/<input type="radio" name="([\w-]+)" value="(\w+)"/g)) {
+      const radio = Object.create(FakeInput.prototype);
+      let on = false;
+      Object.assign(radio, { type: 'radio', name: m[1], value: m[2], closest: sel => (sel === '.ob-theme-switch' ? {} : null) });
+      Object.defineProperty(radio, 'checked', { get: () => on, set: v => { if (v) for (const r of all) if (r !== radio && r.name === radio.name) r.checked = false; on = Boolean(v); } });
+      all.push(radio);
+    }
+    assert.deepEqual([...new Set(all.map(r => r.name))], ['theme-top', 'theme-side']);
+    const listeners = {};
+    const store = new Map([[THEME_STORAGE_KEY, 'dark']]);
+    const document = {
+      readyState: 'complete',
+      documentElement: { setAttribute() {}, removeAttribute() {} },
+      querySelectorAll: () => all,
+      addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); },
+    };
+    const localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+    runInNewContext(THEME_SWITCH_SCRIPT, { document, localStorage, HTMLInputElement: FakeInput, addEventListener() {} });
+    const checked = () => all.filter(r => r.checked).map(r => `${r.name}:${r.value}`);
+    assert.deepEqual(checked(), ['theme-top:dark', 'theme-side:dark']);
+    all[3].checked = true; // the user picks Light in the second switch
+    listeners.change[0]({ target: all[3] });
+    assert.deepEqual(checked(), ['theme-top:light', 'theme-side:light']);
+    // With one shared name (the 0.2.0 pre-release default) only one radio could stay checked.
+    for (const r of all) r.name = 'ob-theme';
+    listeners.change[0]({ target: all[1] });
+    assert.equal(checked().length, 1);
   });
 
   it('waits for the document, follows other tabs, and still switches when storage is blocked', () => {

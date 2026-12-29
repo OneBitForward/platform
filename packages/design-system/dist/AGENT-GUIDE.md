@@ -65,6 +65,22 @@ If you serve the masks somewhere else, repoint them in CSS with an absolute URL;
 }
 ```
 
+## Copy buttons and the theme switch
+
+`copy.js` copies only from an element that opts in. The element named by `data-ob-copy-target` must carry `data-ob-copy-source`, be rendered (not `display: none`) and visible (where the browser supports `checkVisibility()`, not `visibility: hidden` or `opacity: 0`), hold text only (no child elements) and not be a `script`, `style`, `template`, `textarea` or `input`. Anything else is refused: the tooltip says "Copy is not available here" and nothing is selected. `command()` and the command block examples add the marker for you; add it yourself to a `<code>` you point a copy button at:
+
+```html
+<code id="order-id" data-ob-copy-source>ORD-2026-0042</code>
+```
+
+Text with bidi controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), zero-width or invisible characters (U+200B to U+200D, U+2060 to U+2064, U+FEFF, U+00AD, U+180E), line or paragraph separators, C0 or C1 control characters, or a line break at the end is never copied, so a paste is always what the user sees. Tab and a line feed inside the text are allowed. `command()` and `copyButton()` in `html.mjs` throw on the same text, so it is never rendered.
+
+If the clipboard is unavailable, a target's text is selected and the tooltip says "Select and copy manually"; with `data-ob-copy-text` there is nothing to select, so it says "Copying is not available in this browser". Ids that the scripts read as globals (`obCopy` and a few DOM method names) are refused by the renderers, so an element id can never switch `copy.js` off.
+
+Without JavaScript, copy buttons do nothing and the text stays selectable by hand; theme switches show the radios but do not change the mode. Both are fine as they are: nothing breaks and nothing is hidden.
+
+Give every theme switch a unique `id` and use it as the radio group's `name`, so two switches on one page (say, a top bar and a settings panel) never share one radio group. `themeSwitch({ id })` requires the id and does this for you; `theme-switch.js` keeps every switch in step.
+
 ## Where product CSS goes
 
 The system declares `@layer reset, tokens, base, components, utilities, product;` Write product CSS inside the last layer, so it wins over every system layer without `!important`:
@@ -544,14 +560,14 @@ Compact (sidebars and toolbars):
 ```
 
 ### Theme switch
-The light, dark or system control for end users, compact enough for a sidebar. Load dist/theme-switch.js (external, CSP-safe) and it marks the saved choice, applies a change at once and keeps every switch on the page in step. Give each switch its own radio name. In a sidebar narrower than 760px only the icons show; the words stay for screen readers.
+The light, dark or system control for end users, compact enough for a sidebar. Load dist/theme-switch.js (external, CSP-safe) and it marks the saved choice, applies a change at once and keeps every switch on the page in step. Give each switch a unique id and use that id as its radio group name, so two switches never share one group (themeSwitch() in html.mjs does this and requires the id). In a sidebar narrower than 760px only the icons show; the words stay for screen readers.
 
 - Classes: `ob-theme-switch`, `ob-theme-switch__text`
-- Required: an element with `ob-theme-switch` must be a `<fieldset>`
+- Required: an element with `ob-theme-switch` must be a `<fieldset>` and needs `id`
 
 Compact (default):
 ```html
-<fieldset class="ob-segmented ob-segmented--compact ob-theme-switch">
+<fieldset class="ob-segmented ob-segmented--compact ob-theme-switch" id="theme-demo">
   <legend>Colour mode</legend>
   <label class="ob-segmented__option"><input type="radio" name="theme-demo" value="light"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-sun"/></svg><span class="ob-theme-switch__text">Light</span></span></label>
   <label class="ob-segmented__option"><input type="radio" name="theme-demo" value="dark"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-moon"/></svg><span class="ob-theme-switch__text">Dark</span></span></label>
@@ -561,7 +577,7 @@ Compact (default):
 
 Regular size:
 ```html
-<fieldset class="ob-segmented ob-theme-switch">
+<fieldset class="ob-segmented ob-theme-switch" id="theme-demo-regular">
   <legend>Colour mode</legend>
   <label class="ob-segmented__option"><input type="radio" name="theme-demo-regular" value="light"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-sun"/></svg><span class="ob-theme-switch__text">Light</span></span></label>
   <label class="ob-segmented__option"><input type="radio" name="theme-demo-regular" value="dark"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-moon"/></svg><span class="ob-theme-switch__text">Dark</span></span></label>
@@ -590,10 +606,10 @@ Count:
 ```
 
 ### Stat tiles
-Count tiles: a label with a status icon and a big number. As filters they are real buttons with aria-pressed (or links with aria-current); the pressed tile gets the accent fill and a thicker ring, not colour alone. Put them in ob-stat-grid, which fills the width and wraps at 390px.
+Count tiles: a label with a status icon and a big number. As filters they are real buttons with aria-pressed (or links with aria-current); the pressed tile gets the accent fill and a thicker ring, not colour alone. Statuses match check rows: success, warning, danger, info and needs-you (the user icon). Put them in ob-stat-grid, which fills the width and wraps at 390px.
 
 - Classes: `ob-stat-grid`, `ob-stat`, `ob-stat__label`, `ob-stat__value`
-- Variants (status): `ob-stat--success`, `ob-stat--warning`, `ob-stat--danger`, `ob-stat--info`
+- Variants (status): `ob-stat--success`, `ob-stat--warning`, `ob-stat--danger`, `ob-stat--info`, `ob-stat--needs-you`
 - Required: a `<button>` with `ob-stat` needs `type`, `aria-pressed`
 
 Counts:
@@ -602,7 +618,7 @@ Counts:
   <li><div class="ob-stat ob-stat--success"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Passed</span><span class="ob-stat__value">42</span></div></li>
   <li><div class="ob-stat ob-stat--warning"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warnings</span><span class="ob-stat__value">3</span></div></li>
   <li><div class="ob-stat ob-stat--danger"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Failing</span><span class="ob-stat__value">1</span></div></li>
-  <li><div class="ob-stat ob-stat--info"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Needs you</span><span class="ob-stat__value">2</span></div></li>
+  <li><div class="ob-stat ob-stat--needs-you"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Needs you</span><span class="ob-stat__value">2</span></div></li>
   <li><div class="ob-stat"><span class="ob-stat__label">Skipped</span><span class="ob-stat__value">0</span></div></li>
 </ul>
 ```
@@ -613,7 +629,7 @@ Filters (one pressed, one disabled):
   <li><button type="button" class="ob-stat" aria-pressed="false"><span class="ob-stat__label">All</span><span class="ob-stat__value">48</span></button></li>
   <li><button type="button" class="ob-stat ob-stat--warning" aria-pressed="true"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg>Warnings</span><span class="ob-stat__value">3</span></button></li>
   <li><button type="button" class="ob-stat ob-stat--danger" aria-pressed="false"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg>Failing</span><span class="ob-stat__value">1</span></button></li>
-  <li><button type="button" class="ob-stat ob-stat--info" aria-pressed="false" disabled><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-info"/></svg>Needs you</span><span class="ob-stat__value">0</span></button></li>
+  <li><button type="button" class="ob-stat ob-stat--needs-you" aria-pressed="false" disabled><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Needs you</span><span class="ob-stat__value">0</span></button></li>
 </ul>
 ```
 
@@ -791,7 +807,7 @@ Sidebar with status and sub-items:
     <aside class="ob-sidebar">
       <a class="ob-brand" href="#home"><span class="ob-brand__mark"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-mark"/></svg></span>Studio Console</a>
       <nav aria-label="Studio"><p class="ob-nav__heading">Studio</p><ul class="ob-nav"><li><a class="ob-nav__link" href="#nav-overview"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-monitor"/></svg>Overview</a></li><li class="ob-nav__item"><a class="ob-nav__link" href="#nav-health"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg>Health<span class="ob-nav__status ob-nav__status--fail" role="img" aria-label="Failing"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg></span></a><ul class="ob-nav__sub"><li><a class="ob-nav__link" href="#nav-health-studio">Studio<span class="ob-nav__status ob-nav__status--ok" role="img" aria-label="OK"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-pass"/></svg></span></a></li><li><a class="ob-nav__link" href="#nav-health-platform" aria-current="page">Platform<span class="ob-nav__status ob-nav__status--fail" role="img" aria-label="Failing"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-fail"/></svg></span></a></li><li><a class="ob-nav__link" href="#nav-health-machine">This machine<span class="ob-nav__status ob-nav__status--warn" role="img" aria-label="Warning"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-warn"/></svg></span></a></li><li><a class="ob-nav__link" href="#nav-health-repos">Repositories<span class="ob-nav__status ob-nav__status--unknown" role="img" aria-label="Status unknown"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-help"/></svg></span></a></li></ul></li><li><a class="ob-nav__link" href="#nav-questions"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Questions</a></li></ul></nav>
-      <fieldset class="ob-segmented ob-segmented--compact ob-theme-switch">
+      <fieldset class="ob-segmented ob-segmented--compact ob-theme-switch" id="nav-theme">
         <legend>Colour mode</legend>
         <label class="ob-segmented__option"><input type="radio" name="nav-theme" value="light"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-sun"/></svg><span class="ob-theme-switch__text">Light</span></span></label>
         <label class="ob-segmented__option"><input type="radio" name="nav-theme" value="dark"><span><svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-moon"/></svg><span class="ob-theme-switch__text">Dark</span></span></label>
@@ -917,18 +933,19 @@ Wrapping long lines:
 ```
 
 ### Copy button
-A copy-to-clipboard button for anything a user may need to paste: an ID, a URL, a token name, a table cell, a field value, and the command block. Load dist/copy.js once (external, CSP-safe, one delegated listener). It copies the textContent of the element named by data-ob-copy-target (text only: an element with child elements is selected, never copied) or the value of data-ob-copy-text. The button never changes size: on success the copy icon becomes a green check for about 2 seconds and the tooltip says "Copied to clipboard"; on failure the target text is selected and the tooltip says "Select and copy manually". The status region announces the result to screen readers. Icon-only buttons need an aria-label that names what is copied.
+A copy-to-clipboard button for anything a user may need to paste: an ID, a URL, a token name, a table cell, a field value, and the command block. Load dist/copy.js once (external, CSP-safe, one delegated listener). It copies the textContent of the element named by data-ob-copy-target, or the value of data-ob-copy-text. The target must carry data-ob-copy-source, be rendered, hold text only (no child elements) and not be a script, style, template, textarea or input. Text with bidi controls, zero-width characters, C0/C1 controls (tab and an interior line feed are allowed) or a trailing line break is refused. A refused target shows "Copy is not available here" and selects nothing. The button never changes size: on success the copy icon becomes a green check for about 2 seconds and the tooltip says "Copied to clipboard". If the clipboard is unavailable, a target's text is selected and the tooltip says "Select and copy manually"; literal text has nothing to select, so it says "Copying is not available in this browser". The status region announces the result to screen readers. Icon-only buttons need an aria-label that names what is copied. ob-copy--tip-start and ob-copy--tip-end align the tooltip to the button's start or end edge; a copy button that is the last item of a command header or a table cell aligns to the end by default. Without JavaScript the button does nothing and the text stays selectable.
 
 - Classes: `ob-copy`, `ob-copy__button`, `ob-copy__glyph`, `ob-copy__label`, `ob-copy__tip`, `ob-copy__status`
 - Variants (shape): `ob-copy__button--icon`
 - Variants (size): `ob-copy__button--sm`, `ob-copy__button--lg`
+- Variants (tip): `ob-copy--tip-start`, `ob-copy--tip-end`
 - Required: a `<button>` with `ob-copy__button` needs `type`, `aria-describedby`
 - Required: an element with `ob-copy__button--icon` needs `aria-label`
 - Required: an element with `ob-copy__status` needs `role`
 
 Next to an inline value (icon only):
 ```html
-<p class="ob-cluster">Order <code id="copy-order">ORD-2026-0042</code><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-order-btn" data-ob-copy-target="copy-order" aria-label="Copy order ID" aria-describedby="copy-order-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-order-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></p>
+<p class="ob-cluster">Order <code id="copy-order" data-ob-copy-source>ORD-2026-0042</code><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-order-btn" data-ob-copy-target="copy-order" aria-label="Copy order ID" aria-describedby="copy-order-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-order-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></p>
 ```
 
 Icon and label, three sizes:
@@ -950,7 +967,7 @@ In a table cell:
 <div class="ob-table-scroll" role="region" tabindex="0" aria-label="API keys">
   <table class="ob-table">
     <thead><tr><th scope="col">Name</th><th scope="col">Key</th></tr></thead>
-    <tbody><tr><td>Staging</td><td><span class="ob-cluster"><code id="copy-key">pk_test_51Hx</code><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-key-btn" data-ob-copy-target="copy-key" aria-label="Copy staging key" aria-describedby="copy-key-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-key-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></span></td></tr></tbody>
+    <tbody><tr><td>Staging</td><td><span class="ob-cluster"><code id="copy-key" data-ob-copy-source>pk_test_51Hx</code><span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon ob-copy__button--sm" id="copy-key-btn" data-ob-copy-target="copy-key" aria-label="Copy staging key" aria-describedby="copy-key-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-key-btn-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></span></td></tr></tbody>
   </table>
 </div>
 ```
@@ -964,15 +981,20 @@ In a field's trailing slot:
 </div>
 ```
 
-Copied (check and tooltip for about 2 seconds):
+Copied (check and tooltip for about 2 seconds), tooltips aligned to the end and to the start:
 ```html
-<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-done" data-state="copied" data-ob-copy-text="ORD-2026-0042" aria-describedby="copy-done-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-done-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
-<span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--icon" id="copy-done-icon" data-state="copied" data-ob-copy-text="ORD-2026-0042" aria-label="Copy order ID" aria-describedby="copy-done-icon-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-done-icon-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy ob-copy--tip-end"><button type="button" class="ob-copy__button" id="copy-done" data-state="copied" data-ob-copy-text="ORD-2026-0042" aria-describedby="copy-done-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-done-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy ob-copy--tip-start"><button type="button" class="ob-copy__button ob-copy__button--icon" id="copy-done-icon" data-state="copied" data-ob-copy-text="ORD-2026-0042" aria-label="Copy order ID" aria-describedby="copy-done-icon-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-done-icon-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
 ```
 
-Clipboard refused (target selected):
+Clipboard unavailable (literal text: nothing to select):
 ```html
-<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-fail" data-state="failed" data-ob-copy-text="ORD-2026-0042" aria-describedby="copy-fail-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-fail-tip">Select and copy manually</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+<span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-fail" data-state="failed" data-ob-copy-text="ORD-2026-0042" aria-describedby="copy-fail-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-fail-tip">Copying is not available in this browser</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+```
+
+Refused target (it holds elements or hidden characters): nothing is selected:
+```html
+<p class="ob-cluster"><code id="copy-refused" data-ob-copy-source>ORD-<span>2026</span></code><span class="ob-copy"><button type="button" class="ob-copy__button" id="copy-refused-btn" data-state="failed" data-ob-copy-target="copy-refused" aria-describedby="copy-refused-btn-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="copy-refused-btn-tip">Copy is not available here</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span></p>
 ```
 
 Disabled:
@@ -981,7 +1003,7 @@ Disabled:
 ```
 
 ### Command block
-A command a user should run, with a header label and a copy button (ob-copy) that copies exactly the command text. Load dist/copy.js once (external, CSP-safe; works for blocks added later). The copy button never changes size and its tooltip never moves the layout; in the header the tooltip opens over the label. Add ob-command--wrap for long commands.
+A command a user should run, with a header label and a copy button (ob-copy) that copies exactly the command text. Load dist/copy.js once (external, CSP-safe; works for blocks added later). The copy button never changes size and its tooltip never moves the layout; in the header the tooltip aligns to the button's inline end (ob-copy--tip-end), so it never leaves the block. The code element carries data-ob-copy-source. A command with hidden or control characters (bidi, zero-width, C0/C1 controls other than tab and an interior line feed) or a trailing line break is never copied, and command() in html.mjs refuses to render it. Add ob-command--wrap for long commands.
 
 - Classes: `ob-command`, `ob-command__header`, `ob-command__label`, `ob-command__pre`, `ob-command__code`
 - Variants (wrap): `ob-command--wrap`
@@ -991,9 +1013,9 @@ Default (click Copy):
 <div class="ob-command">
   <div class="ob-command__header">
     <span class="ob-command__label">Install dependencies</span>
-    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-install-copy" data-ob-copy-target="cmd-install-code" aria-describedby="cmd-install-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Install dependencies</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-install-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+    <span class="ob-copy ob-copy--tip-end"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-install-copy" data-ob-copy-target="cmd-install-code" aria-describedby="cmd-install-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Install dependencies</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-install-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
   </div>
-  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-install-code">npm ci</code></pre>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-install-code" data-ob-copy-source>npm ci</code></pre>
 </div>
 ```
 
@@ -1002,9 +1024,9 @@ Wrapping a long command:
 <div class="ob-command ob-command--wrap">
   <div class="ob-command__header">
     <span class="ob-command__label">Ask the Director</span>
-    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-wrap-copy" data-ob-copy-target="cmd-wrap-code" aria-describedby="cmd-wrap-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Ask the Director</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-wrap-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+    <span class="ob-copy ob-copy--tip-end"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-wrap-copy" data-ob-copy-target="cmd-wrap-code" aria-describedby="cmd-wrap-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Ask the Director</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-wrap-copy-tip"></span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
   </div>
-  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-wrap-code">studio ask --action question --kind blocker --option &quot;Ship on Friday&quot; --option &quot;Wait for the review&quot; &quot;Can the 0.2 design system ship this week?&quot;</code></pre>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-wrap-code" data-ob-copy-source>studio ask --action question --kind blocker --option &quot;Ship on Friday&quot; --option &quot;Wait for the review&quot; &quot;Can the 0.2 design system ship this week?&quot;</code></pre>
 </div>
 ```
 
@@ -1013,20 +1035,20 @@ Copied (shown for about 2 seconds):
 <div class="ob-command">
   <div class="ob-command__header">
     <span class="ob-command__label">Rebuild the design system</span>
-    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-copied-copy" data-state="copied" data-ob-copy-target="cmd-copied-code" aria-describedby="cmd-copied-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Rebuild the design system</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-copied-copy-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+    <span class="ob-copy ob-copy--tip-end"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-copied-copy" data-state="copied" data-ob-copy-target="cmd-copied-code" aria-describedby="cmd-copied-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Rebuild the design system</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-copied-copy-tip">Copied to clipboard</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
   </div>
-  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-copied-code">npm run design-system:build</code></pre>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-copied-code" data-ob-copy-source>npm run design-system:build</code></pre>
 </div>
 ```
 
-Clipboard refused: the command is selected:
+Clipboard unavailable: the command is selected:
 ```html
 <div class="ob-command">
   <div class="ob-command__header">
     <span class="ob-command__label">Switch back to main</span>
-    <span class="ob-copy"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-failed-copy" data-state="failed" data-ob-copy-target="cmd-failed-code" aria-describedby="cmd-failed-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Switch back to main</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-failed-copy-tip">Select and copy manually</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
+    <span class="ob-copy ob-copy--tip-end"><button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-failed-copy" data-state="failed" data-ob-copy-target="cmd-failed-code" aria-describedby="cmd-failed-copy-tip"><span class="ob-copy__glyph"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg></span><span class="ob-copy__label">Copy</span><span class="ob-visually-hidden"> command: Switch back to main</span></button><span class="ob-tooltip__bubble ob-copy__tip" role="tooltip" id="cmd-failed-copy-tip">Select and copy manually</span><span class="ob-copy__status ob-visually-hidden" role="status"></span></span>
   </div>
-  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-failed-code">git switch main &amp;&amp; git pull --ff-only</code></pre>
+  <pre class="ob-command__pre"><code class="ob-command__code" id="cmd-failed-code" data-ob-copy-source>git switch main &amp;&amp; git pull --ff-only</code></pre>
 </div>
 ```
 
@@ -1175,9 +1197,9 @@ Stroke icons in `dist/icons.svg`, drawn in the current text colour. Reference th
 
 `validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.
 
-Detected: `data:` URLs in CSS `url()`, `image-set()` and `src()` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
+Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
 
-Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.
+Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.
 
 ## Never do this
 

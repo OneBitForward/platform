@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import {
-  check, checkBadge, checkGroup, checkList, CHECK_STATUSES, command, copyButton, COPY_SIZES, nav, navItem, navStatus, NAV_STATUSES, safeHref, stat, statGrid, STAT_STATUSES, themeSwitch,
+  check, checkBadge, checkGroup, checkList, CHECK_STATUSES, command, copyButton, COPY_SIZES, COPY_TIPS, selectField, nav, navItem, navStatus, NAV_STATUSES, safeHref, stat, statGrid, STAT_STATUSES, themeSwitch,
 } from '../html.mjs';
 import * as root from '../index.mjs';
 import { loadRules, validateSource } from '../validate.mjs';
@@ -47,19 +47,55 @@ describe('0.2.0 renderers', () => {
       valid(copyButton({ id: `i-${size}`, text: 'x', size, iconOnly: true, name: 'Copy x' }));
     }
     valid(labelled);
-    for (const variant of ['inline', 'label', 'icon', 'table', 'field', 'copied', 'failed', 'disabled']) valid(example('copy', variant));
+    for (const variant of ['inline', 'label', 'icon', 'table', 'field', 'copied', 'failed', 'refused', 'disabled']) valid(example('copy', variant));
+  });
+
+  it('align the copy tooltip to the start or the end on request', () => {
+    assert.deepEqual([...COPY_TIPS], ['center', 'start', 'end']);
+    assert.match(copyButton({ id: 'a', text: 'x' }), /^<span class="ob-copy"><button/);
+    assert.match(copyButton({ id: 'a', text: 'x', tip: 'start' }), /^<span class="ob-copy ob-copy--tip-start"><button/);
+    assert.match(copyButton({ id: 'a', text: 'x', tip: 'end' }), /^<span class="ob-copy ob-copy--tip-end"><button/);
+    assert.throws(() => copyButton({ id: 'a', text: 'x', tip: 'left' }), /tooltip alignment/);
+    assert.throws(() => copyButton({ id: 'a', text: 'x', tip: 'end" onclick="x' }), TypeError);
+    valid(copyButton({ id: 'a', text: 'x', tip: 'end' }));
+  });
+
+  it('refuse copy text and commands with hidden or control characters or a trailing line break', () => {
+    const bad = { 'RLO': 'ls\u202e', 'LRI': 'a\u2066', 'PDI': 'a\u2069', 'ZWSP': 'a\u200b', 'ZWJ': 'a\u200d', 'word joiner': 'a\u2060', 'BOM': '\ufeffa', 'NUL': 'a\u0000',
+      'ESC': 'a\u001b[2J', 'DEL': 'a\u007f', 'NEL': 'a\u0085', 'CSI': 'a\u009b', 'CR': 'a\rb', 'trailing LF': 'ls\n', 'two trailing LF': 'a\n\n', 'LS': 'a\u2028', 'PS': 'a\u2029', 'soft hyphen': 'a\u00ad', 'LRM': 'a\u200e', 'ALM': 'a\u061c', 'MVS': 'a\u180e' };
+    for (const [label, text] of Object.entries(bad)) {
+      assert.throws(() => command(text, { id: 'c' }), /hidden or control character/, label);
+      assert.throws(() => copyButton({ id: 'c', text }), /hidden or control character/, label);
+      assert.throws(() => check({ title: 't', command: { id: 'c', text } }), /hidden or control character/, label);
+    }
+    for (const ok of ['a\tb', 'npm ci \\\n  --omit=dev', '\nleading', 'café 東京', 'a\u00a0b', '']) {
+      assert.match(command(ok, { id: 'c' }), /ob-command__code/, JSON.stringify(ok));
+      assert.match(copyButton({ id: 'c', text: ok }), /data-ob-copy-text/);
+    }
+  });
+
+  it('refuse ids that would shadow what the scripts read (DOM clobbering)', () => {
+    for (const id of ['obCopy', 'obcopy', 'OBCOPY', 'createRange', 'getElementById', 'getSelection', 'addEventListener', 'querySelectorAll', 'readyState', 'documentElement', 'isSecureContext', 'clipboard', 'localStorage']) {
+      assert.throws(() => copyButton({ id, text: 'x' }), /the design system scripts read that name/, id);
+      assert.throws(() => copyButton({ id: 'a', target: id }), /scripts read/, id);
+      assert.throws(() => command('x', { id }), /scripts read/, id);
+      assert.throws(() => themeSwitch({ id }), /scripts read/, id);
+      assert.throws(() => checkGroup({ id, title: 'G', checks: [] }), /scripts read/, id);
+    }
+    assert.match(copyButton({ id: 'obCopyButton', text: 'x' }), /id="obCopyButton"/); // only the exact names
   });
 
   it('render the command block with a copy button that targets exactly the command text', () => {
     const html = command('npm ci', { id: 'cmd-install', label: 'Install dependencies' });
     assert.equal(html, example('command', 'default'));
     assert.match(html, /<button type="button" class="ob-copy__button ob-copy__button--sm" id="cmd-install-copy" data-ob-copy-target="cmd-install-code" aria-describedby="cmd-install-copy-tip">/);
-    assert.match(html, /<code class="ob-command__code" id="cmd-install-code">npm ci<\/code>/);
+    assert.match(html, /<code class="ob-command__code" id="cmd-install-code" data-ob-copy-source>npm ci<\/code>/);
+    assert.match(html, /<span class="ob-copy ob-copy--tip-end">/); // the button is the header's last item
     assert.match(html, /<span class="ob-visually-hidden"> command: Install dependencies<\/span>/);
     assert.match(command('x', { id: 'w', wrap: true }), /^<div class="ob-command ob-command--wrap">/);
     assert.match(command('x', { id: 'w', wrap: 'yes' }), /^<div class="ob-command">/);
     // The text is kept exactly (leading newline and markup included) so the copy is exact.
-    assert.match(command('\n<b>&\'"</b>', { id: 'e' }), /<code class="ob-command__code" id="e-code">\n&lt;b&gt;&amp;&#39;&quot;&lt;\/b&gt;<\/code>/);
+    assert.match(command('\n<b>&\'"</b>', { id: 'e' }), /<code class="ob-command__code" id="e-code" data-ob-copy-source>\n&lt;b&gt;&amp;&#39;&quot;&lt;\/b&gt;<\/code>/);
     assert.throws(() => command('x', {}), /needs an id/);
     assert.throws(() => command('x', { id: 'a b' }), /needs an id/);
     assert.throws(() => command('x', { id: '1a' }), /needs an id/);
@@ -82,6 +118,29 @@ describe('0.2.0 renderers', () => {
     assert.equal(statGrid([{ label: 'A', value: 1 }]), '<ul class="ob-stat-grid"><li><div class="ob-stat"><span class="ob-stat__label">A</span><span class="ob-stat__value">1</span></div></li></ul>');
     assert.throws(() => statGrid('nope'), /needs a list/);
     for (const variant of ['static', 'filter', 'link']) valid(example('stat', variant));
+    assert.equal(stat({ label: 'Needs you', value: 2, status: 'needs-you' }),
+      '<div class="ob-stat ob-stat--needs-you"><span class="ob-stat__label"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-user"/></svg>Needs you</span><span class="ob-stat__value">2</span></div>');
+    assert.ok(STAT_STATUSES.includes('needs-you'));
+  });
+
+  it('keep stat and navigation links on the same origin unless external: true', () => {
+    for (const href of ['https://evil.test/', '//evil.test/', 'mailto:a@b.test', 'http://x.test']) {
+      assert.throws(() => stat({ label: 'L', href }), /same-origin/, href);
+      assert.throws(() => navItem({ href, label: 'L' }), /same-origin/, href);
+      assert.throws(() => navItem({ href: '/a', label: 'L', children: [{ href, label: 'C' }] }), /same-origin/, href);
+      assert.throws(() => nav({ label: 'N', items: [{ href, label: 'L' }] }), /same-origin/, href);
+      assert.throws(() => stat({ label: 'L', href, external: 'yes' }), /same-origin/, href); // only true opts in
+    }
+    assert.match(stat({ label: 'L', href: 'https://status.example.com/', external: true }), /href="https:\/\/status\.example\.com\/"/);
+    assert.match(navItem({ href: 'https://docs.example.com/', label: 'Docs', external: true }), /href="https:\/\/docs\.example\.com\/"/);
+    assert.throws(() => navItem({ href: 'javascript:alert(1)', label: 'L', external: true }), /Unsupported link/);
+    Object.prototype.external = true; // eslint-disable-line no-extend-native
+    try {
+      assert.throws(() => stat({ label: 'L', href: 'https://evil.test/' }), /same-origin/);
+      assert.throws(() => navItem({ href: '//evil.test', label: 'L' }), /same-origin/);
+    } finally {
+      delete Object.prototype.external;
+    }
   });
 
   it('render check rows with an icon and a word for every status, inside a native disclosure', () => {
@@ -138,24 +197,64 @@ describe('0.2.0 renderers', () => {
   });
 
   it('render the theme switch as a fieldset of native radios with the saved value checked', () => {
-    assert.equal(themeSwitch({ name: 'theme-demo' }), example('theme-switch', 'default'));
-    assert.equal(themeSwitch({ name: 'theme-demo-regular', compact: false }), example('theme-switch', 'regular'));
-    const html = themeSwitch({ value: 'dark', legend: 'Mode <x>' });
-    assert.match(html, /^<fieldset class="ob-segmented ob-segmented--compact ob-theme-switch">\n  <legend>Mode &lt;x&gt;<\/legend>/);
-    assert.match(html, /name="ob-theme" value="dark" checked>/);
+    assert.equal(themeSwitch({ id: 'theme-demo' }), example('theme-switch', 'default'));
+    assert.equal(themeSwitch({ id: 'theme-demo-regular', compact: false }), example('theme-switch', 'regular'));
+    const html = themeSwitch({ id: 'mode', value: 'dark', legend: 'Mode <x>' });
+    assert.match(html, /^<fieldset class="ob-segmented ob-segmented--compact ob-theme-switch" id="mode">\n  <legend>Mode &lt;x&gt;<\/legend>/);
+    assert.match(html, /name="mode" value="dark" checked>/);
     assert.equal((html.match(/ checked/g) ?? []).length, 1);
-    assert.throws(() => themeSwitch({ value: 'sepia' }), TypeError);
-    assert.throws(() => themeSwitch({ name: 'a b' }), TypeError);
-    assert.throws(() => themeSwitch({ name: '"x' }), TypeError);
+    assert.throws(() => themeSwitch({ id: 'mode', value: 'sepia' }), TypeError);
+    assert.throws(() => themeSwitch({ id: 'a b' }), /needs an id/);
+    assert.throws(() => themeSwitch({ id: '"x' }), /needs an id/);
     valid(html);
   });
 
+  it('give every theme switch its own radio group: the id is required and is the group name', () => {
+    assert.throws(() => themeSwitch(), /needs an id/);
+    assert.throws(() => themeSwitch({}), /needs an id/);
+    assert.throws(() => themeSwitch({ name: 'ob-theme' }), /needs an id/); // the old name option alone is not enough
+    const two = themeSwitch({ id: 'top' }) + themeSwitch({ id: 'side' });
+    assert.deepEqual([...new Set([...two.matchAll(/name="([\w-]+)"/g)].map(m => m[1]))], ['top', 'side']);
+    valid(two);
+  });
+
   it('accept only safe link targets', () => {
-    for (const ok of ['/health', 'health/studio', '#top', '?status=fail', 'https://example.com/a?b=c#d', 'http://localhost:3000/', 'mailto:team@example.com', '//cdn.example.com/x', './a:b']) assert.equal(safeHref(ok), ok, ok);
-    for (const bad of ['javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'java\tscript:alert(1)', 'java\nscript:x', 'javascript\u0000:x', 'data:text/html,<script>', 'vbscript:x', 'file:///etc/passwd',
-      '\\\\evil\\share', '/\\evil.com', 'https://a b', '', 'x'.repeat(2049), null, 5, { toString: () => '/ok' }, ['/ok']]) {
-      assert.throws(() => safeHref(bad), TypeError, String(bad).slice(0, 40));
+    for (const ok of ['/health', 'health/studio', '#top', '?status=fail', 'https://example.com/a?b=c#d', 'http://localhost:3000/', 'HTTPS://example.com', 'mailto:team@example.com', '//cdn.example.com/x', './a:b', '../up', '/a%20b']) assert.equal(safeHref(ok), ok, ok);
+    for (const ok of ['/health', 'health/studio', '#top', '?status=fail', './a:b', '../up', '/a/b?c=d#e', '/%2F%2Fevil.test']) assert.equal(safeHref(ok, { external: false }), ok, ok);
+    const refusedEverywhere = ['javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'java\tscript:alert(1)', 'java\nscript:x', 'javascript\u0000:x', 'data:text/html,x', 'vbscript:x', 'file:///etc/passwd', 'blob:https://x.test/1',
+      '\\\\evil\\share', '/\\evil.com', '\\/evil.com', 'https://a b', '', 'x'.repeat(2049), null, 5, { toString: () => '/ok' }, ['/ok'],
+      // Never safe to drop into an attribute by itself.
+      '/a?b=1&c=2', '/x"onclick=1', "/x'y", '/<b>', '/a>b', '/`x`', '&#106;avascript:x', 'javascript&colon;x',
+      // http and https need "//" after the colon.
+      'https:evil.test', 'http:/evil.test', 'HTTPS:evil.test', 'https:\\\\evil.test',
+      // Invisible or stripped characters.
+      '\u00a0javascript:1', '\ufeffjavascript:1', 'javascript\u2028:1', 'https://a\u2028b', '/a\u202eb', '/a\u200bb', '/a\u00a0b', '/a\u00adb', ':x', 'foo:bar'];
+    for (const bad of refusedEverywhere) {
+      assert.throws(() => safeHref(bad), TypeError, `default: ${String(bad).slice(0, 40)}`);
+      assert.throws(() => safeHref(bad, { external: false }), TypeError, `external false: ${String(bad).slice(0, 40)}`);
     }
+    for (const bad of ['//evil.test', '//evil.test/a', 'https://example.com', 'http://x', 'mailto:a@b.test', 'HTTP://x', 'tel:123']) {
+      assert.throws(() => safeHref(bad, { external: false }), /same-origin/, bad);
+    }
+    // Only a real true opts in to external links; a polluted prototype cannot.
+    assert.throws(() => safeHref('//evil.test', { external: 'true' }), /same-origin/);
+    assert.equal(safeHref('//cdn.example.com/x', { external: true }), '//cdn.example.com/x');
+  });
+
+  it('refuse sparse lists, so a hole is never read through Array.prototype', () => {
+    Array.prototype[0] = { title: '<script>', href: 'javascript:1', label: 'from the prototype' }; // eslint-disable-line no-extend-native
+    try {
+      for (const render of [() => statGrid([, { label: 'B' }]), () => checkList([, { title: 'B' }]), () => nav({ label: 'N', items: [,] }), // eslint-disable-line no-sparse-arrays
+        () => navItem({ href: '/', label: 'P', children: new Array(1) }), () => checkGroup({ id: 'g', title: 'G', checks: [,] })]) { // eslint-disable-line no-sparse-arrays
+        assert.throws(render, /empty slot at 0/);
+      }
+      assert.throws(() => selectField({ id: 's', label: 'S', options: new Array(2) }), /empty slot at 0/);
+    } finally {
+      delete Array.prototype[0];
+    }
+    const holeLater = [{ label: 'A' }];
+    holeLater.length = 2;
+    assert.throws(() => statGrid(holeLater), /empty slot at 1/);
   });
 });
 
@@ -179,16 +278,17 @@ describe('0.2.0 renderers under attack', () => {
     { __proto__: { label: '<img>' } },
     JSON.parse('{"__proto__": {"label": "\\"><x>", "status": "fail\\" onclick=\\"x"}}'),
   ];
-  const ATTRIBUTES = new Set(['class', 'type', 'role', 'id', 'name', 'value', 'href', 'disabled', 'checked', 'open', 'data-ob-copy-target', 'data-ob-copy-text',
+  const ATTRIBUTES = new Set(['class', 'type', 'role', 'id', 'name', 'value', 'href', 'disabled', 'checked', 'open', 'data-ob-copy-target', 'data-ob-copy-text', 'data-ob-copy-source',
     'aria-describedby', 'aria-hidden', 'aria-pressed', 'aria-current', 'aria-label', 'aria-labelledby']);
   const TAGS = new Set(['div', 'span', 'button', 'svg', 'use', 'pre', 'code', 'a', 'ul', 'li', 'details', 'summary', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'section', 'nav', 'fieldset', 'legend', 'label', 'input']);
   const UNKNOWN = ['role', 'type', 'class', 'style', 'onclick', 'onerror', 'kind', 'variant', 'aria', 'srcdoc', 'formaction', '"><x y="', 'constructor', '__proto__', 'toString', 'valueOf'];
   const renderers = {
     command: [o => command(o.text ?? 'npm ci', { id: 'c', ...o }), ['text', 'id', 'label', 'wrap']],
-    copyText: [o => copyButton({ id: 'c', text: 't', ...o }), ['id', 'text', 'iconOnly', 'name', 'context', 'size']],
-    copyTarget: [o => copyButton({ id: 'c', target: 'x', ...o }), ['id', 'target', 'iconOnly', 'name', 'context', 'size']],
+    copyText: [o => copyButton({ id: 'c', text: 't', ...o }), ['id', 'text', 'iconOnly', 'name', 'context', 'size', 'tip']],
+    copyTarget: [o => copyButton({ id: 'c', target: 'x', ...o }), ['id', 'target', 'iconOnly', 'name', 'context', 'size', 'tip']],
     copyIcon: [o => copyButton({ id: 'c', text: 't', iconOnly: true, name: 'Copy', ...o }), ['id', 'text', 'name', 'size']],
-    stat: [o => stat({ label: 'L', ...o }), ['label', 'value', 'status', 'pressed', 'href', 'current', 'disabled']],
+    stat: [o => stat({ label: 'L', ...o }), ['label', 'value', 'status', 'pressed', 'href', 'current', 'disabled', 'external']],
+    statExternal: [o => stat({ label: 'L', href: 'https://x.test/', external: true, ...o }), ['href', 'external']],
     statButton: [o => stat({ label: 'L', pressed: false, ...o }), ['label', 'value', 'status', 'disabled']],
     statLink: [o => stat({ label: 'L', href: '/x', ...o }), ['label', 'value', 'href', 'current']],
     statGrid: [o => statGrid([{ label: 'L', ...o }]), ['label', 'value', 'status', 'pressed', 'href']],
@@ -199,10 +299,11 @@ describe('0.2.0 renderers under attack', () => {
     checkList: [o => checkList([{ title: 'T', ...o }]), ['status', 'title', 'what']],
     checkGroup: [o => checkGroup({ id: 'g', title: 'G', checks: [{ title: 'T' }], ...o }), ['id', 'title', 'checks', 'headingLevel']],
     navStatus: [o => navStatus(o.status ?? 'ok', o.label), ['status', 'label']],
-    navItem: [o => navItem({ href: '/x', label: 'L', ...o }), ['href', 'label', 'icon', 'current', 'status', 'statusLabel', 'children']],
+    navItem: [o => navItem({ href: '/x', label: 'L', ...o }), ['href', 'label', 'icon', 'current', 'status', 'statusLabel', 'children', 'external']],
+    navExternal: [o => navItem({ href: 'https://x.test/', label: 'L', external: true, ...o }), ['href', 'external']],
     navChild: [o => navItem({ href: '/x', label: 'L', children: [{ href: '/y', label: 'C', ...o }] }), ['href', 'label', 'icon', 'current', 'status', 'statusLabel']],
     nav: [o => nav({ label: 'N', items: [{ href: '/x', label: 'L' }], ...o }), ['label', 'heading', 'items']],
-    themeSwitch: [o => themeSwitch(o), ['name', 'legend', 'value', 'compact']],
+    themeSwitch: [o => themeSwitch({ id: 't', ...o }), ['id', 'name', 'legend', 'value', 'compact']],
   };
 
   // The whole output must be known tags with known attributes and quoted values, and text without quotes.
