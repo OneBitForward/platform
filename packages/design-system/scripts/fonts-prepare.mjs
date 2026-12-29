@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codepoints, codepointsSha256, fontDetails, inRanges, readFont, unicodeRanges } from './font-metrics.mjs';
 
@@ -73,18 +73,31 @@ export function plan(manifest, sources) {
   }));
 }
 
-/** fonttools and brotli versions of the pyftsubset on PATH (read from its interpreter). */
-export function toolVersions({ env = process.env, exec = execFileSync } = {}) {
-  const command = (env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, TOOL.command)).find(path => {
+/**
+ * The pyftsubset to use, resolved once: the first PATH entry (absolute folders
+ * only) holding it, followed to its real path, which must be an executable
+ * regular file. The version check and every run use this same path.
+ */
+export function resolveTool({ env = process.env } = {}) {
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
+    if (!isAbsolute(dir)) continue; // an empty or relative entry would search the working folder
+    let real;
     try {
-      return statSync(path).isFile();
+      real = realpathSync(join(dir, TOOL.command));
     } catch {
-      return false;
+      continue;
     }
-  });
-  if (!command) throw new Error(`fonts-prepare: ${TOOL.command} is not on PATH. Install fonttools (Homebrew, see the studio Brewfile).`);
-  const shebang = /^#!(\S+)/.exec(readFileSync(realpathSync(command), 'utf8').slice(0, 400));
-  if (!shebang) throw new Error(`fonts-prepare: cannot find the interpreter of ${command}`);
+    const info = statSync(real);
+    if (info.isFile() && (info.mode & 0o111) !== 0) return real;
+  }
+  throw new Error(`fonts-prepare: ${TOOL.command} is not on PATH as an executable file. Install fonttools (Homebrew, see the studio Brewfile).`);
+}
+
+/** fonttools and brotli versions of the given pyftsubset (read from its interpreter). */
+export function toolVersions(tool, { env = process.env, exec = execFileSync } = {}) {
+  if (typeof tool !== 'string' || !isAbsolute(tool)) throw new Error('fonts-prepare: the tool path must be absolute');
+  const shebang = /^#!(\/\S+)/.exec(readFileSync(tool, 'utf8').slice(0, 400));
+  if (!shebang) throw new Error(`fonts-prepare: cannot find the interpreter of ${tool}`);
   const out = exec(shebang[1], ['-I', '-c', 'import fontTools, brotli; print(fontTools.version, brotli.__version__)'], { encoding: 'utf8', env: { ...ENVIRONMENT, PATH: env.PATH } });
   const [fonttools, brotli] = String(out).trim().split(/\s+/);
   return { fonttools, brotli };
@@ -97,13 +110,13 @@ function parseArgs(argv) {
 }
 
 /** Run every subset in a fresh folder holding verified copies of the upstream files. Returns Map(file -> Buffer). */
-function runAll(jobs, inputs, run) {
+function runAll(tool, jobs, inputs, run) {
   const dir = mkdtempSync(join(tmpdir(), 'ob-fonts-'));
   try {
     for (const [name, data] of inputs) writeFileSync(join(dir, name), data);
     const out = new Map();
     for (const job of jobs) {
-      run(TOOL.command, job.args, { cwd: dir, env: { ...ENVIRONMENT, PATH: process.env.PATH }, stdio: 'pipe' });
+      run(tool, job.args, { cwd: dir, env: { ...ENVIRONMENT, PATH: process.env.PATH }, stdio: 'pipe' });
       out.set(job.entry.file, readFileSync(join(dir, job.entry.file)));
     }
     return out;
@@ -112,10 +125,11 @@ function runAll(jobs, inputs, run) {
   }
 }
 
-export function main(argv = [], { root = PACKAGE_DIR, log = console.log, error = console.error, run = execFileSync, versions = toolVersions } = {}) {
+export function main(argv = [], { root = PACKAGE_DIR, log = console.log, error = console.error, run = execFileSync, versions = toolVersions, findTool = resolveTool } = {}) {
   try {
     const { upstream } = parseArgs(argv);
-    const found = versions();
+    const tool = findTool();
+    const found = versions(tool);
     if (found.fonttools !== TOOL.version || found.brotli !== TOOL.brotli) {
       throw new Error(`fonts-prepare: needs fonttools ${TOOL.version} with brotli ${TOOL.brotli}, found fonttools ${found.fonttools} with brotli ${found.brotli}. Other versions give other bytes.`);
     }
@@ -134,8 +148,8 @@ export function main(argv = [], { root = PACKAGE_DIR, log = console.log, error =
       if (data.length !== u.bytes || sha256(data) !== u.sha256) throw new Error(`fonts-prepare: ${u.name} does not match its upstream sha256 in SOURCES.json`);
       inputs.set(u.name, data);
     }
-    const first = runAll(jobs, inputs, run);
-    const second = runAll(jobs, inputs, run);
+    const first = runAll(tool, jobs, inputs, run);
+    const second = runAll(tool, jobs, inputs, run);
     for (const [file, data] of first) if (!data.equals(second.get(file))) throw new Error(`fonts-prepare: ${file} differs between two runs; the output is not deterministic`);
     // Every code point the upstream font maps inside the subset's range must survive, and nothing else.
     const coverage = jobs.map(job => {

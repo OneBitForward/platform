@@ -102,6 +102,8 @@ const NAMED_ENTITY = { sol: '/', colon: ':', period: '.', amp: '&', bsol: '\\', 
 export const decodeEntities = text => text.replace(ENTITY, (_, hex, dec, name) => (name ? NAMED_ENTITY[name]
   : String.fromCodePoint(Math.min(Number.parseInt(hex ?? dec, hex ? 16 : 10), 0x10ffff) || 0xfffd)));
 // Anchored, so it looks at the start of the value only: one pass, no URL constructor on hostile input.
+const PERCENT_RUN = /(?:%[0-9a-fA-F]{2})+/g;
+const UTF8 = new TextDecoder('utf-8', { fatal: false });
 const AUTHORITY = /^\s*["']?(?:(?:https?|wss?|ftp):\/*|(?:[a-z][\w+.-]{0,30}:)?\/\/)([^/?#\s"'()]{0,256})/i;
 
 /**
@@ -115,7 +117,8 @@ export function urlHost(value) {
   let host = match[1];
   host = host.slice(host.lastIndexOf('@') + 1);
   host = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
-  host = host.replace(/%([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))).replace(IDNA_IGNORED, '');
+  // A run of %XX bytes is UTF-8, as a URL parser reads it (%E3%80%82 is the ideographic full stop).
+  host = host.replace(PERCENT_RUN, run => UTF8.decode(Uint8Array.from(run.slice(1).split('%'), hex => Number.parseInt(hex, 16)))).replace(IDNA_IGNORED, '');
   host = host.normalize('NFKC').replace(/[\u3002\uFF0E\uFF61]/g, '.').toLowerCase();
   while (host.endsWith('.')) host = host.slice(0, -1);
   return host;
@@ -234,7 +237,8 @@ export function stripUrls(text) {
 }
 
 /** Decode CSS escapes (\23 or \#) so escaped colours and names are still seen. */
-export const decodeCssEscapes = text => text.replace(/\\([0-9a-fA-F]{1,6})[ \t]?|\\([^\n0-9a-fA-F])/g,
+// A hex escape may be followed by one whitespace (CR LF counts as one), which it consumes.
+export const decodeCssEscapes = text => text.replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|\\([^\n0-9a-fA-F])/g,
   (_, hex, char) => (hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff) || 0xfffd) : char));
 
 // ---------- CSS ----------
@@ -351,7 +355,9 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
   const at = d.offset;
   if (property.startsWith('--ob-') && !isHostProperty(property, ctx)) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
   if (hasDataUrl(d.value)) reportDataUrl(ctx, at, `"${property || 'declaration'}"`);
-  if (/^@font-face\b/i.test(d.context)) {
+  // The at-rule name may be escaped too (@font-\66 ace, @\66ont-face).
+  // Only the start is decoded (bounded work per declaration); nine escaped letters fit in 120 characters.
+  if (d.context.startsWith('@') && /^@font-face\b/i.test(decodeCssEscapes(d.context.slice(0, 120)))) {
     // The raw piece when the property itself is escaped (s\72 c: src), so the escape is undone first.
     const css = urlForm(decodeCssEscapes((property ? `${property}:${d.value}` : d.value).replace(CSS_CONTINUATION, '')));
     if (/^\s*src\s*:/i.test(css) && REMOTE_URL.test(css)) ctx.report(at, 'remote-font', `@font-face loads a font from another origin. ${SELF_HOST}`);

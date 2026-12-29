@@ -4,12 +4,12 @@
 // read the shipped files to confirm their axes, coverage and licence fields.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { codepointsSha256, fontDetails, inRanges, unicodeRanges } from '../scripts/font-metrics.mjs';
-import { ENVIRONMENT, LAYOUT_FEATURES, main, OPTIONS, PACKAGE_DIR, plan, subsetArguments, TOOL, toolVersions, unicodesOption } from '../scripts/fonts-prepare.mjs';
+import { ENVIRONMENT, LAYOUT_FEATURES, main, OPTIONS, PACKAGE_DIR, plan, resolveTool, subsetArguments, TOOL, toolVersions, unicodesOption } from '../scripts/fonts-prepare.mjs';
 
 const read = file => JSON.parse(readFileSync(join(PACKAGE_DIR, file), 'utf8'));
 const manifest = read('components.manifest.json');
@@ -143,6 +143,7 @@ describe('shipped font files', () => {
 describe('fonts-prepare command', () => {
   const quiet = { log: () => {}, error: () => {} };
   const right = () => ({ fonttools: TOOL.version, brotli: TOOL.brotli });
+  const FAKE_TOOL = () => '/opt/example/bin/pyftsubset';
 
   /** A package with one face in one subset, and an "upstream" file that is the shipped latin file itself. */
   function fixture() {
@@ -168,11 +169,11 @@ describe('fonts-prepare command', () => {
     const { root, upstream, data } = fixture();
     const calls = [];
     const logs = [];
-    assert.equal(main(['--upstream', upstream], { root, log: m => logs.push(m), error: m => assert.fail(m), run: fakeRun(calls, data), versions: right }), 0);
+    assert.equal(main(['--upstream', upstream], { root, log: m => logs.push(m), error: m => assert.fail(m), run: fakeRun(calls, data), versions: right, findTool: FAKE_TOOL }), 0);
     assert.equal(calls.length, 2);
     assert.notEqual(calls[0].options.cwd, calls[1].options.cwd, 'two separate work folders');
     for (const call of calls) {
-      assert.equal(call.command, 'pyftsubset');
+      assert.equal(call.command, '/opt/example/bin/pyftsubset', 'the resolved absolute path');
       assert.equal(call.options.shell, undefined, 'no shell');
       assert.equal(call.options.env.SOURCE_DATE_EPOCH, '0');
       assert.deepEqual(Object.keys(call.options.env).sort(), ['LC_ALL', 'PATH', 'PYTHONHASHSEED', 'SOURCE_DATE_EPOCH']);
@@ -205,7 +206,7 @@ describe('fonts-prepare command', () => {
       const calls = [];
       const errors = [];
       const options = setup(f);
-      assert.equal(main(['--upstream', f.upstream], { root: f.root, log: () => {}, error: m => errors.push(m), run: fakeRun(calls, f.data), versions: right, ...options }), 2, label);
+      assert.equal(main(['--upstream', f.upstream], { root: f.root, log: () => {}, error: m => errors.push(m), run: fakeRun(calls, f.data), versions: right, findTool: FAKE_TOOL, ...options }), 2, label);
       assert.match(errors[0], message, label);
       assert.equal(calls.length, 0, `${label}: nothing ran`);
       assert.equal(JSON.parse(readFileSync(join(f.root, 'fonts/SOURCES.json'), 'utf8')).tool ?? null, null, `${label}: nothing recorded`);
@@ -221,7 +222,7 @@ describe('fonts-prepare command', () => {
     for (const [label, bytes, message] of cases) {
       const f = fixture();
       const errors = [];
-      assert.equal(main(['--upstream', f.upstream], { root: f.root, log: () => {}, error: m => errors.push(m), run: fakeRun([], bytes(f)), versions: right }), 2, label);
+      assert.equal(main(['--upstream', f.upstream], { root: f.root, log: () => {}, error: m => errors.push(m), run: fakeRun([], bytes(f)), versions: right, findTool: FAKE_TOOL }), 2, label);
       assert.match(errors[0], message, label);
       assert.throws(() => readFileSync(join(f.root, 'fonts/inter-latin.woff2')), /ENOENT/, `${label}: no font written`);
       assert.equal(JSON.parse(readFileSync(join(f.root, 'fonts/SOURCES.json'), 'utf8')).tool, null, `${label}: nothing recorded`);
@@ -231,26 +232,59 @@ describe('fonts-prepare command', () => {
   it('accepts only --upstream <folder>', () => {
     for (const argv of [[], ['--upstream'], ['x'], ['--upstream', 'a', 'b'], ['--other', 'a']]) {
       const errors = [];
-      assert.equal(main(argv, { ...quiet, error: m => errors.push(m), versions: right, run: () => assert.fail('ran') }), 2, JSON.stringify(argv));
+      assert.equal(main(argv, { ...quiet, error: m => errors.push(m), versions: right, findTool: FAKE_TOOL, run: () => assert.fail('ran') }), 2, JSON.stringify(argv));
       assert.match(errors[0], /Usage: fonts-prepare\.mjs --upstream/);
     }
   });
 
-  it('reads the fonttools and brotli versions from the interpreter of the pyftsubset on PATH', () => {
+  it('resolves pyftsubset once to an absolute executable regular file, and reads its versions from that file', () => {
     const bin = temp();
     const tool = join(bin, 'pyftsubset');
     writeFileSync(tool, '#!/opt/example/python\nprint("x")\n');
     chmodSync(tool, 0o755);
+    const real = realpathSync(tool);
+    // Relative and empty PATH entries are skipped (they would search the working folder).
+    assert.equal(resolveTool({ env: { PATH: ['', '.', 'bin', temp(), bin].join(delimiter) } }), real);
+    // A link is followed to its real file.
+    const links = temp();
+    symlinkSync(tool, join(links, 'pyftsubset'));
+    assert.equal(resolveTool({ env: { PATH: links } }), real);
+    // Not executable, a folder, or missing: refused.
+    const noExec = temp();
+    writeFileSync(join(noExec, 'pyftsubset'), '#!/opt/example/python\n');
+    chmodSync(join(noExec, 'pyftsubset'), 0o644);
+    const folder = temp();
+    mkdirSync(join(folder, 'pyftsubset'));
+    for (const PATH of [noExec, folder, temp(), '', undefined]) {
+      assert.throws(() => resolveTool({ env: { PATH } }), /pyftsubset is not on PATH as an executable file\. Install fonttools \(Homebrew, see the studio Brewfile\)/, String(PATH));
+    }
     const calls = [];
     const exec = (file, args, options) => { calls.push({ file, args, options }); return '4.69.1 1.2.1\n'; };
-    assert.deepEqual(toolVersions({ env: { PATH: `${temp()}:${bin}` }, exec }), { fonttools: '4.69.1', brotli: '1.2.1' });
+    assert.deepEqual(toolVersions(real, { env: { PATH: bin }, exec }), { fonttools: '4.69.1', brotli: '1.2.1' });
     assert.equal(calls[0].file, '/opt/example/python');
     assert.equal(calls[0].args[0], '-I', 'isolated mode: no imports from the working folder');
     assert.equal(calls[0].options.shell, undefined);
-    assert.throws(() => toolVersions({ env: { PATH: temp() }, exec }), /pyftsubset is not on PATH\. Install fonttools \(Homebrew, see the studio Brewfile\)/);
-    assert.throws(() => toolVersions({ env: {}, exec }), /not on PATH/);
+    assert.throws(() => toolVersions('pyftsubset', { exec }), /must be absolute/);
     writeFileSync(tool, 'no shebang\n');
-    assert.throws(() => toolVersions({ env: { PATH: bin }, exec }), /cannot find the interpreter/);
+    assert.throws(() => toolVersions(real, { exec }), /cannot find the interpreter/);
+    writeFileSync(tool, '#!python\n');
+    assert.throws(() => toolVersions(real, { exec }), /cannot find the interpreter/, 'a relative interpreter is refused');
+  });
+
+  it('uses the one resolved path for the version check and every run', () => {
+    const { root, upstream, data } = fixture();
+    const calls = [];
+    const seen = [];
+    let resolved = 0;
+    const findTool = () => { resolved += 1; return '/opt/example/bin/pyftsubset'; };
+    const versions = tool => { seen.push(tool); return right(); };
+    assert.equal(main(['--upstream', upstream], { root, ...quiet, run: fakeRun(calls, data), versions, findTool }), 0);
+    assert.equal(resolved, 1);
+    assert.deepEqual(seen, ['/opt/example/bin/pyftsubset']);
+    assert.deepEqual(calls.map(c => c.command), ['/opt/example/bin/pyftsubset', '/opt/example/bin/pyftsubset']);
+    const errors = [];
+    assert.equal(main(['--upstream', upstream], { root, ...quiet, error: m => errors.push(m), run: () => assert.fail('ran'), findTool: () => { throw new Error('fonts-prepare: pyftsubset is not on PATH as an executable file.'); } }), 2);
+    assert.match(errors[0], /not on PATH/);
   });
 });
 

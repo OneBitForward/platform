@@ -158,6 +158,23 @@ describe('coverage readers', () => {
     const many = cmapWith(10, Buffer.concat([u16([12, 0]), u32([16 + 12 * 8, 0, 8]), ...Array.from({ length: 8 }, (_, i) => u32([i * 0x20000, i * 0x20000 + 0x1ffff, 1]))]));
     assert.throws(() => codepoints(many), /too many code points/);
     assert.throws(() => codepoints(Buffer.alloc(2)), /^Error: font: damaged or unsupported file/);
+    // Overlapping or unsorted groups are refused before any code point is visited.
+    const groups = list => cmapWith(10, Buffer.concat([u16([12, 0]), u32([16 + 12 * list.length, 0, list.length]), ...list.map(([a, b]) => u32([a, b, 1]))]));
+    const started = performance.now();
+    assert.throws(() => codepoints(groups(Array.from({ length: 1000 }, () => [0, 0x2ffff]))), /cmap ranges overlap or are out of order/);
+    assert.throws(() => codepoints(groups(Array.from({ length: 1000 }, (_, i) => [i * 10, i * 10 + 0x2000]))), /overlap or are out of order/);
+    assert.throws(() => codepoints(groups([[0x100, 0x1ff], [0x41, 0x5a]])), /out of order/);
+    assert.throws(() => codepoints(groups(Array.from({ length: 1000 }, (_, i) => [i * 0x400, i * 0x400 + 0x3ff]))), /too many code points/, 'total width is capped');
+    assert.ok(performance.now() - started < 300, `${Math.round(performance.now() - started)} ms`);
+    // Format 4 segments follow the same rule.
+    const overlapping4 = Buffer.concat([u16([4, 0, 0, 6, 0, 0, 0]), u16([0x5a, 0x50, 0xffff]), u16([0]), u16([0x41, 0x45, 0xffff]), u16([0, 0, 1]), u16([0, 0, 0])]);
+    assert.throws(() => codepoints(cmapWith(1, overlapping4)), /overlap or are out of order/);
+    // The enumeration agrees with the per-code-point mapper on a real file.
+    const { tables } = readWoff2(inter);
+    const map = glyphMapper(tables.get('cmap'));
+    const list = codepoints(tables.get('cmap'));
+    assert.ok(list.length > 200 && list.every(code => map(code) > 0));
+    assert.deepEqual(list, [...list].sort((x, y) => x - y));
   });
 
   it('reads layout feature tags from GSUB and GPOS', () => {

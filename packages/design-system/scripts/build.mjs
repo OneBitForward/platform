@@ -141,6 +141,17 @@ export function loadFonts(root, manifest) {
   const sources = JSON.parse(readRegular(root, 'fonts/SOURCES.json').toString('utf8'));
   const fallbacks = JSON.parse(readRegular(root, 'fonts/fallbacks.json').toString('utf8'));
   const recorded = new Map(sources.families.flatMap(f => f.files.map(file => [`fonts/${file.file}`, file.sha256Shipped])));
+  // Each file must have been made with its manifest subset: the recorded subset
+  // name and the one --unicodes argument must match the manifest's unicode-range.
+  const entries = new Map(sources.families.flatMap(f => f.files.map(file => [`fonts/${file.file}`, file])));
+  for (const face of fonts.families.flatMap(f => f.faces)) {
+    const entry = entries.get(face.file);
+    const range = fonts.subsets.find(x => x.name === face.subset).unicodeRange;
+    const unicodes = Array.isArray(entry?.arguments) ? entry.arguments.filter(a => typeof a === 'string' && a.startsWith('--unicodes=')) : [];
+    if (entry?.subset !== face.subset || unicodes.length !== 1 || unicodes[0] !== `--unicodes=${range.replace(/\s+/g, '')}`) {
+      throw new Error(`${face.file} was not made with the ${face.subset} unicode-range in components.manifest.json (see its --unicodes argument in fonts/SOURCES.json). Re-run scripts/fonts-prepare.mjs.`);
+    }
+  }
   const licenceHashes = new Map(sources.families.map(f => [`fonts/${f.licence.file}`, f.licence.sha256]));
   const files = [];
   const metrics = new Map();
@@ -206,7 +217,8 @@ export function cssHasDataUrl(text) {
 const SRC_URL = /^url\("(fonts\/[a-z0-9]+(?:-[a-z0-9]+)*\.woff2)"\) format\("woff2"\)$/;
 const SRC_LOCAL = /^local\("[A-Za-z][A-Za-z0-9]*(?:[ -][A-Za-z0-9]+)*"\)$/;
 const PERCENT = /^\d{1,3}\.\d{2}%$/;
-const RANGE = '[uU]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?';
+// The manifest's strict form only: upper-case hex, four to six digits, no wildcards, ", " between items.
+const RANGE = 'U\\+[0-9A-F]{4,6}(?:-[0-9A-F]{4,6})?';
 const FONT_DESCRIPTORS = new Map([
   ['font-family', /^"[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*"$/],
   ['font-weight', /^[1-9][0-9]{2}(?: [1-9][0-9]{2})?$/],
@@ -216,7 +228,7 @@ const FONT_DESCRIPTORS = new Map([
   ['ascent-override', PERCENT],
   ['descent-override', PERCENT],
   ['line-gap-override', PERCENT],
-  ['unicode-range', new RegExp(`^${RANGE}(?:, ?${RANGE}){0,200}$`)],
+  ['unicode-range', new RegExp(`^${RANGE}(?:, ${RANGE}){0,200}$`)],
 ]);
 
 /** The font files an src value names, or null when it is not a list of exact url() and local() items. */
@@ -268,10 +280,16 @@ const MASK_URL = /url\("(masks\/[a-z0-9]+(?:-[a-z0-9]+)*\.svg)"\)/g;
  * url( in any letter case is exactly url("masks/<file>.svg") naming a
  * shipped mask.
  */
+// src( or image( as a function, in any letter case (not part of a longer name such as image-set or border-image).
+const LOADING_FUNCTION = /(?<![\w-])(?:src|image)\(/i;
+
 export function assertPlainCss(path, css, outputs = new Map()) {
   const lower = css.toLowerCase();
   if (css.includes('\\')) throw new Error(`${path} contains a backslash. Shipped CSS uses no escapes.`);
   if (lower.includes('@import') || lower.includes('image-set(')) throw new Error(`${path} uses @import or image-set(). Shipped CSS loads only the mask files.`);
+  // Other ways to load a resource, and font faces, which belong only in the fonts stylesheets.
+  if (LOADING_FUNCTION.test(css)) throw new Error(`${path} uses src() or image(). Shipped CSS loads only the mask files.`);
+  if (lower.includes('@font-face')) throw new Error(`${path} declares @font-face. Font faces belong only in the fonts stylesheets.`);
   let count = 0;
   for (let i = lower.indexOf('url('); i !== -1; i = lower.indexOf('url(', i + 4)) count += 1;
   const urls = [...css.matchAll(MASK_URL)].map(m => m[1]);

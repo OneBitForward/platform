@@ -137,6 +137,49 @@ describe('validator rules', () => {
     assert.deepEqual(FONT_HOSTS.slice(0, 2), ['fonts.googleapis.com', 'fonts.gstatic.com']);
   });
 
+  it('sees @font-face through an escaped or upper-case at-rule name', () => {
+    const css = [
+      String.raw`@font-\66 ace { src: url(https://cdn.example/a.woff2) }`,
+      String.raw`@\66ont-face { src: url(https://cdn.example/a.woff2) }`,
+      String.raw`@\000066ont-face { src: url(https://cdn.example/a.woff2) }`,
+      '@FONT-FACE { src: url(https://cdn.example/a.woff2) }',
+      '@font-\\66\nace { src: url(https://cdn.example/a.woff2) }',
+      '@font-\\66\r\nace { src: url(https://cdn.example/a.woff2) }',
+      '@font-\\66\tace { src: url(//cdn.example/a.woff2) }',
+      String.raw`@\66\6f\6e\74-\66\61\63\65 { src: url(https://cdn.example/a.woff2) }`,
+      String.raw`@media screen { @font-\66 ace { src: url(https://cdn.example/a.woff2) } }`,
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css').map(r => r.replace(/^\d+:/, '')), ['remote-font'], `${i}: ${JSON.stringify(text)}`));
+    assert.deepEqual(rulesOf('<style>@font-\\66 ace { src: url(https://cdn.example/a.woff2) }</style>', 'x.html'), ['1:remote-font']);
+    // A hex escape consumes exactly one whitespace, so "\66  ace" is "f ace", not font-face.
+    assert.equal(decodeCssEscapes('@font-\\66  ace'), '@font-f ace');
+    assert.deepEqual(rulesOf(String.raw`@font-\66  ace { src: url(https://cdn.example/a.woff2) }`, 'x.css'), []);
+    assert.deepEqual(rulesOf(String.raw`@font-\66 ace { src: url(fonts/a.woff2) }`, 'x.css'), []);
+    // Linear on 1 MB: many escaped at-rules, and one huge escaped prelude.
+    for (const text of [String.raw`@font-\66 ace{src:url(fonts/a.woff2)}`.repeat(1024 * 1024 / 40), `@${'\\66 '.repeat(1024 * 1024 / 4)}{src:url(fonts/a.woff2)}`]) {
+      const started = performance.now();
+      validateSource(text, 'x.css', rules);
+      assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`);
+    }
+  });
+
+  it('reads percent-encoded host names as UTF-8, as a URL parser does', () => {
+    assert.equal(urlHost('https://fonts%E3%80%82googleapis.com/css'), 'fonts.googleapis.com');
+    assert.equal(urlHost('https://fonts.goo%C2%ADgleapis.com/css'), 'fonts.googleapis.com');
+    assert.equal(urlHost('https://fonts%EF%BC%8Egoogleapis%2Ecom/'), 'fonts.googleapis.com');
+    assert.equal(urlHost('https://%66onts.googleapis.com/'), 'fonts.googleapis.com');
+    assert.equal(fontService('//fonts%E3%80%82gstatic.com/s/inter.woff2'), 'fonts.gstatic.com');
+    // Broken UTF-8 becomes U+FFFD (non-fatal), never a throw and never a match.
+    assert.equal(fontService('https://fonts%E3%80googleapis.com/'), undefined);
+    assert.doesNotThrow(() => urlHost('https://%FF%FE%FD.test/'));
+    assert.deepEqual(rulesOf('@import "https://fonts%E3%80%82googleapis.com/css2?family=Inter";', 'x.css'), ['1:remote-font']);
+    assert.deepEqual(rulesOf('<link rel="stylesheet" href="https://fonts.goo%C2%ADgleapis.com/css">', 'x.html'), ['1:remote-font']);
+    const started = performance.now();
+    for (let i = 0; i < 2000; i += 1) urlHost(`https://${'%E3%80%82'.repeat(28)}x/`);
+    urlHost(`https://${'%41'.repeat(1024 * 1024 / 3)}/`);
+    assert.ok(performance.now() - started < 1000);
+  });
+
   it('sees remote fonts through CSS escapes, HTML character references and backslashes used as slashes', () => {
     const css = [
       String.raw`@font-face { s\72 c: url(https://cdn.test/x.woff2); }`,

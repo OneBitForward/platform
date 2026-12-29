@@ -138,8 +138,8 @@ function table(tables, tag) {
   return t;
 }
 
-/** Map a code point to a glyph id with the cmap table (format 4 or 12, Windows Unicode). */
-export function glyphMapper(cmap) {
+/** The Unicode cmap subtable the readers use: format 12 if there is one, else format 4 (platform 3 or 0). */
+function unicodeSubtable(cmap) {
   const count = cmap.readUInt16BE(2);
   const subtables = [];
   for (let i = 0; i < count; i += 1) {
@@ -151,6 +151,12 @@ export function glyphMapper(cmap) {
   const pick = subtables.find(s => s.format === 12 && (s.platform === 3 || s.platform === 0))
     ?? subtables.find(s => s.format === 4 && (s.platform === 3 || s.platform === 0));
   if (!pick) return fail('no Unicode cmap subtable (format 4 or 12)');
+  return pick;
+}
+
+/** Map a code point to a glyph id with the cmap table (format 4 or 12, Windows Unicode). */
+export function glyphMapper(cmap) {
+  const pick = unicodeSubtable(cmap);
   const o = pick.offset;
   if (pick.format === 12) {
     const groups = cmap.readUInt32BE(o + 12);
@@ -214,29 +220,51 @@ export const codepointsSha256 = list => createHash('sha256').update(list.map(c =
 /** Every code point the cmap maps to a glyph, ascending (the same Unicode subtable glyphMapper reads). */
 export function codepoints(cmap) {
   return guarded(() => {
-    const glyphOf = glyphMapper(cmap);
-    const count = cmap.readUInt16BE(2);
+    const { format, offset: o } = unicodeSubtable(cmap);
+    // Spans of [start, end, glyph(code)], in file order. The specification
+    // requires ascending, non-overlapping groups and segments; anything else is
+    // refused, and the total width is capped before any code point is visited.
     const spans = [];
-    for (let i = 0; i < count; i += 1) {
-      const offset = cmap.readUInt32BE(8 + i * 8);
-      const platform = cmap.readUInt16BE(4 + i * 8);
-      if (platform !== 3 && platform !== 0) continue;
-      const format = cmap.readUInt16BE(offset);
-      if (format === 12) {
-        for (let g = 0; g < cmap.readUInt32BE(offset + 12); g += 1) spans.push([cmap.readUInt32BE(offset + 16 + g * 12), cmap.readUInt32BE(offset + 20 + g * 12)]);
-      } else if (format === 4) {
-        const segX2 = cmap.readUInt16BE(offset + 6);
-        for (let s = 0; s < segX2; s += 2) spans.push([cmap.readUInt16BE(offset + 14 + segX2 + 2 + s), cmap.readUInt16BE(offset + 14 + s)]);
+    if (format === 12) {
+      const groups = cmap.readUInt32BE(o + 12);
+      if (groups > MAX_CODEPOINTS) fail('too many cmap groups');
+      for (let g = 0; g < groups; g += 1) {
+        const at = o + 16 + g * 12;
+        const start = cmap.readUInt32BE(at);
+        const first = cmap.readUInt32BE(at + 8);
+        spans.push([start, cmap.readUInt32BE(at + 4), code => first + code - start]);
+      }
+    } else {
+      const segX2 = cmap.readUInt16BE(o + 6);
+      const ends = o + 14;
+      const starts = ends + segX2 + 2;
+      const deltas = starts + segX2;
+      const ranges = deltas + segX2;
+      for (let s = 0; s < segX2; s += 2) {
+        const start = cmap.readUInt16BE(starts + s);
+        const delta = cmap.readInt16BE(deltas + s);
+        const range = cmap.readUInt16BE(ranges + s);
+        const at = ranges + s + range;
+        spans.push([start, cmap.readUInt16BE(ends + s), range === 0
+          ? code => (code + delta) & 0xffff
+          : code => { const glyph = cmap.readUInt16BE(at + (code - start) * 2); return glyph === 0 ? 0 : (glyph + delta) & 0xffff; }]);
       }
     }
-    const found = new Set();
+    let last = -1;
+    let total = 0;
     for (const [start, end] of spans) {
       if (end < start || end > 0x10ffff) fail('bad cmap range');
+      if (start <= last) fail('cmap ranges overlap or are out of order');
       if (end - start > MAX_CODEPOINTS) fail('cmap range too large');
-      for (let code = start; code <= end; code += 1) if (code !== 0xffff && glyphOf(code)) found.add(code);
-      if (found.size > MAX_CODEPOINTS) fail('too many code points');
+      total += end - start + 1;
+      if (total > MAX_CODEPOINTS) fail('too many code points');
+      last = end;
     }
-    return [...found].sort((a, b) => a - b);
+    const found = [];
+    for (const [start, end, glyphOf] of spans) {
+      for (let code = start; code <= end; code += 1) if (code !== 0xffff && glyphOf(code)) found.push(code);
+    }
+    return found;
   });
 }
 

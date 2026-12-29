@@ -256,6 +256,38 @@ describe('build command', () => {
     assert.deepEqual(extraFiles(new Map(), join(root, 'no-such-folder')), []);
   });
 
+  it('refuses a font whose recorded --unicodes argument or subset differs from the manifest', () => {
+    const edits = [
+      ['manifest range changed', (m, src) => { m.fonts.subsets[1].unicodeRange = m.fonts.subsets[1].unicodeRange.replace('U+A720-A7FF', 'U+A720-A7FE'); }],
+      ['recorded range changed', (m, src) => { const a = src.families[0].files[0].arguments; a[a.findIndex(x => x.startsWith('--unicodes='))] = '--unicodes=U+0000-00FF'; }],
+      ['two --unicodes', (m, src) => { src.families[0].files[0].arguments.push('--unicodes=U+0000-10FFFF'); }],
+      ['no --unicodes', (m, src) => { src.families[0].files[0].arguments = src.families[0].files[0].arguments.filter(x => !x.startsWith('--unicodes=')); }],
+      ['no arguments', (m, src) => { delete src.families[2].files[3].arguments; }],
+      ['subset name swapped', (m, src) => { src.families[1].files[0].subset = 'latin-ext'; }],
+    ];
+    for (const [label, edit] of edits) {
+      const root = copyPackage();
+      const m = JSON.parse(readFileSync(join(root, 'components.manifest.json'), 'utf8'));
+      const src = JSON.parse(readFileSync(join(root, 'fonts/SOURCES.json'), 'utf8'));
+      edit(m, src);
+      writeFileSync(join(root, 'components.manifest.json'), JSON.stringify(m));
+      writeFileSync(join(root, 'fonts/SOURCES.json'), JSON.stringify(src));
+      assert.throws(() => build(root), /was not made with the latin(-ext)? unicode-range in components\.manifest\.json .*Re-run scripts\/fonts-prepare\.mjs/, label);
+    }
+  });
+
+  it('accepts only the manifest\'s strict unicode-range form in a fonts stylesheet, and the generated CSS passes', () => {
+    const shipped = new Map([['dist/fonts/a.woff2', Buffer.from('x')]]);
+    const face = range => `@font-face {\n  font-family: "A";\n  src: url("fonts/a.woff2") format("woff2");\n  unicode-range: ${range};\n}\n`;
+    for (const ok of ['U+0000-00FF', 'U+0000-00FF, U+0131, U+10FFFF', manifest.fonts.subsets[0].unicodeRange, manifest.fonts.subsets[1].unicodeRange]) {
+      assert.doesNotThrow(() => assertFontFaceOnly('dist/fonts.css', face(ok), shipped), ok);
+    }
+    for (const bad of ['u+0000-00ff', 'U+00??', 'U+0-FF', 'U+0000-00FF,U+0131', 'U+0000-00FF,  U+0131', 'U+0000-00ff', 'U+1234567', 'U+0000-00FF url(x)']) {
+      assert.throws(() => assertFontFaceOnly('dist/fonts.css', face(bad), shipped), /unexpected value for unicode-range/, bad);
+    }
+    for (const [path, css] of [...outputs].filter(([p]) => isFontsCss(p))) assert.doesNotThrow(() => assertFontFaceOnly(path, css, outputs), path);
+  });
+
   it('refuses a font file that does not match fonts/SOURCES.json', () => {
     const root = copyPackage();
     const font = readFileSync(join(root, 'fonts/fraunces-italic-latin-ext.woff2'));
@@ -859,10 +891,21 @@ describe('bundled fonts', () => {
     assert.doesNotThrow(() => assertCspSafe(outs('.a { mask: var(--ob-mask-check, url("masks/check.svg")); }')));
     for (const css of ['.a { mask: URL(//evil.com/x.svg) }', '.a { mask: uRl("masks/check.svg") }', '.a { mask: url("masks/check.svg"), Url(https://evil.example/a) }',
       '.a { mask: u\\72l(//evil.com/x) }', '.a { mask: \\75rl(x) }', '.a { content: "\\2014" }', '.a { mask: url("masks/missing.svg") }', '.a { mask: url(masks/check.svg) }',
-      '@IMPORT "x.css";', '.a { background: Image-Set("a.png" 1x) }', '.a { mask: url("https://evil.example/masks/check.svg") }']) {
+      '@IMPORT "x.css";', '.a { background: Image-Set("a.png" 1x) }', '.a { mask: url("https://evil.example/masks/check.svg") }',
+      '.a { background: image("a.png") }', '.a { background: IMAGE("https://evil.example/a.png") }', '.a { mask: src("https://evil.example/a") }', '.a { mask: SRC(x) }', '.a { mask: Src( "x" ) }',
+      '@font-face { font-family: "X"; src: local("X"); }', '@FONT-FACE { font-family: "X" }', '@layer x { @Font-Face { font-family: "X" } }']) {
       assert.throws(() => assertCspSafe(outs(css)), /components\.css/, css);
     }
     assert.throws(() => assertPlainCss('dist/x.css', '.a{mask:url("masks/check.svg")}'), /not a shipped mask file/);
+    assert.throws(() => assertPlainCss('dist/x.css', '.a{background:image("a.png")}'), /uses src\(\) or image\(\)/);
+    assert.throws(() => assertPlainCss('dist/x.css', '@font-face{font-family:"X"}'), /declares @font-face/);
+    // Longer names that only end in image or src are not loading functions.
+    assert.doesNotThrow(() => assertPlainCss('dist/x.css', '.a{border-image:none;mask-image:none;--my-src:1;list-style-image:none}'));
+    for (const css of ['image('.repeat((1024 * 1024) / 6), `.a{${'x-src'.repeat((1024 * 1024) / 5)}(`]) {
+      const started = performance.now();
+      try { assertPlainCss('dist/x.css', css); } catch { /* refused or accepted, quickly */ }
+      assert.ok(performance.now() - started < 1000);
+    }
     const MB1 = 1024 * 1024;
     for (const css of ['url('.repeat(MB1 / 4), 'URL("masks/'.repeat(MB1 / 11), `url("${'a'.repeat(MB1)}`]) {
       const started = performance.now();
