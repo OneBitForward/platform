@@ -7,13 +7,14 @@
 //   node scripts/build.mjs --check   exit 1 if any generated file differs
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatRatio } from '../lib/color.mjs';
 import { accentSummary, contrastReport } from '../lib/contrast.mjs';
 import { cssValue, DERIVED_TOKENS, formatValue, loadTokens, MODES, PREFIX, readTokenFiles, resolveToken } from '../lib/tokens.mjs';
 import { THEME_INIT_SCRIPT, THEME_STORAGE_KEY, THEME_SWITCH_SCRIPT } from '../theme.mjs';
+import { fallbackOverrides, fontMetrics, unicodeRanges } from './font-metrics.mjs';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LAYERS = '@layer reset, tokens, base, components, utilities, product;';
@@ -33,13 +34,169 @@ export function loadSources(root = PACKAGE_DIR) {
   const manifest = JSON.parse(read(root, 'components.manifest.json'));
   const css = Object.fromEntries(SOURCES.map(name => [name, read(root, `src/${name}.css`).trim()]));
   const { version } = JSON.parse(read(root, 'package.json'));
+  // Checked once, before any output is built: the version is written into every generated header.
+  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) throw new Error(`package.json: bad version ${JSON.stringify(version)}`);
   const baseline = JSON.parse(read(root, 'api-baseline.json'));
   const masks = readdirSync(join(root, 'src/masks')).filter(name => name.endsWith('.svg')).sort().map(name => [name, read(root, `src/masks/${name}`)]);
   return {
-    model, manifest, css, version, baseline, masks,
+    model, manifest, css, version, baseline, masks, fonts: loadFonts(root, manifest),
     validator: read(root, 'validate.mjs'), copy: read(root, 'src/copy.js'),
     icons: read(root, 'src/icons.svg').trim(), samples: read(root, 'src/gallery/samples.html').trim(),
   };
+}
+
+// ---------- Fonts ----------
+
+// Names the manifest may use. Strict, because they end up in CSS and in paths.
+export const FONT_FILE = /^fonts\/[a-z0-9]+(?:-[a-z0-9]+)*\.woff2$/;
+const LICENCE_FILE = /^fonts\/OFL-[A-Za-z]+\.txt$/;
+const FAMILY_NAME = /^[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*$/;
+const LOCAL_NAME = /^[A-Za-z][A-Za-z0-9]*(?:[ -][A-Za-z0-9]+)*$/;
+const WEIGHT_RANGE = /^[1-9]00 [1-9]00$/;
+const FONT_VERSION = /^\d{1,4}(?:\.\d{1,4}){0,3}$/;
+const TOKEN_NAME = /^--ob-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const CHARACTER_NAME = /^[a-z]{1,20}$/;
+const SUBSET_NAME = /^[a-z]{1,20}(?:-[a-z]{1,20})?$/;
+// Text that is written into generated CSS comments, HTML or Markdown: an allowlist, never escaped.
+// No "*", "/", "<", ">", backtick, quote, "|", "[", "]", "{", "}", "@", ";" or backslash.
+export const SAFE_TEXT = /^[A-Za-z0-9 ,.()-]{1,200}$/;
+// Markdown-only prose (the guide): additionally "/" and ":" for paths such as dist/fonts/.
+export const SAFE_PROSE = /^[A-Za-z0-9 ,.()\/:-]{1,400}$/;
+const sha256Hex = data => createHash('sha256').update(data).digest('hex');
+
+function checkFontManifest(fonts) {
+  const bad = what => { throw new Error(`components.manifest.json fonts: ${what}`); };
+  const text = (value, pattern, what) => { if (typeof value !== 'string' || !pattern.test(value)) bad(`bad ${what} ${JSON.stringify(value)}`); };
+  const names = new Set();
+  text(fonts.description, SAFE_PROSE, 'description');
+  // Subsets: strict unicode-range text, and no code point in two subsets, so a
+  // page in one subset never downloads the files of another.
+  const subsets = new Set();
+  const claimed = [];
+  for (const subset of fonts.subsets) {
+    text(subset.name, SUBSET_NAME, 'subset name');
+    text(subset.use, SAFE_TEXT, 'subset use');
+    if (subsets.has(subset.name)) bad(`bad subset name ${subset.name}, declared twice`);
+    subsets.add(subset.name);
+    let ranges;
+    try {
+      ranges = unicodeRanges(subset.unicodeRange);
+    } catch (cause) {
+      bad(`bad unicode-range of subset ${subset.name}: ${cause.message}`);
+    }
+    for (const [start, end] of ranges) {
+      if (claimed.some(([s, e]) => start <= e && end >= s)) bad(`bad subset ${subset.name} overlaps another subset at U+${start.toString(16).toUpperCase()}`);
+    }
+    claimed.push(...ranges);
+  }
+  if (!subsets.size) bad('bad subsets: no subsets');
+  for (const f of fonts.families) {
+    text(f.family, FAMILY_NAME, 'family name');
+    text(f.fallback.family, FAMILY_NAME, 'family name');
+    text(f.version, FONT_VERSION, 'version');
+    text(f.fallback.metrics, FAMILY_NAME, 'fallback metrics name');
+    text(f.use, SAFE_TEXT, 'use');
+    text(f.token, TOKEN_NAME, 'token');
+    text(f.licence, LICENCE_FILE, 'licence file');
+    for (const face of f.faces) {
+      text(face.file, FONT_FILE, 'font file');
+      if (!['normal', 'italic'].includes(face.style)) bad(`bad face style ${JSON.stringify(face.style)}`);
+      text(face.weight, WEIGHT_RANGE, 'face weight');
+      if (!subsets.has(face.subset)) bad(`bad face subset ${JSON.stringify(face.subset)} in ${face.file}`);
+    }
+    // Every style of a family comes in every subset, once, with one weight range.
+    for (const style of new Set(f.faces.map(face => face.style))) {
+      const of = f.faces.filter(face => face.style === style);
+      if (of.length !== subsets.size || new Set(of.map(face => face.subset)).size !== subsets.size) bad(`${f.family} ${style} needs exactly one file per subset`);
+      if (new Set(of.map(face => face.weight)).size !== 1) bad(`${f.family} ${style} files need the same weight range`);
+    }
+    if (!f.faces.some(face => face.style === 'normal')) bad(`${f.family} has no normal face`);
+    if (f.preload !== null && !f.faces.some(face => face.file === f.preload)) bad(`${f.family} preloads a file it does not declare`);
+    for (const local of [...f.fallback.regular, ...f.fallback.bold]) text(local, LOCAL_NAME, 'local font name');
+    names.add(f.family);
+  }
+  for (const sheet of fonts.stylesheets) {
+    text(sheet.file, /^fonts(?:-[a-z]+)?\.css$/, 'stylesheet name');
+    text(sheet.use, SAFE_TEXT, 'use');
+    for (const c of sheet.characters) text(c, CHARACTER_NAME, 'character');
+    for (const family of sheet.families) if (!names.has(family)) bad(`${sheet.file} names unknown family ${family}`);
+  }
+}
+
+/** Read a file that must be a regular file: a symbolic link (or anything else) is refused. */
+function readRegular(root, path) {
+  const full = join(root, path);
+  if (!lstatSync(full).isFile()) throw new Error(`${path} must be a regular file, not a symbolic link or a folder.`);
+  return readFileSync(full);
+}
+
+/**
+ * The shipped font files (as Buffers), their licences, and the metrics for the
+ * fallback faces. Every font file must be listed in fonts/SOURCES.json with
+ * the same sha256, so a changed or unrecorded file fails the build.
+ */
+export function loadFonts(root, manifest) {
+  const fonts = manifest.fonts;
+  checkFontManifest(fonts);
+  const sources = JSON.parse(readRegular(root, 'fonts/SOURCES.json').toString('utf8'));
+  const fallbacks = JSON.parse(readRegular(root, 'fonts/fallbacks.json').toString('utf8'));
+  const recorded = new Map(sources.families.flatMap(f => f.files.map(file => [`fonts/${file.file}`, file.sha256Shipped])));
+  // Each file must have been made with its manifest subset: the recorded subset
+  // name and the one --unicodes argument must match the manifest's unicode-range.
+  const entries = new Map(sources.families.flatMap(f => f.files.map(file => [`fonts/${file.file}`, file])));
+  for (const face of fonts.families.flatMap(f => f.faces)) {
+    const entry = entries.get(face.file);
+    const range = fonts.subsets.find(x => x.name === face.subset).unicodeRange;
+    const unicodes = Array.isArray(entry?.arguments) ? entry.arguments.filter(a => typeof a === 'string' && a.startsWith('--unicodes=')) : [];
+    if (entry?.subset !== face.subset || unicodes.length !== 1 || unicodes[0] !== `--unicodes=${range.replace(/\s+/g, '')}`) {
+      throw new Error(`${face.file} was not made with the ${face.subset} unicode-range in components.manifest.json (see its --unicodes argument in fonts/SOURCES.json). Re-run scripts/fonts-prepare.mjs.`);
+    }
+  }
+  const licenceHashes = new Map(sources.families.map(f => [`fonts/${f.licence.file}`, f.licence.sha256]));
+  const files = [];
+  const metrics = new Map();
+  for (const family of fonts.families) {
+    for (const face of family.faces) {
+      const data = readRegular(root, face.file);
+      if (recorded.get(face.file) !== sha256Hex(data)) throw new Error(`${face.file} does not match its sha256 in fonts/SOURCES.json. Record where it came from before shipping it.`);
+      files.push([face.file, data]);
+    }
+    // Vertical metrics come from the normal face of the first subset (latin).
+    const first = family.faces.find(face => face.style === 'normal' && face.subset === fonts.subsets[0].name);
+    const regular = files.find(([name]) => name === first.file)[1];
+    const web = { ...fontMetrics(regular), averageAdvance: fallbacks.web[family.family]?.averageAdvance };
+    const local = fallbacks.fonts[family.fallback.metrics];
+    if (!local) throw new Error(`fonts/fallbacks.json has no metrics for ${family.fallback.metrics}`);
+    metrics.set(family.family, fallbackOverrides(web, local));
+  }
+  const licences = fonts.families.map(f => {
+    const data = readRegular(root, f.licence);
+    if (licenceHashes.get(f.licence) !== sha256Hex(data)) throw new Error(`${f.licence} does not match its licence sha256 in fonts/SOURCES.json.`);
+    return [f.licence, data.toString('utf8')];
+  });
+  return { files, licences, metrics };
+}
+
+const fontFace = lines => `@font-face {\n${indent(lines.filter(Boolean).join('\n'))}\n}`;
+
+/** One fonts stylesheet: the web font faces and a metric-matched local fallback per family. */
+export function buildFontsCss({ manifest, fonts, version }, sheet) {
+  const families = sheet.families.map(name => manifest.fonts.families.find(f => f.family === name));
+  const credits = families.map(f => `${f.family} ${f.version} (${f.licence})`).join(', ');
+  const parts = [header(version), `/* ${sheet.use} ${credits}: SIL Open Font License 1.1. Keep fonts/ next to this file. */`];
+  for (const f of families) {
+    for (const face of f.faces) {
+      const range = manifest.fonts.subsets.find(s => s.name === face.subset).unicodeRange;
+      parts.push(fontFace([`font-family: "${f.family}";`, `src: url("${face.file}") format("woff2");`, `font-weight: ${face.weight};`, `font-style: ${face.style};`, 'font-display: swap;', `unicode-range: ${range};`]));
+    }
+    const o = fonts.metrics.get(f.family);
+    const overrides = [`size-adjust: ${o.sizeAdjust};`, `ascent-override: ${o.ascentOverride};`, `descent-override: ${o.descentOverride};`, `line-gap-override: ${o.lineGapOverride};`];
+    parts.push(`/* ${f.fallback.family}: a local ${f.fallback.metrics}-like font scaled to the metrics of ${f.family}, shown until ${f.family} loads. */`);
+    for (const [weight, locals] of [['100 599', f.fallback.regular], ['600 900', f.fallback.bold]]) {
+      parts.push(fontFace([`font-family: "${f.fallback.family}";`, `src: ${locals.map(l => `local("${l}")`).join(', ')};`, `font-weight: ${weight};`, ...overrides]));
+    }
+  }
+  return `${parts.join('\n\n')}\n`;
 }
 
 // ---------- CSP safety ----------
@@ -55,11 +212,153 @@ export function cssHasDataUrl(text) {
   return DATA_URL.test(css) || (/image-set\(|@import/i.test(css) && QUOTED_DATA.test(css));
 }
 
-/** Throw when a shipped stylesheet uses a data: URL (a strict CSP blocks them) or a mask file is not plain shapes. */
+// The exact grammar of a fonts stylesheet, per descriptor. Strict by construction:
+// lowercase function names, and "(" only inside the two src item forms.
+const SRC_URL = /^url\("(fonts\/[a-z0-9]+(?:-[a-z0-9]+)*\.woff2)"\) format\("woff2"\)$/;
+const SRC_LOCAL = /^local\("[A-Za-z][A-Za-z0-9]*(?:[ -][A-Za-z0-9]+)*"\)$/;
+const PERCENT = /^\d{1,3}\.\d{2}%$/;
+// The manifest's strict form only: upper-case hex, four to six digits, no wildcards, ", " between items.
+const RANGE = 'U\\+[0-9A-F]{4,6}(?:-[0-9A-F]{4,6})?';
+const FONT_DESCRIPTORS = new Map([
+  ['font-family', /^"[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*"$/],
+  ['font-weight', /^[1-9][0-9]{2}(?: [1-9][0-9]{2})?$/],
+  ['font-style', /^(?:normal|italic)$/],
+  ['font-display', /^swap$/],
+  ['size-adjust', PERCENT],
+  ['ascent-override', PERCENT],
+  ['descent-override', PERCENT],
+  ['line-gap-override', PERCENT],
+  ['unicode-range', new RegExp(`^${RANGE}(?:, ${RANGE}){0,200}$`)],
+]);
+
+/** The font files an src value names, or null when it is not a list of exact url() and local() items. */
+export function srcFiles(value) {
+  const files = [];
+  for (const item of value.split(',')) {
+    const url = SRC_URL.exec(item.trim());
+    if (url) files.push(url[1]);
+    else if (!SRC_LOCAL.test(item.trim())) return null;
+  }
+  return files;
+}
+
+/**
+ * Remove CSS comments in one pass, as a browser reads them: "/*" inside a
+ * string is not a comment. An unterminated comment or string is an error.
+ */
+export function stripCssComments(css) {
+  let out = '';
+  let last = 0;
+  let quote = null;
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = null;
+      else if (ch === '\n' || ch === '\r' || ch === '\f') throw new Error('unterminated string');
+    } else if (ch === '\\') {
+      i += 1; // an escaped character outside a string (\" is not a string start)
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      if (end === -1) throw new Error('unterminated comment');
+      out += `${css.slice(last, i)} `;
+      last = end + 2;
+      i = end + 1;
+    }
+  }
+  if (quote) throw new Error('unterminated string');
+  return out + css.slice(last);
+}
+
+const MASK_URL = /url\("(masks\/[a-z0-9]+(?:-[a-z0-9]+)*\.svg)"\)/g;
+
+/**
+ * The other shipped stylesheets: no backslash at all (so no CSS escape can
+ * spell url( or data: another way), no @import or image-set(), and every
+ * url( in any letter case is exactly url("masks/<file>.svg") naming a
+ * shipped mask.
+ */
+// src( or image( as a function, in any letter case (not part of a longer name such as image-set or border-image).
+const LOADING_FUNCTION = /(?<![\w-])(?:src|image)\(/i;
+
+export function assertPlainCss(path, css, outputs = new Map()) {
+  const lower = css.toLowerCase();
+  if (css.includes('\\')) throw new Error(`${path} contains a backslash. Shipped CSS uses no escapes.`);
+  if (lower.includes('@import') || lower.includes('image-set(')) throw new Error(`${path} uses @import or image-set(). Shipped CSS loads only the mask files.`);
+  // Other ways to load a resource, and font faces, which belong only in the fonts stylesheets.
+  if (LOADING_FUNCTION.test(css)) throw new Error(`${path} uses src() or image(). Shipped CSS loads only the mask files.`);
+  if (lower.includes('@font-face')) throw new Error(`${path} declares @font-face. Font faces belong only in the fonts stylesheets.`);
+  let count = 0;
+  for (let i = lower.indexOf('url('); i !== -1; i = lower.indexOf('url(', i + 4)) count += 1;
+  const urls = [...css.matchAll(MASK_URL)].map(m => m[1]);
+  if (urls.length !== count) throw new Error(`${path} has a url() that is not url("masks/<file>.svg").`);
+  for (const url of urls) if (!outputs.has(`dist/${url}`)) throw new Error(`${path} points at ${url}, which is not a shipped mask file.`);
+}
+
+/**
+ * Throw unless a fonts stylesheet is, after its comments, only @font-face
+ * blocks whose declarations use the fixed font-face properties and plain
+ * values. Any @import, other at-rule, selector or escape fails the build.
+ */
+export function assertFontFaceOnly(path, css, shipped = null) {
+  const fail = why => { throw new Error(`${path}: ${why}. A fonts stylesheet may hold only @font-face blocks.`); };
+  let body;
+  try {
+    body = stripCssComments(css);
+  } catch (cause) {
+    fail(cause.message);
+  }
+  const space = ch => ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r' || ch === '\f';
+  let i = 0;
+  for (;;) {
+    while (i < body.length && space(body[i])) i += 1;
+    if (i >= body.length) return;
+    if (!body.startsWith('@font-face', i)) fail(`unexpected ${JSON.stringify(body.slice(i, i + 40))}`);
+    i += '@font-face'.length;
+    while (i < body.length && space(body[i])) i += 1;
+    if (body[i] !== '{') fail('@font-face without a block');
+    const end = body.indexOf('}', i);
+    if (end === -1) fail('unclosed @font-face block');
+    const block = body.slice(i + 1, end);
+    if (block.includes('{') || block.includes('@')) fail('nested block or at-rule inside @font-face');
+    const seen = new Set();
+    for (const piece of block.split(';')) {
+      if (!piece.trim()) continue;
+      const colon = piece.indexOf(':');
+      if (colon === -1) fail(`declaration without a value: ${JSON.stringify(piece.trim().slice(0, 40))}`);
+      const property = piece.slice(0, colon).trim();
+      const value = piece.slice(colon + 1).trim();
+      if (property === 'src') {
+        const files = value.length <= 2000 ? srcFiles(value) : null;
+        if (!files) fail('src must be a list of url("fonts/<file>.woff2") format("woff2") and local("<name>") items');
+        for (const file of files) if (shipped && !shipped.has(`dist/${file}`)) fail(`src points at ${file}, which is not a shipped font file`);
+      } else if (!FONT_DESCRIPTORS.has(property)) {
+        fail(`property ${JSON.stringify(property.slice(0, 40))} is not a font-face descriptor`);
+      } else if (!FONT_DESCRIPTORS.get(property).test(value)) {
+        fail(`unexpected value for ${property}`);
+      }
+      seen.add(property);
+    }
+    if (!seen.has('font-family') || !seen.has('src')) fail('@font-face needs font-family and src');
+    i = end + 1;
+  }
+}
+/** True for a fonts stylesheet: dist/fonts.css or dist/fonts-<name>.css. */
+export const isFontsCss = path => /^dist\/fonts(?:-[a-z]+)?\.css$/.test(path);
+
+/**
+ * Throw when a shipped stylesheet uses a data: URL (a strict CSP blocks them),
+ * a mask file is not plain shapes, or a fonts stylesheet points anywhere but a
+ * shipped file in fonts/ next to it.
+ */
 export function assertCspSafe(outputs) {
   for (const [path, content] of outputs) {
     if (path.endsWith('.css') && cssHasDataUrl(content)) throw new Error(`${path} uses a data: URL. Ship the image as a file in src/masks/ instead.`);
     if (path.startsWith('dist/masks/') && !SAFE_MASK.test(content)) throw new Error(`${path} is not a plain shape-only SVG.`);
+    if (isFontsCss(path)) assertFontFaceOnly(path, content, outputs);
+    else if (path.endsWith('.css')) assertPlainCss(path, content, outputs);
   }
   return outputs;
 }
@@ -166,7 +465,7 @@ export function publicNames({ model, manifest }) {
 
 /** The rules dist/validate.mjs checks against, so dist/ can be vendored alone. */
 // Files a vendored copy of dist/ treats as its own, with their content hashes.
-const VENDORED = ['validate.mjs', 'design-system.css', 'tokens.css', 'components.css', 'theme-init.js', 'theme-switch.js', 'copy.js', 'icons.svg'];
+const VENDORED = ['validate.mjs', 'design-system.css', 'tokens.css', 'components.css', 'theme-init.js', 'theme-switch.js', 'copy.js', 'icons.svg', 'fonts.css', 'fonts-inter.css', 'fonts-soft.css', 'fonts-editorial.css'];
 const hashOf = text => `sha256-${createHash('sha256').update(text).digest('base64')}`;
 
 export function buildValidateRules(sources, dist = new Map()) {
@@ -181,7 +480,7 @@ export function buildValidateRules(sources, dist = new Map()) {
     required: manifest.components.flatMap(c => c.required),
     attributes,
     deprecated: baseline.deprecated,
-    files: Object.fromEntries([...VENDORED, ...[...dist.keys()].filter(p => p.startsWith('dist/masks/')).map(p => p.slice(5))]
+    files: Object.fromEntries([...VENDORED, ...[...dist.keys()].filter(p => p.startsWith('dist/masks/') || (p.startsWith('dist/fonts/') && p.endsWith('.woff2'))).map(p => p.slice(5))]
       .filter(name => dist.has(`dist/${name}`)).map(name => [name, hashOf(dist.get(`dist/${name}`))])),
   }, null, 2)}\n`;
 }
@@ -223,6 +522,39 @@ function tokenTables(model) {
   return lines.join('\n');
 }
 
+/** The Fonts section of the agent guide: what ships, what to load per character, how to serve and preload it. */
+function fontsGuide(model, manifest) {
+  const fonts = manifest.fonts;
+  const out = [];
+  const p = (...text) => out.push(...text, '');
+  const sheetFor = c => fonts.stylesheets.find(s => s.characters.includes(c));
+  const preload = fonts.families.find(f => f.preload).preload;
+  p('## Fonts');
+  p(`${fonts.description} Each family is under the SIL Open Font License 1.1; its licence text (\`${fonts.families.map(f => f.licence).join('`, `')}\`) ships in \`dist/fonts/\` and must stay next to the files.`);
+  out.push('| Family | Used for | Files | Weights |', '| --- | --- | --- | --- |');
+  for (const f of fonts.families) out.push(`| ${f.family} ${f.version} | ${mdCell(f.use)} | ${f.faces.map(face => `\`${face.file}\` (${face.style}, ${face.subset})`).join(', ')} | ${f.faces[0].weight.replace(' ', '–')} |`);
+  out.push('');
+  out.push('| Subset | Covers | unicode-range |', '| --- | --- | --- |');
+  for (const s of fonts.subsets) out.push(`| \`${s.name}\` | ${mdCell(s.use)} | \`${s.unicodeRange}\` |`);
+  out.push('');
+  p(`Each face is declared once per subset with its \`unicode-range\`. The browser downloads a file only when text on the page has a character in its range: an English page loads only the \`${fonts.subsets[0].name}\` files, and a Romanian or Polish word on the page adds the matching \`${fonts.subsets[1].name}\` file. Characters in neither subset (Greek, Cyrillic, Vietnamese) use the fallback stack. Kerning between two characters from different files is not applied, as with every split web font.`);
+  p('Load the stylesheet for your character, and nothing else. A crisp product never downloads Fraunces. A browser downloads a face only when text on the page uses it, so the italic files cost nothing until you set italic text.');
+  out.push('| Character | Stylesheet | Families | Preload |', '| --- | --- | --- | --- |');
+  for (const c of model.characters) {
+    const sheet = sheetFor(c);
+    out.push(`| \`${c}\` | \`${sheet.file}\` | ${sheet.families.join(', ')} | \`${preload}\` |`);
+  }
+  const all = fonts.stylesheets.find(s => s.characters.length === 0);
+  out.push('');
+  p(`\`${all.file}\` declares every bundled family, for a page that shows several characters (such as the gallery).`);
+  p('```html\n<head>\n  <link rel="preload" href="/design-system/' + preload + '" as="font" type="font/woff2" crossorigin>\n  <link rel="stylesheet" href="/design-system/' + sheetFor('crisp').file + '">\n  <link rel="stylesheet" href="/design-system/design-system.css">\n</head>\n```');
+  p(`Preload exactly one file: \`${preload}\`, the face nearly every line of text uses. Keep \`crossorigin\` even on your own origin, because fonts are fetched in CORS mode and a preload without it is downloaded twice. Do not preload the italic or the heading faces; \`font-display: swap\` shows the fallback until they arrive.`);
+  p(`Serve \`.woff2\` as \`font/woff2\` with \`X-Content-Type-Options: nosniff\`, from the same origin as the page. Under \`default-src 'self'\` fonts need nothing more; with a narrower policy add \`font-src 'self'\`. The stylesheets point at \`fonts/<file>\` relative to themselves, so keep \`fonts/\` next to them; there are no \`data:\` URLs and no other origins. Long-lived caching is safe: a new font version comes with a new package version.`);
+  p(`Layout shift: each stylesheet also declares a metric-matched local fallback (${fonts.families.map(f => `\`${f.fallback.family}\` from ${f.fallback.metrics}`).join(', ')}) with \`size-adjust\` and \`ascent-override\`, \`descent-override\` and \`line-gap-override\` derived from the font files, and the font tokens list it straight after the web font. Text keeps nearly the same size and line breaks when the web font arrives. Without a fonts stylesheet the fallback names are unknown and the system fonts are used, so nothing breaks.`);
+  p('Never load fonts from another origin: no Google Fonts `<link>` or `@import`, no font CDN, no `https://` URL in `@font-face`. The validator reports these as `remote-font`.');
+  return out;
+}
+
 export function buildGuide({ model, manifest }) {
   const lines = [];
   const p = (...text) => lines.push(...text, '');
@@ -241,16 +573,22 @@ export function buildGuide({ model, manifest }) {
   p(`Characters: ${model.characters.map(c => `\`${c}\``).join(', ')} (default \`${model.defaults.character}\`). Accents: ${model.accents.map(a => `\`${a}\``).join(', ')} (default \`${model.defaults.accent}\`).`);
 
   p('## Loading the system');
-  p('```html\n<head>\n  <script src="/design-system/theme-init.js"></script>\n  <link rel="stylesheet" href="/design-system/design-system.css">\n  <script src="/design-system/copy.js" defer></script>\n  <script src="/design-system/theme-switch.js" defer></script>\n</head>\n<body>\n  <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->\n</body>\n```');
-  p('Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; it references only the mask files in `masks/`, relative to itself. `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.');
+  p('```html\n<head>\n  <script src="/design-system/theme-init.js"></script>\n  <link rel="preload" href="/design-system/' + manifest.fonts.families.find(f => f.preload).preload + '" as="font" type="font/woff2" crossorigin>\n  <link rel="stylesheet" href="/design-system/fonts-inter.css">\n  <link rel="stylesheet" href="/design-system/design-system.css">\n  <script src="/design-system/copy.js" defer></script>\n  <script src="/design-system/theme-switch.js" defer></script>\n</head>\n<body>\n  <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->\n</body>\n```');
+  p('Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; `design-system.css` references only the mask files in `masks/` and the fonts stylesheets only the font files in `fonts/`, relative to themselves. Pick the fonts stylesheet for your character (see Fonts below; `fonts-inter.css` is the crisp one). `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.');
 
   p('## How a CSP-strict host serves the files');
-  p("Everything works under `Content-Security-Policy: default-src 'self'`: no inline script, no inline style, no `data:` URL, no third-party request. Serve this layout from your own origin, keeping the folder structure, because the stylesheets find the masks by the relative URL `masks/<name>.svg`:");
-  const layout = ['/design-system/design-system.css   (or tokens.css + components.css, side by side)', '/design-system/theme-init.js       in <head>, before the stylesheet', '/design-system/theme-switch.js     only if you show the theme switch', '/design-system/copy.js             only if you show copy buttons or command blocks', '/design-system/icons.svg           paste once into <body>, or reference as /design-system/icons.svg#ob-icon-<name>', ...manifest.masks.map(mk => `/design-system/${mk.file}`.padEnd(35) + mk.use)];
+  p("Everything works under `Content-Security-Policy: default-src 'self'`: no inline script, no inline style, no `data:` URL, no third-party request. Serve this layout from your own origin, keeping the folder structure, because the stylesheets find the masks by the relative URL `masks/<name>.svg` and the fonts by `fonts/<file>`:");
+  const column = path => path.padEnd(35) + (path.length >= 35 ? ' ' : '');
+  const layout = ['/design-system/design-system.css   (or tokens.css + components.css, side by side)', '/design-system/theme-init.js       in <head>, before the stylesheet', '/design-system/theme-switch.js     only if you show the theme switch', '/design-system/copy.js             only if you show copy buttons or command blocks', '/design-system/icons.svg           paste once into <body>, or reference as /design-system/icons.svg#ob-icon-<name>', ...manifest.masks.map(mk => `/design-system/${mk.file}`.padEnd(35) + mk.use),
+    ...manifest.fonts.stylesheets.map(sh => column(`/design-system/${sh.file}`) + (sh.characters.length ? `fonts for ${sh.characters.join(', ')}` : 'every bundled family')),
+    ...manifest.fonts.families.flatMap(f => f.faces.map(face => column(`/design-system/${face.file}`) + `${f.family}${face.style === 'italic' ? ' italic' : ''}, ${face.subset}`)),
+    ...manifest.fonts.families.map(f => column(`/design-system/${f.licence}`) + `${f.family} licence (ship it with the files)`)];
   p(['```text', ...layout, '```'].join('\n'));
-  p('Serve `.svg` as `image/svg+xml`, `.css` as `text/css` and `.js` as `text/javascript`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src \'self\'`, the scripts `script-src \'self\'` and the stylesheet `style-src \'self\'`.');
+  p('Serve `.svg` as `image/svg+xml`, `.css` as `text/css`, `.js` as `text/javascript` and `.woff2` as `font/woff2`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src \'self\'`, the scripts `script-src \'self\'`, the stylesheets `style-src \'self\'` and the fonts `font-src \'self\'`.');
   p(`If you serve the masks somewhere else, repoint them in CSS with an absolute URL; these are the only \`--ob-*\` properties a product may set: ${manifest.masks.map(mk => '`' + mk.property + '`').join(', ')}.`);
   p('```css\n@layer product {\n  :root { --ob-mask-chevron: url("/static/ui/chevron.svg"); }\n}\n```');
+
+  lines.push(...fontsGuide(model, manifest));
 
   p('## Copy buttons and the theme switch');
   p('`copy.js` copies only from an element that opts in. The element named by `data-ob-copy-target` must carry `data-ob-copy-source`, be rendered (not `display: none`) and visible (where the browser supports `checkVisibility()`, not `visibility: hidden` or `opacity: 0`), hold text only (no child elements) and not be a `script`, `style`, `template`, `textarea` or `input`. Anything else is refused: the tooltip says "Copy is not available here" and nothing is selected. `command()` and the command block examples add the marker for you; add it yourself to a `<code>` you point a copy button at:');
@@ -298,8 +636,8 @@ export function buildGuide({ model, manifest }) {
 
   p('## What the validator checks');
   p('`validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.');
-  p('Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.');
-  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
+  p('Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, unknown `data-character`/`data-accent`/`data-theme` values, and fonts loaded from another origin (`remote-font`: an `https://` or `//` URL in `@font-face` `src`, an `@import` or `<link>` of a font service such as Google Fonts, Adobe Fonts or Bunny Fonts, and a `<link rel="preload" as="font">` of another origin, after undoing CSS escapes, HTML character references, `\\` used as `/` and characters a URL parser drops from host names; font services are matched by exact host name). Deprecated names give a warning.');
+  p('Not detected: for `remote-font`, fonts loaded by script (`new FontFace()`, a `<link>` added at run time); an `@import` or `<link>` of another origin that is not a known font service (that stylesheet may load fonts itself); a remote font URL in a custom property or built with `var()` (`src: var(--font-url)`); font URLs in script strings or framework configuration; a `<link>` href given as a JSX expression that is not a string literal; a font service that is not on the list, or a listed one reached through another host name (a CNAME, a redirect or an IDN look-alike beyond the case, full-width and ignored-character folding the validator does); and remote fonts in files the validator does not read, such as server templates. Colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
 
   p('## Never do this');
   for (const rule of manifest.neverDo) lines.push(`- ${rule.text}`);
@@ -359,6 +697,44 @@ function accentRows(model) {
 </tr>`).join('\n');
 }
 
+/** The bundled family a character token resolves to. Every character's typefaces must ship. */
+export function typefaceOf(model, manifest, character, role) {
+  const token = model.list.find(t => t.id === `character.${character}.font.${role}`);
+  const cssName = model.byPath.get(token.value.slice(1, -1)).cssName;
+  const bundled = manifest.fonts.families.find(f => f.token === cssName);
+  if (!bundled) throw new Error(`The ${character} character uses ${cssName} for ${role}, which no bundled font family provides.`);
+  return bundled.family;
+}
+
+const WEIGHTS = ['regular', 'medium', 'semibold', 'bold'];
+
+function typefacesHtml(model, manifest) {
+  const weight = name => model.list.find(t => t.id === `font.weight.${name}`).value;
+  const cards = model.characters.map(c => {
+    const display = typefaceOf(model, manifest, c, 'display');
+    const ui = typefaceOf(model, manifest, c, 'ui');
+    return `  <article class="demo-typeface" data-character="${c}" data-typeface-display="${escapeHtml(display)}">
+    <p class="demo-typeface__label"><code>${c}</code> Headings: ${escapeHtml(display)}. Text: ${escapeHtml(ui)}.</p>
+    <p class="demo-typeface__display">Calm tools for busy days</p>
+    <h3>Heading at the heading weight</h3>
+    <ul class="demo-typeface__weights">
+${WEIGHTS.map(w => `      <li class="demo-weight-${w}"><span>Aa Gg Rr 0123</span><code>${w} ${weight(w)}</code></li>`).join('\n')}
+    </ul>
+    <p class="demo-typeface__sample">Every product shares one calm foundation. The character changes shape and feel, never colour: <em>a quiet italic</em> for emphasis, <strong>a firm bold</strong> for what matters, and figures that line up in tables.</p>
+    <p class="demo-typeface__numbers"><span>Tabular</span><span class="demo-typeface__tabular">1,234.50</span><span class="demo-typeface__tabular">98,071.25</span></p>
+    <p class="demo-typeface__locale" lang="ro"><span class="demo-typeface__locale-label">Română</span><span class="demo-typeface__locale-heading">Știință și țară</span><span>Învățământ, oraș, mâine: ăâîșț ĂÂÎȘȚ</span></p>
+    <p class="demo-typeface__locale" lang="pl"><span class="demo-typeface__locale-label">Polski</span><span class="demo-typeface__locale-heading">Zażółć gęślą jaźń</span><span>Łódź, źródło, pięć: ąćęłńóśźż</span></p>
+  </article>`;
+  });
+  return `<section class="demo-section" id="foundation-typefaces" data-foundation="typefaces">
+  <h2>Typefaces</h2>
+  <p class="demo-lead">The real faces, self-hosted from dist/fonts/ and loaded by dist/fonts.css. Each card is fixed to one character, whatever the switches above say. The Romanian and Polish lines use the latin-ext files; the rest of the page needs only the latin files.</p>
+  <div class="demo-typefaces">
+${cards.join('\n')}
+  </div>
+</section>`;
+}
+
 function foundationsHtml(model, manifest) {
   const greys = model.list.filter(t => t.path[0] === 'color' && t.path[1] === 'grey');
   const theme = model.list.filter(t => t.scope.key === 'theme.light' && t.type === 'color');
@@ -396,11 +772,12 @@ ${indent(accentRows(model), '        ')}
 </section>
 <section class="demo-section" id="foundation-type" data-foundation="type">
   <h2>Type</h2>
-  <p class="demo-lead">Interface text uses Inter. Headings follow the character: Inter for crisp, Plus Jakarta Sans for soft, Fraunces for editorial.</p>
+  <p class="demo-lead">Interface text uses Inter. Headings follow the character: Inter for crisp, Plus Jakarta Sans for soft, Fraunces for editorial. All three are self-hosted.</p>
   <div class="demo-type">
 ${[...sizes].reverse().map(t => `    <div class="demo-type__row"><code>${short(t)}</code><span class="demo-type__sample demo-${short(t)}">One bit at a time</span></div>`).join('\n')}
   </div>
 </section>
+${typefacesHtml(model, manifest)}
 <section class="demo-section" id="foundation-space" data-foundation="space">
   <h2>Spacing, radius and elevation</h2>
   <p class="demo-lead">Spacing on a 4px grid. Radius and elevation follow the character; the samples below show the current one.</p>
@@ -458,7 +835,7 @@ ${model.accents.map(a => `      <label class="demo-swatches__option" data-accent
 
 export function buildGallery({ model, manifest, icons, samples }) {
   const toc = [
-    ['foundation-colour', 'Colour'], ['foundation-accents', 'Accents'], ['foundation-type', 'Type'], ['foundation-space', 'Space'], ['foundation-status', 'Status'], ['foundation-icons', 'Icons'],
+    ['foundation-colour', 'Colour'], ['foundation-accents', 'Accents'], ['foundation-type', 'Type'], ['foundation-typefaces', 'Typefaces'], ['foundation-space', 'Space'], ['foundation-status', 'Status'], ['foundation-icons', 'Icons'],
     ...manifest.components.map(c => [`component-${c.name}`, c.title]),
     ...manifest.root.assignments.map(a => [`sample-${a.id}`, a.product]),
   ];
@@ -483,6 +860,8 @@ ${indent(c.examples.map(e => exampleBlock(c, e)).join('\n'), '    ')}
 <script src="gallery.js"></script>
 <script src="../dist/copy.js" defer></script>
 <script src="../dist/theme-switch.js" defer></script>
+<link rel="preload" href="../dist/${manifest.fonts.families.find(f => f.preload).preload}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../dist/fonts.css">
 <link rel="stylesheet" href="../dist/design-system.css">
 <link rel="stylesheet" href="foundations.css">
 <link rel="stylesheet" href="gallery.css">
@@ -537,6 +916,9 @@ export function build(root = PACKAGE_DIR) {
     ['dist/theme-switch.js', `${THEME_SWITCH_SCRIPT}\n`],
     ['dist/copy.js', sources.copy],
     ...sources.masks.map(([name, svg]) => [`dist/masks/${name}`, svg]),
+    ...sources.fonts.files.map(([file, data]) => [`dist/${file}`, data]),
+    ...sources.fonts.licences.map(([file, text]) => [`dist/${file}`, text]),
+    ...sources.manifest.fonts.stylesheets.map(sheet => [`dist/${sheet.file}`, buildFontsCss(sources, sheet)]),
     ['demo/index.html', buildGallery(sources)],
     ['demo/foundations.css', foundationsCss(sources.model, version)],
   ]);
@@ -548,11 +930,20 @@ export function build(root = PACKAGE_DIR) {
 export function staleFiles(outputs, root = PACKAGE_DIR) {
   return [...outputs].filter(([path, content]) => {
     try {
-      return readFileSync(join(root, path), 'utf8') !== content;
+      // A symbolic link (or anything but a regular file) is a mismatch, even with the same content.
+      if (!lstatSync(join(root, path)).isFile()) return true;
+      // Font files are Buffers; everything else is text.
+      return Buffer.isBuffer(content) ? !readFileSync(join(root, path)).equals(content) : readFileSync(join(root, path), 'utf8') !== content;
     } catch {
       return true;
     }
   }).map(([path]) => path);
+}
+
+/** Files in the generated asset folders (dist/fonts/, dist/masks/) that the build does not produce. */
+export function extraFiles(outputs, root = PACKAGE_DIR) {
+  return ['dist/fonts', 'dist/masks'].flatMap(dir => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)).sort().map(name => `${dir}/${name}`) : []))
+    .filter(path => !outputs.has(path));
 }
 
 export function writeOutputs(outputs, root = PACKAGE_DIR) {
@@ -568,6 +959,11 @@ export function main(argv = [], { root = PACKAGE_DIR, log = console.log, error =
     const stale = staleFiles(outputs, root);
     if (stale.length) {
       error(`Design system output is stale. Run npm run design-system:build and commit:\n${stale.map(p => `  ${p}`).join('\n')}`);
+      return 1;
+    }
+    const extra = extraFiles(outputs, root);
+    if (extra.length) {
+      error(`Design system output has files the build does not produce. Remove them:\n${extra.map(p => `  ${p}`).join('\n')}`);
       return 1;
     }
     log('Design system output is up to date.');

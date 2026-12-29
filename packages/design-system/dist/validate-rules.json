@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "classes": [
     "ob-avatar",
     "ob-avatar--lg",
@@ -233,6 +233,7 @@
     "--ob-font-family-rounded",
     "--ob-font-family-sans",
     "--ob-font-family-serif",
+    "--ob-font-features-display",
     "--ob-font-size-2xl",
     "--ob-font-size-3xl",
     "--ob-font-size-4xl",
@@ -523,16 +524,30 @@
     "classes": {}
   },
   "files": {
-    "validate.mjs": "sha256-jqTLTxdCfynyyRb2+JmpEXMD3V1dv9bHMiZ37h+e/gs=",
-    "design-system.css": "sha256-uPK/p6ZZOTGNS5j1FGQvD/7UA/yq2GpNbZGIEvoFzmw=",
-    "tokens.css": "sha256-YpHxaILqR1wv+isjUuUP1MPicpVE2MS9p+teP+wTBSI=",
-    "components.css": "sha256-bb/BaoiDqCCZJptwZnqMUEMNonrPBOpEG7Zi/4EvEx0=",
+    "validate.mjs": "sha256-onk6MMXe5zZ9xMEM1IYsq6yBZPAfGsDogeXyVlfWaWo=",
+    "design-system.css": "sha256-yt4j2ocjmEzChOk4PQWRbNLKRad3V3PXYk0D1j5Tw1w=",
+    "tokens.css": "sha256-3sETN4YJJjznkkh3kq/ZlHxxJHhvZiCRdDcQ+jfEEQs=",
+    "components.css": "sha256-o99V4yjQjVum+IpVrrDWWg+deLJsyD91QEzaLQc83NQ=",
     "theme-init.js": "sha256-Gb/6bVLhdfh/9b37lHo5Vvx48YTjdo/5BA8X/8t7I7Y=",
     "theme-switch.js": "sha256-61lJwYq9L10/OgWb9jPRHijq0fbiWYa2Htvytgr85LI=",
     "copy.js": "sha256-UPq1p7Qy51sTIcVpKRiDvUUQAcUy7kYPxB92jGcIzyI=",
     "icons.svg": "sha256-a9swTAUs2Ajp1kmKkCh3QvxuxluvDwrZd5WYQVne+HM=",
+    "fonts.css": "sha256-tRl6vtHTMk3w5K6I75L6wREdeX2Wbr9+zZDQ26gEJgY=",
+    "fonts-inter.css": "sha256-X+OiHzIxAwXI5920P29fKgFk17JxMUvinkBiaiflBGQ=",
+    "fonts-soft.css": "sha256-Ut7UfebdKn+rq9Zgob7STa4v9MWFv1ySXfNJIuLWb8s=",
+    "fonts-editorial.css": "sha256-FZTUPw/DnSJBf7RIj+XXO/cpfMyxUdKBW1mWcFaiwAI=",
     "masks/check.svg": "sha256-YhUmWVKWYZRsLhc9/iDOtWjepmdQA3ipi/sVqUqRubM=",
     "masks/chevron.svg": "sha256-+/9fmRQf7FUM86ZGb4yzKWEKt7u7t2YhR9/njU/P70Q=",
-    "masks/separator.svg": "sha256-zyXqp2tVlhWiKfbHpk6pyehBa5K3ED6rVCkpKJ4JWi8="
+    "masks/separator.svg": "sha256-zyXqp2tVlhWiKfbHpk6pyehBa5K3ED6rVCkpKJ4JWi8=",
+    "fonts/inter-latin.woff2": "sha256-JCYpgqhptuFC6SqNRovI1WuGUgMEUE38GxuB/Pt8lzo=",
+    "fonts/inter-latin-ext.woff2": "sha256-rPOGdqEc367CfUmnRbAkENHG9fH3TFEEKVM8PAzgxd8=",
+    "fonts/inter-italic-latin.woff2": "sha256-+NXnISnbYiH+n87p173ukwJkZuDveFei9pq8wuXMxL0=",
+    "fonts/inter-italic-latin-ext.woff2": "sha256-M9CuBMdjtJF8dXhhXHE4GRF0nQphW5P8VLaNORBvn5g=",
+    "fonts/plus-jakarta-sans-latin.woff2": "sha256-sbTshSpDTzZVlW6oAxLAuETX/U417LfOm8Q4Z9+5BlA=",
+    "fonts/plus-jakarta-sans-latin-ext.woff2": "sha256-CVHRnyi+wSNl1oHdPmVDvkDwrAEPhhe+dEyFR/TZDpI=",
+    "fonts/fraunces-latin.woff2": "sha256-JgapCf4abDqgLqqXsN111Ik1ftYLIITR27vVocIPGRw=",
+    "fonts/fraunces-latin-ext.woff2": "sha256-PqV/1cqHggJGI9e2LINZqQSrKyCrSbIwCwJukBJKlII=",
+    "fonts/fraunces-italic-latin.woff2": "sha256-XlhQME2UUJNpyVLfvekAcOSARXizX7SR7bnkwE7f8s0=",
+    "fonts/fraunces-italic-latin-ext.woff2": "sha256-W10F+hytTGivMSkBm82BAjiSFNpsRXJFpxz+QV0/f3c="
   }
 }

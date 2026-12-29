@@ -9,7 +9,7 @@
 //   npm run design-system:gallery -- --csp   serve with the policy a strict host uses,
 //                                            exactly "default-src 'self'", to prove the
 //                                            system needs nothing more (masks, icons,
-//                                            copy.js and theme-switch.js included)
+//                                            copy.js, theme-switch.js and the fonts included)
 
 import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -26,6 +26,8 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.md': 'text/markdown; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 export const CSP = [

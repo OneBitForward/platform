@@ -14,6 +14,7 @@ body {
 
 h1, h2, h3, h4 {
   font-family: var(--ob-font-display);
+  font-feature-settings: var(--ob-font-features-display);
   font-weight: var(--ob-font-weight-heading);
   letter-spacing: var(--ob-letter-spacing-heading);
   line-height: var(--ob-line-height-tight);

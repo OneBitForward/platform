@@ -15,6 +15,13 @@
 //   data-url           a data: URL in CSS url(), image-set(), src() or @import, in a style attribute or
 //                      JSX style object, or in a script string holding url(data:...): a strict
 //                      Content-Security-Policy blocks it
+//   remote-font        a font loaded from another origin: an https:// or // URL in @font-face src,
+//                      an @import or <link> of a font service such as Google Fonts, or a
+//                      <link rel="preload" as="font"> of another origin. CSS escapes, HTML character
+//                      references, "\" used as "/" and IDNA-ignored characters are undone first; font
+//                      services are matched by exact host name. Not detected: fonts loaded by
+//                      script, an @import or <link> of an origin that is not a known font service,
+//                      URLs in custom properties or script strings, non-literal JSX hrefs
 //   select-arrow       appearance: none on a select (hand-rolled dropdown arrows)
 //   missing-attribute  a component used without the attributes the manifest requires
 //   root-attribute     data-character, data-accent or data-theme with a value that does not exist
@@ -74,6 +81,59 @@ export function hasDataUrl(text, { quoted = false } = {}) {
   const value = decodeCssEscapes(text.replace(CSS_CONTINUATION, ''));
   return DATA_URL.test(value) || ((quoted || IMAGE_SET.test(value)) && QUOTED_DATA.test(value));
 }
+// Fonts from another origin. Linear, like DATA_URL: the optional quote group
+// carries its own \s*, and the scheme class stops at "(" and ":". A special
+// scheme (http, https, ws, wss, ftp) needs no slashes at all: a URL parser
+// skips any number of "/" or "\" after it ("https:evil.test" is remote).
+const REMOTE_URL = /url\(\s*(?:["']\s*)?(?:(?:https?|wss?|ftp):|(?:[a-z][\w+.-]*:)?\/\/)/i;
+const REMOTE_HREF = /^\s*["']?(?:(?:https?|wss?|ftp):|(?:[a-z][\w+.-]*:)?\/\/)/i;
+/** Font services a product must not load from at run time, compared with a URL's host name exactly. */
+export const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'use.typekit.net', 'p.typekit.net', 'fonts.bunny.net', 'fonts.cdnfonts.com',
+  'api.fontshare.com', 'cdn.fontshare.com', 'fast.fonts.net', 'use.fontawesome.com', 'ka-f.fontawesome.com'];
+const FONT_HOST_SET = new Set(FONT_HOSTS);
+// Code points a URL parser (IDNA) drops from a host: soft hyphen, combining grapheme joiner,
+// Mongolian variation selectors, zero-width space and joiners, word joiner, variation selectors, BOM.
+const IDNA_IGNORED = /[\u00AD\u034F\u180B-\u180F\u200B-\u200D\u2060\uFE00-\uFE0F\uFEFF]/g;
+// Browsers read "\" as "/" in http(s) URLs and drop tabs and line breaks, so normalise before matching.
+const urlForm = text => text.replace(/\\/g, '/').replace(/[\t\n\r]/g, '').replace(IDNA_IGNORED, '');
+const ENTITY = /&(?:#[xX]([0-9a-fA-F]{1,6})|#(\d{1,7})|(sol|colon|period|amp|bsol|Tab|NewLine|NoBreak|shy|ZeroWidthSpace|zwnj|zwj));?/g;
+const NAMED_ENTITY = { sol: '/', colon: ':', period: '.', amp: '&', bsol: '\\', Tab: '\t', NewLine: '\n', NoBreak: '\u2060', shy: '\u00AD', ZeroWidthSpace: '\u200B', zwnj: '\u200C', zwj: '\u200D' };
+/** Decode the character references an attribute value may use to hide "//" or ":". */
+export const decodeEntities = text => text.replace(ENTITY, (_, hex, dec, name) => (name ? NAMED_ENTITY[name]
+  : String.fromCodePoint(Math.min(Number.parseInt(hex ?? dec, hex ? 16 : 10), 0x10ffff) || 0xfffd)));
+// Anchored, so it looks at the start of the value only: one pass, no URL constructor on hostile input.
+const PERCENT_RUN = /(?:%[0-9a-fA-F]{2})+/g;
+const UTF8 = new TextDecoder('utf-8', { fatal: false });
+const AUTHORITY = /^\s*["']?(?:(?:https?|wss?|ftp):\/*|(?:[a-z][\w+.-]{0,30}:)?\/\/)([^/?#\s"'()]{0,256})/i;
+
+/**
+ * The host name of a remote URL, normalised the way a URL parser compares it
+ * (lower case, user info and port removed, trailing dots removed, IDNA-ignored
+ * characters dropped, full-width forms folded), or null for a local URL.
+ */
+export function urlHost(value) {
+  const match = AUTHORITY.exec(urlForm(value));
+  if (!match) return null;
+  let host = match[1];
+  host = host.slice(host.lastIndexOf('@') + 1);
+  host = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
+  // A run of %XX bytes is UTF-8, as a URL parser reads it (%E3%80%82 is the ideographic full stop).
+  host = host.replace(PERCENT_RUN, run => UTF8.decode(Uint8Array.from(run.slice(1).split('%'), hex => Number.parseInt(hex, 16)))).replace(IDNA_IGNORED, '');
+  host = host.normalize('NFKC').replace(/[\u3002\uFF0E\uFF61]/g, '.').toLowerCase();
+  while (host.endsWith('.')) host = host.slice(0, -1);
+  return host;
+}
+
+/** The listed font service a URL points at, compared by exact host name, or undefined. */
+export function fontService(value) {
+  const host = urlHost(value);
+  return host !== null && FONT_HOST_SET.has(host) ? host : undefined;
+}
+
+/** The URL of an @import prelude: what follows @import, url( and an optional quote. */
+const importTarget = text => text.replace(/^\s*@import\s*/i, '').replace(/^url\(\s*/i, '');
+const SELF_HOST = 'Self-host it: serve the design system\'s dist/fonts/ from your own origin and load the fonts stylesheet for your character (see AGENT-GUIDE.md, Fonts).';
+
 // Host-overridable custom properties: a host may repoint these (in CSS) to where it serves the files.
 const HOST_PROPERTY = /^--ob-mask-[a-z0-9-]+$/;
 const LINKISH = /(^|[\s,>+~(&])(a|button)(?=$|[\s,.:#[>+~)])|\blink\b|btn|button|\[href|:link|:visited|role=["']?button/i;
@@ -112,8 +172,8 @@ const sha256 = path => `sha256-${createHash('sha256').update(readFileSync(path))
 
 /** A predicate for a vendored copy's own files: listed by name, in its folder, with the shipped content. */
 export function vendoredFiles(folder, files) {
-  // A plain file name, or one level down in masks/ (the shipped mask images). Never "..".
-  const own = new Map(Object.entries(files).filter(([name]) => /^(?:masks\/)?[\w-]+(?:\.[\w-]+)+$/.test(name)).map(([name, hash]) => [join(resolve(folder), ...name.split('/')), hash]));
+  // A plain file name, or one level down in masks/ or fonts/ (the shipped mask images and font files). Never "..".
+  const own = new Map(Object.entries(files).filter(([name]) => /^(?:(?:masks|fonts)\/)?[\w-]+(?:\.[\w-]+)+$/.test(name)).map(([name, hash]) => [join(resolve(folder), ...name.split('/')), hash]));
   return path => {
     const hash = own.get(resolve(path));
     return hash !== undefined && sha256(path) === hash;
@@ -177,7 +237,8 @@ export function stripUrls(text) {
 }
 
 /** Decode CSS escapes (\23 or \#) so escaped colours and names are still seen. */
-export const decodeCssEscapes = text => text.replace(/\\([0-9a-fA-F]{1,6})[ \t]?|\\([^\n0-9a-fA-F])/g,
+// A hex escape may be followed by one whitespace (CR LF counts as one), which it consumes.
+export const decodeCssEscapes = text => text.replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|\\([^\n0-9a-fA-F])/g,
   (_, hex, char) => (hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff) || 0xfffd) : char));
 
 // ---------- CSS ----------
@@ -294,6 +355,13 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
   const at = d.offset;
   if (property.startsWith('--ob-') && !isHostProperty(property, ctx)) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
   if (hasDataUrl(d.value)) reportDataUrl(ctx, at, `"${property || 'declaration'}"`);
+  // The at-rule name may be escaped too (@font-\66 ace, @\66ont-face).
+  // Only the start is decoded (bounded work per declaration); nine escaped letters fit in 120 characters.
+  if (d.context.startsWith('@') && /^@font-face\b/i.test(decodeCssEscapes(d.context.slice(0, 120)))) {
+    // The raw piece when the property itself is escaped (s\72 c: src), so the escape is undone first.
+    const css = urlForm(decodeCssEscapes((property ? `${property}:${d.value}` : d.value).replace(CSS_CONTINUATION, '')));
+    if (/^\s*src\s*:/i.test(css) && REMOTE_URL.test(css)) ctx.report(at, 'remote-font', `@font-face loads a font from another origin. ${SELF_HOST}`);
+  }
   if (colourIn(value, property)) ctx.report(at, 'raw-colour', `raw colour in "${property}: ${value.trim().slice(0, 80)}". Use a --ob-color-* token.`);
   if (/^text-decoration(-line)?$/.test(property) && /underline/i.test(value) && (inlineTag ? /^(a|button)$/i.test(inlineTag) : LINKISH.test(d.context))) {
     ctx.report(at, 'underline', 'links and buttons are never underlined.');
@@ -308,7 +376,11 @@ function checkCss(text, base, ctx, options = {}) {
   const { preludes, declarations, imports } = scanCss(text, options);
   // @import "data:..." needs no url(): any quoted data: URL in the prelude counts.
   // A "{" inside the URL (url(data:text/css,a{})) makes the scanner read the @import as a block prelude.
-  for (const i of [...imports, ...preludes.filter(p => isImport(p.text))]) if (hasDataUrl(i.text, { quoted: true })) reportDataUrl(ctx, base + i.offset, '@import');
+  for (const i of [...imports, ...preludes.filter(p => isImport(p.text))]) {
+    if (hasDataUrl(i.text, { quoted: true })) reportDataUrl(ctx, base + i.offset, '@import');
+    const host = fontService(importTarget(decodeCssEscapes(i.text.replace(CSS_CONTINUATION, ''))));
+    if (host) ctx.report(base + i.offset, 'remote-font', `@import loads fonts from ${host}. ${SELF_HOST}`);
+  }
   for (const p of preludes) {
     if (p.text.startsWith('@')) continue;
     for (const match of decodeCssEscapes(p.text).matchAll(/\.(ob-[\w-]+)/g)) ctx.className(match[1], base + p.offset);
@@ -414,6 +486,15 @@ function checkMarkup(text, ctx) {
       if (value !== undefined && allowed && !attrSource.includes(`${name}={`) && !allowed.includes(value)) {
         ctx.report(index, 'root-attribute', `${name}="${value}" does not exist. Use one of ${allowed.join(', ')}.`);
       }
+    }
+    if (tag.toLowerCase() === 'link' && attrs.has('href')) {
+      const href = urlForm(decodeEntities(attrs.get('href')));
+      const host = fontService(href);
+      const rel = decodeEntities(attrs.get('rel') ?? '');
+      const connects = /(?:^|\s)(?:preconnect|dns-prefetch)(?:\s|$)/i.test(rel);
+      if (host && connects) ctx.report(index, 'remote-font', `<link rel="${/preconnect/i.test(rel) ? 'preconnect' : 'dns-prefetch'}"> connects to the font service ${host}. Self-hosted fonts need no connection to another origin; remove it and serve the design system's dist/fonts/ from your own origin.`);
+      else if (host) ctx.report(index, 'remote-font', `<link> loads from the font service ${host}. ${SELF_HOST}`);
+      else if (/^font$/i.test(decodeEntities(attrs.get('as') ?? '')) && REMOTE_HREF.test(href)) ctx.report(index, 'remote-font', `<link rel="preload" as="font"> points at another origin. ${SELF_HOST}`);
     }
     const classValue = attrs.get('class') ?? '';
     const classes = classValue.match(CLASS_TOKEN) ?? [];

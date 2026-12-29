@@ -2,3 +2,6 @@
 packages/design-system/dist/** linguist-generated=true
 packages/design-system/demo/index.html linguist-generated=true
 packages/design-system/demo/foundations.css linguist-generated=true
+# Font files are binary: no line-ending conversion, no text diff, no merge.
+*.woff2 binary
+*.ttf binary

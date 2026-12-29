@@ -1,0 +1,40 @@
+{
+  "description": "Inputs for the metric-compatible fallback faces. \"fonts\": the local reference fonts, read with scripts/font-metrics.mjs --record: their name and version string and their metrics (no font data, no paths). \"web\": the average advance of each shipped family at the size and weight it is mostly used at. The build takes the vertical metrics from the shipped files and derives the overrides.",
+  "fonts": {
+    "Arial": {
+      "family": "Arial",
+      "version": "Version 5.01.2x",
+      "unitsPerEm": 2048,
+      "ascender": 1854,
+      "descender": -434,
+      "lineGap": 67,
+      "averageAdvance": 900.69
+    },
+    "Georgia": {
+      "family": "Georgia",
+      "version": "Version 5.00x-4",
+      "unitsPerEm": 2048,
+      "ascender": 1878,
+      "descender": -449,
+      "lineGap": 0,
+      "averageAdvance": 896.18
+    }
+  },
+  "web": {
+    "Inter": {
+      "averageAdvance": 966.59,
+      "at": "wght 400, opsz 14 (body text)",
+      "measuredFrom": "fonts/inter-latin.woff2, default instance (subsetting keeps the advances)"
+    },
+    "Plus Jakarta Sans": {
+      "averageAdvance": 475.57,
+      "at": "wght 700 (a soft heading)",
+      "measuredFrom": "The upstream static instance PlusJakartaSans-Bold.ttf from the same release (ttf/). Its Regular instance measures 461.61, the same as the variable file default instance, so the statics match the variable font."
+    },
+    "Fraunces": {
+      "averageAdvance": 923.78,
+      "at": "wght 500, opsz 24 (an editorial h2)",
+      "measuredFrom": "Linear interpolation of the upstream static instances Fraunces9pt-Regular (931.42), Fraunces9pt-SemiBold (959.8), Fraunces72pt-Regular (838.81) and Fraunces72pt-SemiBold (869.08) from the same release (Fonts - Web/static/). The variable file default instance is wght 900, too wide for headings."
+    }
+  }
+}

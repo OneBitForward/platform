@@ -65,6 +65,7 @@
     "--ob-font-family-rounded",
     "--ob-font-family-sans",
     "--ob-font-family-serif",
+    "--ob-font-features-display",
     "--ob-font-size-2xl",
     "--ob-font-size-3xl",
     "--ob-font-size-4xl",
@@ -303,6 +304,23 @@
     "ob-topbar__nav",
     "ob-visually-hidden"
   ],
+  "fonts": {
+    "description": "Public font stylesheets and family names (added in 0.3.0). Removing one is a breaking change.",
+    "stylesheets": [
+      "fonts-editorial.css",
+      "fonts-inter.css",
+      "fonts-soft.css",
+      "fonts.css"
+    ],
+    "families": [
+      "Fraunces",
+      "Fraunces Fallback",
+      "Inter",
+      "Inter Fallback",
+      "Plus Jakarta Sans",
+      "Plus Jakarta Sans Fallback"
+    ]
+  },
   "deprecated": {
     "tokens": {},
     "classes": {}

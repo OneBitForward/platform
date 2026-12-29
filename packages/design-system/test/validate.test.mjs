@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import {
-  blankBetween, collectFiles, decodeCssEscapes, elementBodies, hasDataUrl, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
+  blankBetween, collectFiles, decodeCssEscapes, elementBodies, FONT_HOSTS, fontService, hasDataUrl, urlHost, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
   parseAttributes, scanCss, scanScript, startTags, stripUrls, validatePaths, validateSource,
 } from '../validate.mjs';
 
@@ -93,6 +93,156 @@ describe('validator rules', () => {
       ['1:data-url', '2:data-url', '3:data-url', '4:data-url', '5:data-url']);
     assert.deepEqual(rulesOf('<div style="background: url(data:image/gif;base64,R0)"></div>\n<style>.x { cursor: url("data:image/png,x"), auto }</style>', 'x.html'), ['1:data-url', '2:data-url']);
     assert.deepEqual(rulesOf('.a { background: url("/img/a.svg"), url(masks/check.svg) }\n.b { content: "data: none" }\n.c { mask: var(--ob-mask-check, url("masks/check.svg")) }', 'x.css'), []);
+  });
+
+  it('flags fonts loaded from another origin, with a message that says how to self-host', () => {
+    const css = [
+      '@font-face { font-family: X; src: url(https://cdn.test/x.woff2) format("woff2"); }',
+      '@font-face { src: url( "//cdn.test/x.woff2" ); }',
+      "@font-face { src: local(X), url('HTTP://cdn.test/x.woff2'); }",
+      '@layer product { @font-face { src: url(https://cdn.test/x.woff2); } }',
+      '@media screen { @font-face { src: url(https://cdn.test/x.woff2); } }',
+      '@font-face { src: url(\\2f\\2f cdn.test/x.woff2); }',
+      '@font-face { src: url(ht\\\ntps://cdn.test/x.woff2); }',
+      '@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap");',
+      "@import 'https://fonts.bunny.net/css?family=inter';",
+      '@import url(//use.typekit.net/abc.css);',
+      '@import "https://FONTS.GOOGLEAPIS.COM/css2?family=Inter";',
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css'), ['1:remote-font'], `${i}: ${text}`));
+    const [finding] = validateSource(css[0], 'x.css', rules);
+    assert.match(finding.message, /another origin\. Self-host it: serve the design system's dist\/fonts\/ from your own origin and load the fonts stylesheet for your character/);
+    assert.match(validateSource(css[7], 'x.css', rules)[0].message, /@import loads fonts from fonts\.googleapis\.com/);
+    const html = [
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+      '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+      '<link rel="preload" as="font" type="font/woff2" href="https://cdn.test/a.woff2" crossorigin>',
+      "<link rel=preload as=FONT href='//cdn.test/a.woff2' crossorigin>",
+      '<style>@font-face { src: url(https://cdn.test/x.woff2) }</style>',
+    ];
+    html.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.html'), ['1:remote-font'], `${i}: ${text}`));
+    assert.match(validateSource(html[0], 'x.html', rules)[0].message, /<link> loads from the font service fonts\.googleapis\.com/);
+    assert.match(validateSource(html[2], 'x.html', rules)[0].message, /as="font"> points at another origin/);
+    assert.deepEqual(rulesOf('export const Head = () => <link rel="stylesheet" href={"https://fonts.googleapis.com/css2?family=Inter"} />;', 'x.tsx'), ['1:remote-font']);
+    assert.deepEqual(rulesOf('<template><link href="https://use.typekit.net/x.css" rel="stylesheet"></template>', 'x.vue'), ['1:remote-font']);
+    // Self-hosted fonts and other remote assets are fine.
+    const ok = [
+      ['@font-face { font-family: Inter; src: url("fonts/inter-variable.woff2") format("woff2"), local(Inter); }\n@font-face { src: url(/static/x.woff2); }', 'x.css'],
+      ['@import url("/design-system/fonts-inter.css");\n@import "https://example.test/theme.css";\n.a { background: url(https://img.test/a.png) }', 'x.css'],
+      ['.a { src: url(https://cdn.test/x.woff2) }', 'x.css'],
+      ['<link rel="stylesheet" href="/design-system/fonts.css">\n<link rel="preload" as="font" href="/design-system/fonts/inter-variable.woff2" crossorigin>\n<link rel="preload" as="image" href="https://img.test/a.png">\n<a href="https://fonts.google.com/specimen/Inter">Inter</a>', 'x.html'],
+      ['<link rel="icon" href="favicon.svg">', 'x.html'],
+    ];
+    for (const [text, file] of ok) assert.deepEqual(rulesOf(text, file), [], text);
+    assert.deepEqual(FONT_HOSTS.slice(0, 2), ['fonts.googleapis.com', 'fonts.gstatic.com']);
+  });
+
+  it('sees @font-face through an escaped or upper-case at-rule name', () => {
+    const css = [
+      String.raw`@font-\66 ace { src: url(https://cdn.example/a.woff2) }`,
+      String.raw`@\66ont-face { src: url(https://cdn.example/a.woff2) }`,
+      String.raw`@\000066ont-face { src: url(https://cdn.example/a.woff2) }`,
+      '@FONT-FACE { src: url(https://cdn.example/a.woff2) }',
+      '@font-\\66\nace { src: url(https://cdn.example/a.woff2) }',
+      '@font-\\66\r\nace { src: url(https://cdn.example/a.woff2) }',
+      '@font-\\66\tace { src: url(//cdn.example/a.woff2) }',
+      String.raw`@\66\6f\6e\74-\66\61\63\65 { src: url(https://cdn.example/a.woff2) }`,
+      String.raw`@media screen { @font-\66 ace { src: url(https://cdn.example/a.woff2) } }`,
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css').map(r => r.replace(/^\d+:/, '')), ['remote-font'], `${i}: ${JSON.stringify(text)}`));
+    assert.deepEqual(rulesOf('<style>@font-\\66 ace { src: url(https://cdn.example/a.woff2) }</style>', 'x.html'), ['1:remote-font']);
+    // A hex escape consumes exactly one whitespace, so "\66  ace" is "f ace", not font-face.
+    assert.equal(decodeCssEscapes('@font-\\66  ace'), '@font-f ace');
+    assert.deepEqual(rulesOf(String.raw`@font-\66  ace { src: url(https://cdn.example/a.woff2) }`, 'x.css'), []);
+    assert.deepEqual(rulesOf(String.raw`@font-\66 ace { src: url(fonts/a.woff2) }`, 'x.css'), []);
+    // Linear on 1 MB: many escaped at-rules, and one huge escaped prelude.
+    for (const text of [String.raw`@font-\66 ace{src:url(fonts/a.woff2)}`.repeat(1024 * 1024 / 40), `@${'\\66 '.repeat(1024 * 1024 / 4)}{src:url(fonts/a.woff2)}`]) {
+      const started = performance.now();
+      validateSource(text, 'x.css', rules);
+      assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`);
+    }
+  });
+
+  it('reads percent-encoded host names as UTF-8, as a URL parser does', () => {
+    assert.equal(urlHost('https://fonts%E3%80%82googleapis.com/css'), 'fonts.googleapis.com');
+    assert.equal(urlHost('https://fonts.goo%C2%ADgleapis.com/css'), 'fonts.googleapis.com');
+    assert.equal(urlHost('https://fonts%EF%BC%8Egoogleapis%2Ecom/'), 'fonts.googleapis.com');
+    assert.equal(urlHost('https://%66onts.googleapis.com/'), 'fonts.googleapis.com');
+    assert.equal(fontService('//fonts%E3%80%82gstatic.com/s/inter.woff2'), 'fonts.gstatic.com');
+    // Broken UTF-8 becomes U+FFFD (non-fatal), never a throw and never a match.
+    assert.equal(fontService('https://fonts%E3%80googleapis.com/'), undefined);
+    assert.doesNotThrow(() => urlHost('https://%FF%FE%FD.test/'));
+    assert.deepEqual(rulesOf('@import "https://fonts%E3%80%82googleapis.com/css2?family=Inter";', 'x.css'), ['1:remote-font']);
+    assert.deepEqual(rulesOf('<link rel="stylesheet" href="https://fonts.goo%C2%ADgleapis.com/css">', 'x.html'), ['1:remote-font']);
+    const started = performance.now();
+    for (let i = 0; i < 2000; i += 1) urlHost(`https://${'%E3%80%82'.repeat(28)}x/`);
+    urlHost(`https://${'%41'.repeat(1024 * 1024 / 3)}/`);
+    assert.ok(performance.now() - started < 1000);
+  });
+
+  it('sees remote fonts through CSS escapes, HTML character references and backslashes used as slashes', () => {
+    const css = [
+      String.raw`@font-face { s\72 c: url(https://cdn.test/x.woff2); }`,
+      String.raw`@font-face { \73 rc: url(//cdn.test/x.woff2); }`,
+      String.raw`@font-face { src: url(https:\5c\5c cdn.test/x.woff2); }`,
+      String.raw`@font-face { src: url("https:\\\\cdn.test/x.woff2"); }`,
+      String.raw`@import url("https:\5c\5c fonts.googleapis.com/css2?family=Inter");`,
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css'), ['1:remote-font'], `${i}: ${text}`));
+    assert.deepEqual(rulesOf(String.raw`@font-face { font-family: s\72 c; src: url(fonts/a.woff2); }`, 'x.css'), []);
+    const html = [
+      '<link rel="stylesheet" href="https:&#x2F;&#x2F;fonts.googleapis.com/css2?family=Inter">',
+      '<link rel="stylesheet" href="https&colon;&sol;&sol;fonts.googleapis.com/css">',
+      '<link rel="stylesheet" href="https:&#47;&#47;fonts.googleapis.com/css">',
+      '<link rel="stylesheet" href="https:\\\\fonts.googleapis.com\\css">',
+      '<link rel="stylesheet" href="https://fonts.goo&Tab;gleapis.com/css">',
+      '<link rel="preload" as="f&#111;nt" href="//cdn.test/a.woff2" crossorigin>',
+      '<link rel="preload" as="font" href="https:\\\\cdn.test/a.woff2" crossorigin>',
+    ];
+    html.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.html'), ['1:remote-font'], `${i}: ${text}`));
+    assert.deepEqual(rulesOf('<link rel="preload" as="font" href="/fonts/a&amp;b.woff2" crossorigin>\n<link rel="icon" href="&#x2F;favicon.svg">', 'x.html'), []);
+  });
+
+  it('compares font services by exact host name, as a URL parser reads it', () => {
+    const cases = [
+      ['https://fonts.googleapis.com/css2', 'fonts.googleapis.com'],
+      ['HTTPS://FONTS.GOOGLEAPIS.COM./css', 'fonts.googleapis.com'],
+      ['//user:pw@fonts.gstatic.com:443/x', 'fonts.gstatic.com'],
+      ['https:\\\\fonts.googleapis.com\\css', 'fonts.googleapis.com'],
+      ['https:fonts.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https:/fonts.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts.goo\u00ADgleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts\u2060.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts.google\u200Bapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts%2Egoogleapis.com/css', 'fonts.googleapis.com'],
+      ['https://ｆｏｎｔｓ.googleapis.com/css', 'fonts.googleapis.com'],
+      ['https://fonts\u3002googleapis.com/css', 'fonts.googleapis.com'],
+      [' "https://fonts.bunny.net/x"', 'fonts.bunny.net'],
+    ];
+    for (const [url, host] of cases) assert.equal(fontService(url), host, url);
+    for (const url of ['https://fonts.googleapis.com.evil.example/x.css', 'https://evil.example/fonts.googleapis.com', 'https://fonts.googleapis.com@evil.example/x',
+      '/local?u=//fonts.googleapis.com', 'fonts/a.woff2', '/fonts.googleapis.com/x', '#//fonts.gstatic.com', 'https://xfonts.googleapis.com/']) {
+      assert.equal(fontService(url), undefined, url);
+    }
+    assert.equal(urlHost('https://[::1]:8080/x'), '[::1]');
+    assert.equal(urlHost('/same/origin'), null);
+    // In markup and CSS: a look-alike host is not a font service, and a local URL that mentions one is fine.
+    assert.deepEqual(rulesOf('<link rel="stylesheet" href="https://fonts.googleapis.com.evil.example/x.css">\n<link rel="stylesheet" href="/css?from=//fonts.googleapis.com">\n@import url("/x?//fonts.gstatic.com");', 'x.html'), []);
+    assert.deepEqual(rulesOf('@import url("https://fonts.googleapis.com.evil.example/x.css");\n@import url("/x?u=//fonts.gstatic.com");', 'x.css'), []);
+    assert.deepEqual(rulesOf('<link rel="stylesheet" href="https://fonts.goo&shy;gleapis.com/css">\n<link rel="preconnect" href="https://fonts.gstatic&NoBreak;.com">', 'x.html'), ['1:remote-font', '2:remote-font']);
+    // Any other remote host in @font-face src is still reported by the general rule.
+    for (const src of ['url(https://fonts.googleapis.com.evil.example/a.woff2)', 'url(https:\\\\evil.example/a.woff2)', 'url("https:evil.example/a.woff2")', 'url(HTTP:/evil.example/a)']) {
+      assert.deepEqual(rulesOf(`@font-face { src: ${src}; }`, 'x.css'), ['1:remote-font'], src);
+    }
+    assert.deepEqual(rulesOf('<link rel="preload" as="font" href="https:evil.example/a.woff2" crossorigin>', 'x.html'), ['1:remote-font']);
+  });
+
+  it('says a preconnect or dns-prefetch connects to a font service', () => {
+    const message = text => validateSource(text, 'x.html', rules).map(f => f.message)[0];
+    assert.match(message('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'), /^<link rel="preconnect"> connects to the font service fonts\.gstatic\.com\. Self-hosted fonts need no connection/);
+    assert.match(message('<link rel="dns-prefetch" href="//fonts.googleapis.com">'), /^<link rel="dns-prefetch"> connects to the font service fonts\.googleapis\.com/);
+    assert.match(message('<link rel="stylesheet preconnect" href="https://use.typekit.net/x.css">'), /connects to the font service use\.typekit\.net/);
+    assert.match(message('<link rel="stylesheet" href="https://use.typekit.net/x.css">'), /^<link> loads from the font service use\.typekit\.net/);
   });
 
   it('flags data: URLs in @import, image-set strings, line-continued schemes, JSX style objects and script strings', () => {
@@ -315,6 +465,31 @@ describe('validator performance on hostile input', () => {
     ['link fragment: "x to={" x N', `${'x to={'.repeat(MB / 6)}"#fff"`, 'x.tsx'],
     ['link fragment: href= + spaces before every string', `${'href=      "#a" '.repeat(MB / 16)}`, 'x.tsx'],
     ['link fragment: 1 MB of spaces then to=', `${' '.repeat(MB)}to="#fff"`, 'x.tsx'],
+    // remote-font (0.3.0)
+    ['remote-font: @font-face src "url(" + 1 MB of spaces', `@font-face{src:url(${' '.repeat(MB)}}`, 'x.css'],
+    ['remote-font: @font-face src "url(\" " x N', `@font-face{src:${'url(" '.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: @font-face src scheme of 1 MB', `@font-face{src:url(a${'a'.repeat(MB)}}`, 'x.css'],
+    ['remote-font: @font-face src "url(a+" x N', `@font-face{src:${'url(a+'.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: @font-face src "url(a:/" x N', `@font-face{src:${'url(a:/'.repeat(MB / 7)}}`, 'x.css'],
+    ['remote-font: "@font-face{src:url(" x N', '@font-face{src:url('.repeat(MB / 19), 'x.css'],
+    ['remote-font: @import + "//" x N', `@import "${'//'.repeat(MB / 2)}";`, 'x.css'],
+    ['remote-font: <link href= + 1 MB of spaces', `<link as="font" href="${' '.repeat(MB)}">`, 'x.html'],
+    ['remote-font: <link as=font href="//" x N', '<link as=font href="//x">'.repeat(MB / 25), 'x.html'],
+    ['remote-font: <link href= scheme of 1 MB', `<link as="font" href="${'a'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: href of "&#x2F;" x N', `<link rel="preconnect" href="${'&#x2F;'.repeat(MB / 6)}">`, 'x.html'],
+    ['remote-font: href of "&#" x N', `<link as="font" href="${'&#'.repeat(MB / 2)}">`, 'x.html'],
+    ['remote-font: href of "&#x1234567" x N', `<link as="font" href="${'&#x1234567'.repeat(MB / 10)}">`, 'x.html'],
+    ['remote-font: href of 1 MB of backslashes', `<link as="font" href="${'\\'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: @font-face src of 1 MB of backslashes', `@font-face{src:url(${'\\'.repeat(MB)})}`, 'x.css'],
+    ['remote-font: escaped property "s\\72 c" x N', `@font-face{${'s\\72 c'.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: href "https:" + 1 MB of slashes', `<link rel="stylesheet" href="https:${'/'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: href "https://" + 1 MB host', `<link rel="stylesheet" href="https://${'a'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: href "https://" + 1 MB of "@:"', `<link rel="stylesheet" href="https://${'@:'.repeat(MB / 2)}">`, 'x.html'],
+    ['remote-font: href scheme of 1 MB then "://"', `<link rel="stylesheet" href="${'a'.repeat(MB)}://x">`, 'x.html'],
+    ['remote-font: href of soft hyphens x N', `<link rel="stylesheet" href="https://${'&shy;'.repeat(MB / 5)}">`, 'x.html'],
+    ['remote-font: @import "url(" x N', `@import ${'url( '.repeat(MB / 5)};`, 'x.css'],
+    ['remote-font: @font-face src "url(h" x N', `@font-face{src:${'url(h'.repeat(MB / 5)}}`, 'x.css'],
+    ['remote-font: "s\\72 c:" then 1 MB of spaces', `@font-face{s\\72 c:${' '.repeat(MB)}}`, 'x.css'],
   ];
   for (const [label, text, file] of rules020) it(label, () => { fast(label, text, file); });
 
@@ -326,7 +501,7 @@ describe('validator performance on hostile input', () => {
       assert.ok(performance.now() - started < 1000);
     }
     const started = performance.now();
-    vendoredFiles(tempDir(), { [`masks/${'a.'.repeat(MB / 2)}!`]: 'x', [`${'a-'.repeat(MB / 2)}.`]: 'y', [`${'.a'.repeat(MB / 2)}`]: 'z' });
+    vendoredFiles(tempDir(), { [`masks/${'a.'.repeat(MB / 2)}!`]: 'x', [`fonts/${'a.'.repeat(MB / 2)}!`]: 'w', [`${'a-'.repeat(MB / 2)}.`]: 'y', [`${'.a'.repeat(MB / 2)}`]: 'z' });
     assert.ok(performance.now() - started < 1000);
   });
 
@@ -438,6 +613,16 @@ describe('validator files and command', () => {
     assert.equal(masks(join(fake, 'masks', 'check.svg')), true);
     assert.equal(masks(join(fake, 'escape.css')), false);
     assert.equal(masks(join(fake, 'other.css')), false);
+    // Font files one level down in fonts/, exactly like masks/: never "..", absolute or deeper.
+    mkdirSync(join(fake, 'fonts', 'sub'), { recursive: true });
+    writeFileSync(join(fake, 'fonts', 'inter-variable.woff2'), 'wOF2');
+    writeFileSync(join(fake, 'fonts', 'sub', 'x.woff2'), 'wOF2');
+    const fonts = vendoredFiles(fake, { 'fonts/inter-variable.woff2': sha('wOF2'), 'fonts/../escape.css': sha('.a{}'), 'fonts/sub/x.woff2': sha('wOF2'), [join(fake, 'fonts', 'abs.woff2')]: sha('wOF2'), 'fonts\\..\\escape.css': sha('.a{}'), 'other/x.woff2': sha('wOF2') });
+    assert.equal(fonts(join(fake, 'fonts', 'inter-variable.woff2')), true);
+    assert.equal(fonts(join(fake, 'fonts', 'sub', 'x.woff2')), false);
+    assert.equal(fonts(join(fake, 'escape.css')), false);
+    writeFileSync(join(fake, 'fonts', 'inter-variable.woff2'), 'edited');
+    assert.equal(fonts(join(fake, 'fonts', 'inter-variable.woff2')), false, 'an edited font is not the shipped one');
   });
 
   it('passes on this repository: products and the gallery', () => {

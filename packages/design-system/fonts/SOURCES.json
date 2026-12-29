@@ -1,0 +1,361 @@
+{
+  "description": "Where every shipped font file comes from, and how it was made. Each file is subset from an official upstream variable font (verified by its sha256 below) with the pinned tool and the exact arguments recorded per file; scripts/fonts-prepare.mjs re-runs them and gives the same bytes. The build refuses a font whose sha256 is not recorded here, and a test checks the recorded arguments, the axes, the character coverage and the licence fields of every file.",
+  "retrieved": "2026-12-29",
+  "tool": {
+    "name": "fonttools",
+    "command": "pyftsubset",
+    "version": "4.69.1",
+    "brotli": "1.2.1",
+    "options": [
+      "--flavor=woff2",
+      "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+      "--no-hinting",
+      "--name-IDs=*",
+      "--no-recalc-timestamp",
+      "--no-harfbuzz-repacker"
+    ],
+    "environment": {
+      "SOURCE_DATE_EPOCH": "0",
+      "PYTHONHASHSEED": "0",
+      "LC_ALL": "C"
+    }
+  },
+  "families": [
+    {
+      "family": "Inter",
+      "repository": "https://github.com/rsms/inter",
+      "tag": "v4.1",
+      "commit": "e3a3d4c57d5ecc01453a575621882a384c1995a3",
+      "released": "2024-11-16",
+      "method": "gh release download v4.1 -R rsms/inter (asset Inter-4.1.zip); licence from git clone --depth 1 --branch v4.1",
+      "asset": {
+        "name": "Inter-4.1.zip",
+        "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+      },
+      "licence": {
+        "name": "SIL Open Font License 1.1",
+        "file": "OFL-Inter.txt",
+        "upstreamPath": "LICENSE.txt",
+        "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+        "reservedFontName": null
+      },
+      "fontVersion": "4.001",
+      "axes": {
+        "wght": [
+          100,
+          900
+        ],
+        "opsz": [
+          14,
+          32
+        ]
+      },
+      "upstream": [
+        {
+          "name": "InterVariable.ttf",
+          "path": "Inter-4.1.zip: InterVariable.ttf",
+          "bytes": 879708,
+          "sha256": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"
+        },
+        {
+          "name": "InterVariable-Italic.ttf",
+          "path": "Inter-4.1.zip: InterVariable-Italic.ttf",
+          "bytes": 910252,
+          "sha256": "d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f"
+        }
+      ],
+      "files": [
+        {
+          "file": "inter-latin.woff2",
+          "upstream": "InterVariable.ttf",
+          "subset": "latin",
+          "arguments": [
+            "InterVariable.ttf",
+            "--output-file=inter-latin.woff2",
+            "--unicodes=U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+2248,U+2260,U+2264-2265,U+FEFF,U+FFFD",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 70776,
+          "sha256Shipped": "24262982a869b6e142e92a8d468bc8d56b86520304504dfc1b1b81fcfb7c973a",
+          "codepoints": 290,
+          "cmapSha256": "5f932890680b3e6e50d78df32547ee77285394f3b2fd0e04c93fdb032deaeebd"
+        },
+        {
+          "file": "inter-latin-ext.woff2",
+          "upstream": "InterVariable.ttf",
+          "subset": "latin-ext",
+          "arguments": [
+            "InterVariable.ttf",
+            "--output-file=inter-latin-ext.woff2",
+            "--unicodes=U+0100-0130,U+0132-0151,U+0154-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 123876,
+          "sha256Shipped": "acf38676a11cdfaec27d49a745b02410d1c6f5f1f74c510429533c3c0ce0c5df",
+          "codepoints": 720,
+          "cmapSha256": "bd61baf84863aef142d193931735feb2c5d8b475df34b2f38e47284a1e0ac6a2"
+        },
+        {
+          "file": "inter-italic-latin.woff2",
+          "upstream": "InterVariable-Italic.ttf",
+          "subset": "latin",
+          "arguments": [
+            "InterVariable-Italic.ttf",
+            "--output-file=inter-italic-latin.woff2",
+            "--unicodes=U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+2248,U+2260,U+2264-2265,U+FEFF,U+FFFD",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 77280,
+          "sha256Shipped": "f8d5e72129db6221fe9fcee9d7bdee93026466e0ef7857a2f69abcc2e5ccc4bd",
+          "codepoints": 290,
+          "cmapSha256": "5f932890680b3e6e50d78df32547ee77285394f3b2fd0e04c93fdb032deaeebd"
+        },
+        {
+          "file": "inter-italic-latin-ext.woff2",
+          "upstream": "InterVariable-Italic.ttf",
+          "subset": "latin-ext",
+          "arguments": [
+            "InterVariable-Italic.ttf",
+            "--output-file=inter-italic-latin-ext.woff2",
+            "--unicodes=U+0100-0130,U+0132-0151,U+0154-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 135564,
+          "sha256Shipped": "33d0ae04c763b4917c7578615c71381911749d0a615b93fc54b68d39106f9f98",
+          "codepoints": 720,
+          "cmapSha256": "bd61baf84863aef142d193931735feb2c5d8b475df34b2f38e47284a1e0ac6a2"
+        }
+      ]
+    },
+    {
+      "family": "Plus Jakarta Sans",
+      "repository": "https://github.com/tokotype/PlusJakartaSans",
+      "tag": "2.7.1",
+      "commit": "489ca9f6588fcf460c8c2fe1ec70c3d610363c98",
+      "released": "2023-05-26",
+      "method": "gh release download 2.7.1 -R tokotype/PlusJakartaSans (asset PlusJakartaSans-2.7.1.zip); licence from git clone --depth 1 --branch 2.7.1",
+      "asset": {
+        "name": "PlusJakartaSans-2.7.1.zip",
+        "sha256": "4bfc5cdf97d750423bb3d1d40ed8e529bc92288924d9c65e18ff486acefac66c"
+      },
+      "licence": {
+        "name": "SIL Open Font License 1.1",
+        "file": "OFL-PlusJakartaSans.txt",
+        "upstreamPath": "OFL.txt",
+        "sha256": "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99",
+        "reservedFontName": null
+      },
+      "fontVersion": "2.071",
+      "axes": {
+        "wght": [
+          200,
+          800
+        ]
+      },
+      "upstream": [
+        {
+          "name": "PlusJakartaSans[wght].ttf",
+          "path": "PlusJakartaSans-2.7.1.zip: PlusJakartaSans-2.7.1/variable/PlusJakartaSans[wght].ttf",
+          "bytes": 182180,
+          "sha256": "3c9102733d96af218ea12aab89fd2c04a6d3c2bee9acf37057fc9b29139b451b"
+        }
+      ],
+      "files": [
+        {
+          "file": "plus-jakarta-sans-latin.woff2",
+          "upstream": "PlusJakartaSans[wght].ttf",
+          "subset": "latin",
+          "arguments": [
+            "PlusJakartaSans[wght].ttf",
+            "--output-file=plus-jakarta-sans-latin.woff2",
+            "--unicodes=U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+2248,U+2260,U+2264-2265,U+FEFF,U+FFFD",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 27856,
+          "sha256Shipped": "b1b4ec852a434f3655956ea80312c0b844d7fd4e35ecb7ce9bc43867dfb90650",
+          "codepoints": 239,
+          "cmapSha256": "7d89021ca21781855739889f100529fc5af5660d88f7334b9351f337c4ba70d2"
+        },
+        {
+          "file": "plus-jakarta-sans-latin-ext.woff2",
+          "upstream": "PlusJakartaSans[wght].ttf",
+          "subset": "latin-ext",
+          "arguments": [
+            "PlusJakartaSans[wght].ttf",
+            "--output-file=plus-jakarta-sans-latin-ext.woff2",
+            "--unicodes=U+0100-0130,U+0132-0151,U+0154-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 21972,
+          "sha256Shipped": "0951d19f28bec12365d681dd3e6543be40f0ac010f8617be744c8547f4d90e92",
+          "codepoints": 294,
+          "cmapSha256": "c7b0bf524a21c42d1b0a81ba84aca80c9d53a7b6c2d97278d1a2727b1e667a42"
+        }
+      ]
+    },
+    {
+      "family": "Fraunces",
+      "repository": "https://github.com/undercasetype/Fraunces",
+      "tag": "1.000",
+      "commit": "0bf87f6ff449871aade3921b27a9b0a04b33dba4",
+      "released": "2020-10-29",
+      "method": "gh release download 1.000 -R undercasetype/Fraunces (asset UnderCaseType_Fraunces_1.000.zip); licence from git clone --depth 1 --branch 1.000",
+      "asset": {
+        "name": "UnderCaseType_Fraunces_1.000.zip",
+        "sha256": "8d8b81dfaeb89433f5c908e1d8d0a4b202bd627bd80d4cd5ff56f311fdcad19f"
+      },
+      "licence": {
+        "name": "SIL Open Font License 1.1",
+        "file": "OFL-Fraunces.txt",
+        "upstreamPath": "OFL.txt",
+        "sha256": "bdf4c22802eaf804f998195871c6b8938aac2ac14b2d78a8bd66a6f1eced833b",
+        "reservedFontName": null
+      },
+      "fontVersion": "1.000",
+      "axes": {
+        "wght": [
+          100,
+          900
+        ],
+        "opsz": [
+          9,
+          144
+        ],
+        "SOFT": [
+          0,
+          100
+        ],
+        "WONK": [
+          0,
+          1
+        ]
+      },
+      "upstream": [
+        {
+          "name": "Fraunces[SOFT,WONK,opsz,wght].ttf",
+          "path": "UnderCaseType_Fraunces_1.000.zip: UnderCaseType_Fraunces_1.000/Fonts - Desktop/Fraunces[SOFT,WONK,opsz,wght].ttf",
+          "bytes": 360440,
+          "sha256": "7464bf3306f218e5e494ad830b18ecdcfb405868addcd7f7128d0d024f8589d1"
+        },
+        {
+          "name": "Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+          "path": "UnderCaseType_Fraunces_1.000.zip: UnderCaseType_Fraunces_1.000/Fonts - Desktop/Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+          "bytes": 414904,
+          "sha256": "0bc6f68ce273edb620ff90077f09e480c2eafbe9776d23f95e1976aeaaa5d071"
+        }
+      ],
+      "files": [
+        {
+          "file": "fraunces-latin.woff2",
+          "upstream": "Fraunces[SOFT,WONK,opsz,wght].ttf",
+          "subset": "latin",
+          "arguments": [
+            "Fraunces[SOFT,WONK,opsz,wght].ttf",
+            "--output-file=fraunces-latin.woff2",
+            "--unicodes=U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+2248,U+2260,U+2264-2265,U+FEFF,U+FFFD",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 125696,
+          "sha256Shipped": "2606a909fe1a6c3aa02eaa97b0dd75d489357ed60b2084d1dbbbd5a1c20f191c",
+          "codepoints": 228,
+          "cmapSha256": "56bd65f4dc4492c8dde2cc91a831dda057f9202fc73aafb80d6764db56400d4c"
+        },
+        {
+          "file": "fraunces-latin-ext.woff2",
+          "upstream": "Fraunces[SOFT,WONK,opsz,wght].ttf",
+          "subset": "latin-ext",
+          "arguments": [
+            "Fraunces[SOFT,WONK,opsz,wght].ttf",
+            "--output-file=fraunces-latin-ext.woff2",
+            "--unicodes=U+0100-0130,U+0132-0151,U+0154-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 102532,
+          "sha256Shipped": "3ea57fd5ca8782024623d7b62c8359a904ab2b20ab49b2300b026e90124a9482",
+          "codepoints": 279,
+          "cmapSha256": "e43866cdf58123eb5c1bfe43624e8376045cda7216cb734f92ad1229237d004c"
+        },
+        {
+          "file": "fraunces-italic-latin.woff2",
+          "upstream": "Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+          "subset": "latin",
+          "arguments": [
+            "Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+            "--output-file=fraunces-italic-latin.woff2",
+            "--unicodes=U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+2248,U+2260,U+2264-2265,U+FEFF,U+FFFD",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 156088,
+          "sha256Shipped": "5e5850304d94509369c952dfbde90070e4804578b35fb491edb9e4c04edff2cd",
+          "codepoints": 227,
+          "cmapSha256": "c38ba88a56da3208378d432a8723a720ff533deaeef9d89a71b4f006ed41887d"
+        },
+        {
+          "file": "fraunces-italic-latin-ext.woff2",
+          "upstream": "Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+          "subset": "latin-ext",
+          "arguments": [
+            "Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+            "--output-file=fraunces-italic-latin-ext.woff2",
+            "--unicodes=U+0100-0130,U+0132-0151,U+0154-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
+            "--flavor=woff2",
+            "--layout-features=calt,case,ccmp,clig,cv11,kern,liga,locl,mark,mkmk,rlig,rvrn,ss01,tnum",
+            "--no-hinting",
+            "--name-IDs=*",
+            "--no-recalc-timestamp",
+            "--no-harfbuzz-repacker"
+          ],
+          "bytes": 127048,
+          "sha256Shipped": "5b5d05fa1cad4c68af3129019bcd8102389214da6c457245a71cfe415d3f7f77",
+          "codepoints": 279,
+          "cmapSha256": "e43866cdf58123eb5c1bfe43624e8376045cda7216cb734f92ad1229237d004c"
+        }
+      ]
+    }
+  ]
+}

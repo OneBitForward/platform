@@ -1,6 +1,6 @@
 {
   "name": "@onebitforward/design-system",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,6 +22,11 @@
     "./copy.js": "./dist/copy.js",
     "./masks/*": "./dist/masks/*",
     "./validate-rules.json": "./dist/validate-rules.json",
+    "./fonts.css": "./dist/fonts.css",
+    "./fonts-inter.css": "./dist/fonts-inter.css",
+    "./fonts-soft.css": "./dist/fonts-soft.css",
+    "./fonts-editorial.css": "./dist/fonts-editorial.css",
+    "./fonts/*": "./dist/fonts/*",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -29,5 +34,15 @@
     "check": "node scripts/build.mjs --check",
     "gallery": "node scripts/gallery.mjs",
     "test": "node --test"
-  }
+  },
+  "files": [
+    "index.mjs",
+    "html.mjs",
+    "theme.mjs",
+    "validate.mjs",
+    "components.manifest.json",
+    "dist/",
+    "README.md",
+    "CHANGELOG.md"
+  ]
 }
