@@ -310,7 +310,46 @@ describe('vendorable validator', () => {
     assert.match(bad.stderr, /app\/bad\.css:1: raw-colour/);
     assert.match(bad.stderr, /app\/bad\.css:1: token-override/);
     assert.doesNotMatch(readFileSync(join(vendor, 'validate.mjs'), 'utf8'), /from '\.\.?\/(?!validate-rules)/);
-    assert.equal(run(['vendor/tokens.css']).stdout.trim(), 'Design system check passed.'); // the vendored system skips itself
+    // The vendored copy skips exactly its own files, so a folder of only those checks nothing.
+    const own = run(['vendor']);
+    assert.equal(own.status, 2);
+    assert.match(own.stderr, /no supported files found/);
+    // An edited vendored file is no longer "its own" and gets checked.
+    writeFileSync(join(vendor, 'tokens.css'), '.a { color: red; }\n');
+    const edited = run(['vendor']);
+    assert.equal(edited.status, 1);
+    assert.match(edited.stderr, /vendor\/tokens\.css:1: raw-colour/);
+  });
+
+  function vendorInto(folder) {
+    mkdirSync(folder, { recursive: true });
+    for (const [path, content] of outputs) if (path.startsWith('dist/')) writeFileSync(join(folder, path.slice(5)), content);
+  }
+
+  it('checks the whole repository when vendored at the repository root', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ob-ds-root-'));
+    temps.push(repo);
+    vendorInto(repo);
+    writeFileSync(join(repo, 'app.css'), 'a{color:red}\n');
+    const result = spawnSync(process.execPath, ['validate.mjs', '.'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /^app\.css:1: raw-colour/m);
+    assert.doesNotMatch(result.stderr, /validate\.mjs:|tokens\.css:|design-system\.css:/);
+    assert.match(result.stdout, /Checked 1 file\./);
+  });
+
+  it('is not fooled by a components.manifest.json at the root when vendored at <repo>/dist', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ob-ds-dist-'));
+    temps.push(repo);
+    vendorInto(join(repo, 'dist'));
+    writeFileSync(join(repo, 'components.manifest.json'), '{}');
+    writeFileSync(join(repo, 'package.json'), '{"name":"some-product"}');
+    mkdirSync(join(repo, 'src'));
+    writeFileSync(join(repo, 'src', 'app.css'), 'a{color:red}\n');
+    const result = spawnSync(process.execPath, [join('dist', 'validate.mjs'), '.'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /^src\/app\.css:1: raw-colour/m);
+    assert.match(result.stdout, /Checked 1 file\./);
   });
 });
 

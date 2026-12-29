@@ -135,7 +135,11 @@ export function publicNames({ model, manifest }) {
 }
 
 /** The rules dist/validate.mjs checks against, so dist/ can be vendored alone. */
-export function buildValidateRules(sources) {
+// Files a vendored copy of dist/ treats as its own, with their content hashes.
+const VENDORED = ['validate.mjs', 'design-system.css', 'tokens.css', 'components.css', 'theme-init.js', 'icons.svg'];
+const hashOf = text => `sha256-${createHash('sha256').update(text).digest('base64')}`;
+
+export function buildValidateRules(sources, dist = new Map()) {
   const { manifest, baseline, version } = sources;
   const names = publicNames(sources);
   const attributes = Object.fromEntries(Object.entries(manifest.root.attributes).map(([name, a]) => [name, a.values]));
@@ -147,6 +151,7 @@ export function buildValidateRules(sources) {
     required: manifest.components.flatMap(c => c.required),
     attributes,
     deprecated: baseline.deprecated,
+    files: Object.fromEntries(VENDORED.filter(name => dist.has(`dist/${name}`)).map(name => [name, hashOf(dist.get(`dist/${name}`))])),
   }, null, 2)}\n`;
 }
 
@@ -246,7 +251,7 @@ export function buildGuide({ model, manifest }) {
   p('## What the validator checks');
   p('`validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.');
   p('Detected: hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.');
-  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused and symbolic links are skipped.');
+  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours, so `href="#feed"` is fine.');
 
   p('## Never do this');
   for (const rule of manifest.neverDo) lines.push(`- ${rule.text}`);
@@ -470,12 +475,11 @@ export function build(root = PACKAGE_DIR) {
   const componentsCss = buildComponentsCss(sources.css, version);
   const top = `${header(version)}\n${LAYERS}\n\n`;
   const strip = text => text.replace(top, '');
-  return new Map([
+  const outputs = new Map([
     ['dist/tokens.css', tokensCss],
     ['dist/components.css', componentsCss],
     ['dist/design-system.css', `${top}${strip(tokensCss)}\n${strip(componentsCss)}`],
     ['dist/tokens.json', buildTokensJson(sources.model, version)],
-    ['dist/validate-rules.json', buildValidateRules(sources)],
     ['dist/validate.mjs', sources.validator],
     ['dist/AGENT-GUIDE.md', buildGuide(sources)],
     ['dist/icons.svg', `${sources.icons}\n`],
@@ -483,6 +487,8 @@ export function build(root = PACKAGE_DIR) {
     ['demo/index.html', buildGallery(sources)],
     ['demo/foundations.css', foundationsCss(sources.model, version)],
   ]);
+  outputs.set('dist/validate-rules.json', buildValidateRules(sources, outputs));
+  return outputs;
 }
 
 /** Paths whose committed content differs from a fresh build. */

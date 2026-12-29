@@ -869,7 +869,7 @@ Stroke icons in `dist/icons.svg`, drawn in the current text colour. Reference th
 
 Detected: hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.
 
-Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused and symbolic links are skipped.
+Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours, so `href="#feed"` is fine.
 
 ## Never do this
 

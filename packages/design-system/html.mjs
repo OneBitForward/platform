@@ -10,6 +10,7 @@ export const escape = value => String(value).replace(/[&<>"']/g, character => en
 
 const BUTTON_VARIANTS = ['primary', 'secondary', 'ghost', 'danger'];
 const BUTTON_SIZES = ['sm', 'md', 'lg'];
+const MAX_OPTIONS = 10000;
 const TEXT_TYPES = ['text', 'email', 'search', 'url', 'tel', 'password', 'number', 'date', 'time'];
 const STATUS_ICONS = { success: 'pass', warning: 'warn', danger: 'fail', info: 'info', neutral: 'info' };
 export const ICONS = Object.freeze(['mark', 'pass', 'warn', 'fail', 'info', 'chevron', 'check', 'close', 'copy', 'search', 'plus', 'external', 'menu', 'sun', 'moon', 'monitor']);
@@ -94,11 +95,17 @@ ${escape(value)}</textarea>`);
 export function selectField(input) {
   const { options: choices, value, ...options } = own(input);
   if (!Array.isArray(choices)) throw new TypeError('selectField needs an options list');
-  const items = choices.map(item => {
-    const c = own(item);
-    return `<option${attribute('value', c.value ?? '')}${flag('selected', c.value === value)}${flag('disabled', c.disabled)}>${escape(c.label ?? '')}</option>`;
+  // Read by index into a fresh array: the caller's map, join or iterator are never called.
+  // Values are compared as the strings the browser submits, so 2027 matches "2027".
+  const selected = value == null ? null : String(value);
+  const { length } = choices;
+  if (!Number.isSafeInteger(length) || length > MAX_OPTIONS) throw new TypeError(`selectField takes at most ${MAX_OPTIONS} options`);
+  const items = Array.from({ length }, (_, i) => {
+    const c = own(choices[i]);
+    const optionValue = String(c.value ?? '');
+    return `<option${attribute('value', optionValue)}${flag('selected', optionValue === selected)}${flag('disabled', c.disabled)}>${escape(c.label ?? '')}</option>`;
   });
-  return field(options, aria => `<span class="ob-select"><select${common(options)}${aria}>${items.join('')}</select></span>`);
+  return field(options, aria => `<span class="ob-select"><select${common(options)}${aria}>${Array.prototype.join.call(items, '')}</select></span>`);
 }
 
 // kind, type and role come from this file only; the caller's options never set them.

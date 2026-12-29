@@ -403,5 +403,13 @@
   "deprecated": {
     "tokens": {},
     "classes": {}
+  },
+  "files": {
+    "validate.mjs": "sha256-RnhO1GOtw17QF+j0wbquYgZIitEA65YI/PQCwNmOsG0=",
+    "design-system.css": "sha256-POVapzst7zfhvBOgPX8zKIN7yOUfZZl6JMvDlC6F6lE=",
+    "tokens.css": "sha256-xqrZCNIopKxzSkXkjsD57YDVwTuwngBRO0sZFhtg03s=",
+    "components.css": "sha256-i5seWQh20JCoc9zcFtyPHfTuRG+q6cmfHrRwstLgzMQ=",
+    "theme-init.js": "sha256-Gb/6bVLhdfh/9b37lHo5Vvx48YTjdo/5BA8X/8t7I7Y=",
+    "icons.svg": "sha256-sus7mUxmOUJb3n2U08YmZaiaYoUOkXvT4XJNmr4+NDk="
   }
 }

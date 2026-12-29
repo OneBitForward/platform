@@ -170,4 +170,31 @@ describe('renderers under attack', () => {
     assert.equal(switchControl({ label: 'S', role: 'button' }), '<label class="ob-switch"><input type="checkbox" role="switch"> S</label>');
     assert.equal(checkbox({ label: 'C', role: '"><img>' }), '<label class="ob-checkbox"><input type="checkbox"> C</label>');
   });
+
+  it("never call the caller's map, join or iterator on select options", () => {
+    class Sneaky extends Array {
+      map() { throw new Error('map called'); }
+      join() { throw new Error('join called'); }
+      [Symbol.iterator]() { throw new Error('iterator called'); }
+    }
+    const sneaky = Sneaky.from([{ value: 'a', label: 'A' }]);
+    assert.match(selectField({ id: 's', label: 'S', options: sneaky }), /<option value="a">A<\/option>/);
+    const proxy = new Proxy([{ value: 'b', label: '<B>' }], {
+      get(target, key) {
+        if (key === 'map' || key === 'join' || key === Symbol.iterator) throw new Error(`${String(key)} read`);
+        return Reflect.get(target, key);
+      },
+    });
+    assert.match(selectField({ id: 's', label: 'S', options: proxy }), /<option value="b">&lt;B&gt;<\/option>/);
+    const huge = new Proxy([], { get: (t, k) => (k === 'length' ? 1e9 : Reflect.get(t, k)) });
+    assert.throws(() => selectField({ id: 's', label: 'S', options: huge }), /at most/);
+  });
+
+  it('mark the selected option by its submitted string value', () => {
+    const years = [{ value: 2026, label: '2026' }, { value: 2027, label: '2027' }];
+    assert.match(selectField({ id: 'y', label: 'Year', value: '2027', options: years }), /<option value="2026">2026<\/option><option value="2027" selected>/);
+    assert.match(selectField({ id: 'y', label: 'Year', value: 2026, options: [{ value: '2026', label: 'x' }] }), /value="2026" selected/);
+    assert.doesNotMatch(selectField({ id: 'y', label: 'Year', options: [{ value: '', label: 'None' }] }), /selected/);
+    assert.doesNotMatch(selectField({ id: 'y', label: 'Year', value: null, options: [{ label: 'No value' }] }), /selected/);
+  });
 });

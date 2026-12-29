@@ -101,13 +101,15 @@ node packages/design-system/validate.mjs products/<name>
 The validator prints `file:line` for each problem. It exits with:
 
 - 1 when it finds problems.
-- 2 on bad input: no paths, a missing path, a named file of an unsupported type, or a file over 2 MB.
+- 2 on bad input: no paths, a missing path, a named file of an unsupported type, a file over 2 MB, or no supported file to check (it never reports a pass after checking nothing).
+
+It prints how many files it checked.
 
 The validator is a conformance lint that catches mistakes. It is not a security control, and passing it does not make untrusted code safe.
 
 **What it detects:**
 
-- **Raw colours:**
+- **Raw colours** (in markup only colour attributes are read: `style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`, so `href="#feed"` is a link, not a colour):
   - hex colours, including inside JS strings, template literals and CSS escapes;
   - colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`);
   - CSS named colours used as whole-word values of colour properties and of SVG `fill` and `stroke`. `transparent`, `currentColor`, `inherit` and the other keywords are allowed;
@@ -127,7 +129,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 - CSS-in-JS objects other than inline JSX `style`;
 - regular expression literals that contain quotes.
 
-**Files it reads:** `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. It never follows symbolic links; it skips them with a note. It skips `node_modules`, dotfolders, test files and the design system package itself, except its gallery. A product's own `dist` or `build` folder is checked.
+**Files it reads:** `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. It never follows symbolic links; it skips them with a note. It skips `node_modules`, dotfolders and test files. Inside the real design system package (its `package.json` name and `components.manifest.json` side by side) it skips the package's own files, except the gallery. A vendored copy skips only its own files, by name and content hash from `validate-rules.json`; an edited copy is checked. A product's own `dist` or `build` folder is checked.
 
 **Vendoring:** `dist/validate.mjs` and `dist/validate-rules.json` work on their own. Copy `dist/` into another repository and run `node <copy>/validate.mjs <paths>`.
 

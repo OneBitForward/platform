@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { PACKAGE_DIR } from '../scripts/build.mjs';
 import {
-  blankBetween, collectFiles, decodeCssEscapes, elementBodies, isSystemFile, lineOf, lineStarts, loadRules, main, MAX_BYTES,
+  blankBetween, collectFiles, decodeCssEscapes, elementBodies, isDesignSystemPackage, isSystemFile, vendoredFiles, lineOf, lineStarts, loadRules, main, MAX_BYTES,
   parseAttributes, scanCss, scanScript, startTags, stripUrls, validatePaths, validateSource,
 } from '../validate.mjs';
 
@@ -54,6 +55,16 @@ describe('validator rules', () => {
     assert.deepEqual(rulesOf('<svg><path fill="#000"/><path stroke="red"/><path fill="currentColor" stroke="none"/><path style="fill: blue"/></svg>', 'x.svg'), ['1:raw-colour', '1:raw-colour', '1:raw-colour']);
     assert.equal(validateSource('<svg>\n<path fill="#000"/>\n<path stroke="red"/>\n<path style="fill: blue"/></svg>', 'x.svg', rules).length, 3);
     assert.deepEqual(rulesOf('$brand: #f50;\n// .a { color: #000 }\n.a { color: $brand; @include tint(rgb(0 0 0)); }', 'x.scss'), ['1:raw-colour', '3:raw-colour']);
+  });
+
+  it('treats URL fragments in markup attributes as links, not colours, but checks colour attributes and JS strings', () => {
+    for (const file of ['x.jsx', 'x.tsx', 'x.vue', 'x.svelte']) {
+      assert.deepEqual(rulesOf('<a href="#feed">Feed</a>\n<a href="#fff" xlink:href="#ace" to={"#abc"} aria-controls="#bad" id="#fed" for="#add" data-target="#cab">x</a>', file), [], file);
+      assert.deepEqual(rulesOf('<path fill="#fff" />\n<path stroke={"#000"} />\n<p style="color: #123">x</p>\nconst c = "#fff";', file),
+        ['1:raw-colour', '2:raw-colour', '3:raw-colour', '4:raw-colour'], file);
+    }
+    assert.equal(validateSource('<div style={{ color: "#fff" }} onClick={() => paint("#000")} />', 'x.tsx', rules).length, 2);
+    assert.deepEqual(rulesOf('<template><a href="#feed" :style="{ color: \'#fff\' }">x</a></template>', 'x.vue'), ['1:raw-colour']);
   });
 
   it('flags ob- classes that are not in the manifest', () => {
@@ -196,6 +207,17 @@ describe('validator performance on hostile input', () => {
   ];
   for (const [label, text, file] of cases) it(label, () => { timed(label, text, file); });
 
+  it('keeps memory flat on 2 MB of deep CSS nesting, Latin and non-Latin, under a 256 MB heap', () => {
+    const script = `
+      import { loadRules, MAX_BYTES, validateSource } from ${JSON.stringify(new URL('../validate.mjs', import.meta.url).href)};
+      const rules = loadRules();
+      for (const unit of ['a{', '\u044f{', '.ob-card{']) validateSource(unit.repeat(Math.floor(MAX_BYTES / unit.length)), 'x.css', rules);
+      console.log('ok');`;
+    const result = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20000 });
+    assert.equal(result.status, 0, result.stderr.slice(0, 500));
+    assert.equal(result.stdout.trim(), 'ok');
+  });
+
   it('refuses a file over 2 MB', () => {
     assert.throws(() => validateSource('a'.repeat(MAX_BYTES + 1), 'x.css', rules), /larger than 2 MB/);
   });
@@ -244,6 +266,47 @@ describe('validator files and command', () => {
     assert.throws(() => collectFiles([join(dir, 'big.css')]), /larger than 2 MB/);
   });
 
+  it('exits 2 when nothing supported was checked', () => {
+    const io = () => {
+      const out = { logs: [], errors: [] };
+      return [out, { log: m => out.logs.push(m), error: m => out.errors.push(m) }];
+    };
+    const empty = tempDir();
+    const unsupported = tempDir();
+    writeFileSync(join(unsupported, 'notes.md'), '#000\n');
+    writeFileSync(join(unsupported, 'data.json'), '{}\n');
+    const linked = tempDir();
+    writeFileSync(join(linked, 'real.css'), '.a { color: red; }\n');
+    symlinkSync(join(linked, 'real.css'), join(linked, 'link.css'));
+    const skipped = tempDir();
+    mkdirSync(join(skipped, 'node_modules'));
+    writeFileSync(join(skipped, 'node_modules', 'x.css'), '.a { color: red; }\n');
+    writeFileSync(join(skipped, 'a.test.js'), "const c = '#000';\n");
+    for (const [label, args, cwd] of [['empty folder', ['.'], empty], ['only unsupported files', ['.'], unsupported], ['named symlink', ['link.css'], linked],
+      ['fully skipped tree', ['.'], skipped], ["the system's own dist", [join(PACKAGE_DIR, 'dist')], empty]]) {
+      const [out, handlers] = io();
+      assert.equal(main(args, { ...handlers, cwd }), 2, label);
+      assert.match(out.errors.at(-1), /no supported files found/, label);
+      assert.ok(!out.logs.some(l => /passed/.test(l)), label);
+    }
+    const [out, handlers] = io();
+    assert.equal(main(['.'], { ...handlers, cwd: linked }), 1); // the real file is still checked
+    assert.ok(out.logs.includes('Checked 1 file.'));
+  });
+
+  it('skips system files only inside the real design system package', () => {
+    const fake = tempDir();
+    writeFileSync(join(fake, 'components.manifest.json'), '{}');
+    writeFileSync(join(fake, 'package.json'), '{"name":"not-the-design-system"}');
+    assert.equal(isDesignSystemPackage(fake), false);
+    assert.equal(isDesignSystemPackage(tempDir()), false);
+    assert.equal(isDesignSystemPackage(PACKAGE_DIR), true);
+    const vendored = vendoredFiles(fake, { 'tokens.css': 'sha256-x', '../escape.css': 'sha256-y' });
+    writeFileSync(join(fake, 'tokens.css'), '.a{}');
+    assert.equal(vendored(join(fake, 'tokens.css')), false); // hash differs: checked
+    assert.equal(vendored(join(fake, 'other.css')), false);
+  });
+
   it('passes on this repository: products and the gallery', () => {
     assert.deepEqual(validatePaths([join(REPO, 'products'), join(PACKAGE_DIR, 'demo')]).findings, []);
   });
@@ -257,6 +320,7 @@ describe('validator files and command', () => {
     assert.match(errors[0], /^src\/app\.css:1: raw-colour: /);
     assert.equal(main([join(PACKAGE_DIR, 'demo')], io), 0);
     assert.match(logs.at(-1), /passed/);
+    assert.match(logs.at(-2), /^Checked \d+ files\.$/);
     assert.equal(main([], io), 2);
     assert.equal(main(['--help'], io), 0);
     assert.match(logs.at(-1), /not a security control/);

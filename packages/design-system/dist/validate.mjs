@@ -19,15 +19,17 @@
 //   deprecated         a deprecated class or token; the message names its replacement
 //
 // Exit 2 on bad input: no paths, a missing path, an explicitly named file of
-// an unsupported type, or a file larger than 2 MB.
+// an unsupported type, a file larger than 2 MB, or no supported file to check.
 
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 export const MAX_BYTES = 2 * 1024 * 1024;
-const MAX_TAG = 2048; // longest start tag the markup scanner looks through
+const MAX_TAG = 2048;
+const MAX_DEPTH = 64; // CSS nesting levels whose selectors are recorded as context // longest start tag the markup scanner looks through
 const STYLE = new Set(['.css', '.scss']);
 const MARKUP = new Set(['.html', '.htm', '.svg']);
 const SCRIPT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.vue', '.svelte']);
@@ -51,7 +53,7 @@ const COLOUR_ATTRIBUTES = ['fill', 'stroke', 'color', 'stop-color', 'flood-color
 const COLOUR_FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
 const HEX = /(^|[^\w&#-])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
 const HEX_ONLY = /^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i;
-const HEX_IN_TEXT = /(^|[\s(,:])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
+const HEX_IN_TEXT = /(^|[\s(,:'"`])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
 const CLASS_TOKEN = /(?<![\w#-])ob-[a-z0-9]+(?:(?:-|--|__)[a-z0-9]+)*(?![\w$-]|\{)/g;
 const LINKISH = /(^|[\s,>+~(&])(a|button)(?=$|[\s,.:#[>+~)])|\blink\b|btn|button|\[href|:link|:visited|role=["']?button/i;
 const ROOT_ATTRIBUTES = ['data-character', 'data-accent', 'data-theme'];
@@ -61,15 +63,38 @@ export function loadRules(dir = MODULE_DIR) {
   const file = [join(dir, 'validate-rules.json'), join(dir, 'dist', 'validate-rules.json')].find(existsSync);
   if (!file) throw new Error(`validate-rules.json not found next to ${dir}`);
   const data = JSON.parse(readFileSync(file, 'utf8'));
-  // Running dist/validate.mjs inside the package: the whole package is the design system.
-  const packaged = basename(dir) === 'dist' && existsSync(join(dir, '..', 'components.manifest.json'));
+  const packageRoot = [dir, resolve(dir, '..')].find((root, i) => (i === 0 || basename(dir) === 'dist') && isDesignSystemPackage(root));
   return {
     classes: new Set(data.classes),
     tokens: new Set(data.tokens),
     required: data.required,
     attributes: data.attributes,
     deprecated: new Map([...Object.entries(data.deprecated.classes), ...Object.entries(data.deprecated.tokens)]),
-    systemRoot: packaged ? resolve(dir, '..') : dir,
+    // Inside the real package its own files are skipped (except the gallery).
+    // A vendored copy skips exactly its own files, by name and content hash.
+    isOwnFile: packageRoot ? path => isSystemFile(path, packageRoot) : vendoredFiles(dirname(file), data.files ?? {}),
+  };
+}
+
+export const PACKAGE_NAME = '@onebitforward/design-system';
+
+/** True only for the real design system package: its package.json name and the manifest beside it. */
+export function isDesignSystemPackage(root) {
+  try {
+    return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name === PACKAGE_NAME && existsSync(join(root, 'components.manifest.json'));
+  } catch {
+    return false;
+  }
+}
+
+const sha256 = path => `sha256-${createHash('sha256').update(readFileSync(path)).digest('base64')}`;
+
+/** A predicate for a vendored copy's own files: listed by name, in its folder, with the shipped content. */
+export function vendoredFiles(folder, files) {
+  const own = new Map(Object.entries(files).filter(([name]) => basename(name) === name).map(([name, hash]) => [join(resolve(folder), name), hash]));
+  return path => {
+    const hash = own.get(resolve(path));
+    return hash !== undefined && sha256(path) === hash;
   };
 }
 
@@ -176,6 +201,7 @@ export function scanCss(text, { scss = false, inline = false } = {}) {
   let segment = 0;
   let quote = null;
   let parens = 0;
+  let overflow = 0;
   const declaration = (start, end) => {
     if (!stack.length && !scss) return; // SCSS allows $variables at the top level
     const piece = clean.slice(start, end);
@@ -205,14 +231,17 @@ export function scanCss(text, { scss = false, inline = false } = {}) {
       const raw = clean.slice(segment, i);
       const prelude = raw.trim();
       preludes.push({ text: prelude, offset: segment + raw.length - raw.trimStart().length });
-      // Context: the enclosing selectors, innermost first, capped so deep nesting stays linear.
+      // Context: the enclosing selectors, innermost first, capped in length and
+      // depth: past MAX_DEPTH levels the context is no longer recorded, so deep
+      // nesting costs constant memory per level.
       const parent = stack.at(-1)?.context ?? '';
-      stack.push({ prelude, context: prelude.startsWith('@') ? parent : `${prelude.slice(0, 500)} ${parent}`.slice(0, 1000) });
+      if (stack.length >= MAX_DEPTH) overflow += 1;
+      else stack.push({ prelude, context: prelude.startsWith('@') ? parent : `${prelude.slice(0, 500)} ${parent}`.slice(0, 1000) });
       segment = i + 1;
       parens = 0;
     } else if (ch === '}') {
       declaration(segment, i);
-      stack.pop();
+      if (overflow > 0) overflow -= 1; else stack.pop();
       segment = i + 1;
       parens = 0;
     }
@@ -424,6 +453,32 @@ export function scanScript(text) {
   return { code: code + text.slice(last), strings };
 }
 
+const COLOUR_BEARING = new Set(['style', ...COLOUR_ATTRIBUTES]);
+
+/**
+ * True when the string starting at offset is the direct value of a markup
+ * attribute (href="#feed", to={'#top'}) inside a start tag. Those are left to
+ * the markup check, which only reads colour-bearing attributes. Bound
+ * colour-bearing attributes (:style="...", v-bind:fill="...") stay checked as strings.
+ */
+function markupAttributeValue(code, tags, offset) {
+  let lo = 0;
+  let hi = tags.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (tags[mid][1] <= offset) lo = mid + 1;
+    else if (tags[mid][0] > offset) hi = mid - 1;
+    else {
+      const before = code.slice(Math.max(tags[mid][0], offset - 81), offset - 1);
+      const name = /([:@\w][-\w:.]*)\s*=\s*\{?\s*$/.exec(before)?.[1].toLowerCase();
+      if (!name) return false;
+      const bare = name.replace(/^(v-bind:|:)/, '');
+      return !(bare !== name && COLOUR_BEARING.has(bare));
+    }
+  }
+  return false;
+}
+
 function checkScript(text, base, ctx) {
   const { code, strings } = scanScript(text);
   const shifted = { ...ctx, report: (o, r, m) => ctx.report(base + o, r, m), className: (c, o) => ctx.className(c, base + o), token: (t, o) => ctx.token(t, base + o) };
@@ -431,9 +486,10 @@ function checkScript(text, base, ctx) {
   for (const match of code.matchAll(/classList\.(?:add|remove|toggle|replace|contains)\(([^()\n]{0,500})\)/g)) {
     for (const token of match[1].matchAll(CLASS_TOKEN)) shifted.className(token[0], match.index);
   }
+  const tags = [...startTags(code)].map(t => [t.index, t.index + t.tag.length + t.attrSource.length + 2]);
   for (const s of strings) {
     const value = s.value;
-    const hit = COLOUR_FUNCTION.exec(value) ?? HEX_IN_TEXT.exec(value) ?? HEX_ONLY.exec(value);
+    const hit = !markupAttributeValue(code, tags, s.start) && (COLOUR_FUNCTION.exec(value) ?? HEX_IN_TEXT.exec(value) ?? HEX_ONLY.exec(value));
     if (hit) {
       shifted.report(s.start + hit.index + (hit[1]?.length ?? 0), 'raw-colour', `raw colour in string "${value.trim().slice(0, 60)}". Use a --ob-color-* token.`);
     }
@@ -495,7 +551,7 @@ export function isSystemFile(file, root = MODULE_DIR) {
  * Expand files and folders. Symbolic links are never followed. Returns
  * { files, notes }. Throws for a missing path or a named unsupported file.
  */
-export function collectFiles(paths, root = MODULE_DIR) {
+export function collectFiles(paths, isOwnFile = loadRules().isOwnFile) {
   const files = [];
   const notes = [];
   const visit = (path, explicit) => {
@@ -512,7 +568,7 @@ export function collectFiles(paths, root = MODULE_DIR) {
       if (explicit) throw new Error(`${path}: unsupported file type. Supported: ${[...SUPPORTED].join(' ')}`);
       return;
     }
-    if (isSystemFile(path, root) || /\.test\.[mc]?[jt]sx?$/.test(path)) return;
+    if (/\.test\.[mc]?[jt]sx?$/.test(path) || isOwnFile(path)) return;
     if (stat.size > MAX_BYTES) throw new RangeError(`${path} is larger than 2 MB; split it or exclude it.`);
     files.push(path);
   };
@@ -521,8 +577,8 @@ export function collectFiles(paths, root = MODULE_DIR) {
 }
 
 export function validatePaths(paths, rules = loadRules()) {
-  const { files, notes } = collectFiles(paths, rules.systemRoot);
-  return { findings: files.flatMap(file => validateSource(readFileSync(file, 'utf8'), file, rules)), notes };
+  const { files, notes } = collectFiles(paths, rules.isOwnFile);
+  return { checked: files.length, findings: files.flatMap(file => validateSource(readFileSync(file, 'utf8'), file, rules)), notes };
 }
 
 export function main(argv, { log = console.log, error = console.error, cwd = process.cwd(), rules } = {}) {
@@ -538,6 +594,11 @@ export function main(argv, { log = console.log, error = console.error, cwd = pro
     return 2;
   }
   for (const note of result.notes) log(`note: ${note}`);
+  if (result.checked === 0) {
+    error(`validate: no supported files found in ${argv.join(' ')}. Nothing was checked.`);
+    return 2;
+  }
+  log(`Checked ${result.checked} file${result.checked === 1 ? '' : 's'}.`);
   const errors = result.findings.filter(f => f.severity === 'error');
   for (const f of result.findings) error(`${relative(cwd, f.file)}:${f.line}: ${f.severity === 'warning' ? 'warning ' : ''}${f.rule}: ${f.message}`);
   if (errors.length) {
