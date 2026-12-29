@@ -1,5 +1,5 @@
 {
-  "description": "Numbers for the metric-compatible fallback faces. \"fonts\": the local system fonts, read with scripts/font-metrics.mjs --record (only numbers are stored). \"web\": the average advance of each shipped family at the size and weight it is mostly used at. The build takes the vertical metrics from the shipped files and derives the overrides.",
+  "description": "Inputs for the metric-compatible fallback faces. \"fonts\": the local reference fonts, read with scripts/font-metrics.mjs --record: their name and version string and their metrics (no font data, no paths). \"web\": the average advance of each shipped family at the size and weight it is mostly used at. The build takes the vertical metrics from the shipped files and derives the overrides.",
   "fonts": {
     "Arial": {
       "family": "Arial",

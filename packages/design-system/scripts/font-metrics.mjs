@@ -45,6 +45,10 @@ function readBase128(buf, state) {
 
 /** The tables of a WOFF2 file: Map(tag -> Buffer). Transformed tables (glyf, loca, hmtx) are returned transformed, with `transformed` set. */
 export function readWoff2(buf) {
+  return guarded(() => woff2Tables(buf));
+}
+
+function woff2Tables(buf) {
   if (buf.length < 48 || buf.toString('latin1', 0, 4) !== 'wOF2') fail('not a WOFF2 file');
   const flavor = buf.toString('latin1', 4, 8);
   if (flavor === 'ttcf') fail('font collections are not supported');
@@ -85,6 +89,10 @@ export function readWoff2(buf) {
 
 /** The tables of a TrueType or OpenType file: Map(tag -> Buffer). */
 export function readSfnt(buf) {
+  return guarded(() => sfntTables(buf));
+}
+
+function sfntTables(buf) {
   if (buf.length < 12) fail('not a TrueType or OpenType file');
   const flavor = buf.toString('latin1', 0, 4);
   if (flavor !== '\0\x01\0\0' && flavor !== 'OTTO' && flavor !== 'true') fail('not a TrueType or OpenType file');
@@ -102,11 +110,25 @@ export function readSfnt(buf) {
   return { flavor, tables };
 }
 
+/** Run a parser step; any error (a RangeError from a short buffer, a Brotli error) gets the "font:" prefix. */
+function guarded(run) {
+  try {
+    return run();
+  } catch (cause) {
+    if (String(cause?.message).startsWith('font: ')) throw cause;
+    throw new Error(`font: damaged or unsupported file (${cause?.message ?? cause})`, { cause });
+  }
+}
+
 /** Read a WOFF2 or sfnt font into its tables. */
 export function readFont(buf) {
+  return guarded(() => readFontTables(buf));
+}
+
+function readFontTables(buf) {
   if (!Buffer.isBuffer(buf)) fail('expected a Buffer');
   if (buf.length > MAX_FONT_BYTES) fail('file is larger than 8 MB');
-  return buf.toString('latin1', 0, 4) === 'wOF2' ? readWoff2(buf) : readSfnt(buf);
+  return buf.toString('latin1', 0, 4) === 'wOF2' ? woff2Tables(buf) : sfntTables(buf);
 }
 
 function table(tables, tag) {
@@ -208,7 +230,11 @@ function fvarAxes(fvar) {
 
 /** The metrics of a font file at its default instance. */
 export function fontMetrics(buf) {
-  const { tables } = readFont(buf);
+  return guarded(() => metricsOf(buf));
+}
+
+function metricsOf(buf) {
+  const { tables } = readFontTables(buf);
   const head = table(tables, 'head');
   const hhea = table(tables, 'hhea');
   const os2 = table(tables, 'OS/2');
@@ -277,7 +303,7 @@ export function parseArgs(argv) {
 }
 
 const RECORDED = ['unitsPerEm', 'ascender', 'descender', 'lineGap', 'averageAdvance'];
-const DESCRIPTION = 'Numbers for the metric-compatible fallback faces. "fonts": the local system fonts, read with scripts/font-metrics.mjs --record (only numbers are stored). "web": the average advance of each shipped family at the size and weight it is mostly used at. The build takes the vertical metrics from the shipped files and derives the overrides.';
+const DESCRIPTION = 'Inputs for the metric-compatible fallback faces. "fonts": the local reference fonts, read with scripts/font-metrics.mjs --record: their name and version string and their metrics (no font data, no paths). "web": the average advance of each shipped family at the size and weight it is mostly used at. The build takes the vertical metrics from the shipped files and derives the overrides.';
 
 export function main(argv = [], { root = PACKAGE_DIR, log = console.log, error = console.error, read = readFileSync, write = writeFileSync } = {}) {
   try {
@@ -291,11 +317,21 @@ export function main(argv = [], { root = PACKAGE_DIR, log = console.log, error =
       return [key, { family: m.family, version: m.version, ...Object.fromEntries(RECORDED.map(k => [k, m[k]])) }];
     }));
     const out = join(root, 'fonts', 'fallbacks.json');
+    // Only a missing file starts fresh; unreadable or invalid JSON stops before anything is written.
     let previous = {};
+    let text = null;
     try {
-      previous = JSON.parse(read(out, 'utf8'));
-    } catch {
-      previous = {};
+      text = read(out, 'utf8');
+    } catch (cause) {
+      if (cause?.code !== 'ENOENT') throw new Error(`cannot read ${out}: ${cause.message}`);
+    }
+    if (text !== null) {
+      try {
+        previous = JSON.parse(text);
+      } catch (cause) {
+        throw new Error(`${out} is not valid JSON (${cause.message}); fix or remove it, nothing was written`);
+      }
+      if (previous === null || typeof previous !== 'object' || Array.isArray(previous)) throw new Error(`${out} is not a JSON object; nothing was written`);
     }
     const data = { description: DESCRIPTION, fonts: { ...previous.fonts, ...recorded }, web: previous.web ?? {} };
     write(out, `${JSON.stringify(data, null, 2)}\n`);

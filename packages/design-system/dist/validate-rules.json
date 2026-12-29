@@ -523,7 +523,7 @@
     "classes": {}
   },
   "files": {
-    "validate.mjs": "sha256-BYrk8Tta6CWNBfx8wIxyywxAmYWEbxEKtYjToLlxegM=",
+    "validate.mjs": "sha256-EZBbNaCuu6gwsxmxtdObe0knYPjvoE2kDFZnZWVaZp0=",
     "design-system.css": "sha256-mwYesEe4dxwoMPoFFLNgCdnI7yF6bHUyadG7cZAkV5E=",
     "tokens.css": "sha256-kxI9JOQMzUJnqnDNRW4W/LogJWsWyfqqvDDCWna15FY=",
     "components.css": "sha256-xCyBibBJ6tE8nFGgY1GSOj5ouewNA55jVH22wg+mdxw=",
@@ -533,7 +533,7 @@
     "icons.svg": "sha256-a9swTAUs2Ajp1kmKkCh3QvxuxluvDwrZd5WYQVne+HM=",
     "fonts.css": "sha256-a83DWKzAtgoCMzCGCazLhJrwd12Q6+PvlYiH4z185lU=",
     "fonts-inter.css": "sha256-LR/+5pQeXNBzOlpW/YrEP5Djgpt8FA9Zc1eGbkvMlLA=",
-    "fonts-soft.css": "sha256-0iYWNWlsLE2z55hBWohfye4nrfw6MCCj0p9dOIFI5e0=",
+    "fonts-soft.css": "sha256-UdH8D/RudOn5tGU6vt14d3T5Ty4qAYHV2lI5PFjgU8o=",
     "fonts-editorial.css": "sha256-N2vic9iQNQnP9RBVbsTZCqWYMFAdHZjsj5wQEF9ZrVc=",
     "masks/check.svg": "sha256-YhUmWVKWYZRsLhc9/iDOtWjepmdQA3ipi/sVqUqRubM=",
     "masks/chevron.svg": "sha256-+/9fmRQf7FUM86ZGb4yzKWEKt7u7t2YhR9/njU/P70Q=",

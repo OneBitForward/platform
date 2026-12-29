@@ -1412,7 +1412,7 @@
     }
   ],
   "fonts": {
-    "description": "Self-hosted typefaces. The files are in dist/fonts/, copied unchanged from the official upstream releases (see fonts/SOURCES.json). The @font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses.",
+    "description": "Self-hosted typefaces. The files are in dist/fonts/, copied unchanged from the official upstream releases (see fonts/SOURCES.json). The font-face rules are in separate stylesheets, not in design-system.css, so a product downloads only the families its character uses.",
     "families": [
       {
         "family": "Inter",
@@ -1512,7 +1512,7 @@
         "characters": [
           "soft"
         ],
-        "use": "For soft products: Inter now; Plus Jakarta Sans joins it when its files ship, with no change to the product."
+        "use": "For soft products. Inter now, and Plus Jakarta Sans when its files ship, with no change to the product."
       },
       {
         "file": "fonts-editorial.css",

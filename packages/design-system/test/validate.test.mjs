@@ -137,6 +137,37 @@ describe('validator rules', () => {
     assert.deepEqual(FONT_HOSTS.slice(0, 2), ['fonts.googleapis.com', 'fonts.gstatic.com']);
   });
 
+  it('sees remote fonts through CSS escapes, HTML character references and backslashes used as slashes', () => {
+    const css = [
+      String.raw`@font-face { s\72 c: url(https://cdn.test/x.woff2); }`,
+      String.raw`@font-face { \73 rc: url(//cdn.test/x.woff2); }`,
+      String.raw`@font-face { src: url(https:\5c\5c cdn.test/x.woff2); }`,
+      String.raw`@font-face { src: url("https:\\\\cdn.test/x.woff2"); }`,
+      String.raw`@import url("https:\5c\5c fonts.googleapis.com/css2?family=Inter");`,
+    ];
+    css.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.css'), ['1:remote-font'], `${i}: ${text}`));
+    assert.deepEqual(rulesOf(String.raw`@font-face { font-family: s\72 c; src: url(fonts/a.woff2); }`, 'x.css'), []);
+    const html = [
+      '<link rel="stylesheet" href="https:&#x2F;&#x2F;fonts.googleapis.com/css2?family=Inter">',
+      '<link rel="stylesheet" href="https&colon;&sol;&sol;fonts.googleapis.com/css">',
+      '<link rel="stylesheet" href="https:&#47;&#47;fonts.googleapis.com/css">',
+      '<link rel="stylesheet" href="https:\\\\fonts.googleapis.com\\css">',
+      '<link rel="stylesheet" href="https://fonts.goo&Tab;gleapis.com/css">',
+      '<link rel="preload" as="f&#111;nt" href="//cdn.test/a.woff2" crossorigin>',
+      '<link rel="preload" as="font" href="https:\\\\cdn.test/a.woff2" crossorigin>',
+    ];
+    html.forEach((text, i) => assert.deepEqual(rulesOf(text, 'x.html'), ['1:remote-font'], `${i}: ${text}`));
+    assert.deepEqual(rulesOf('<link rel="preload" as="font" href="/fonts/a&amp;b.woff2" crossorigin>\n<link rel="icon" href="&#x2F;favicon.svg">', 'x.html'), []);
+  });
+
+  it('says a preconnect or dns-prefetch connects to a font service', () => {
+    const message = text => validateSource(text, 'x.html', rules).map(f => f.message)[0];
+    assert.match(message('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'), /^<link rel="preconnect"> connects to the font service fonts\.gstatic\.com\. Self-hosted fonts need no connection/);
+    assert.match(message('<link rel="dns-prefetch" href="//fonts.googleapis.com">'), /^<link rel="dns-prefetch"> connects to the font service fonts\.googleapis\.com/);
+    assert.match(message('<link rel="stylesheet preconnect" href="https://use.typekit.net/x.css">'), /connects to the font service use\.typekit\.net/);
+    assert.match(message('<link rel="stylesheet" href="https://use.typekit.net/x.css">'), /^<link> loads from the font service use\.typekit\.net/);
+  });
+
   it('flags data: URLs in @import, image-set strings, line-continued schemes, JSX style objects and script strings', () => {
     const css = [
       '@import url(data:text/css,a{});',
@@ -368,6 +399,13 @@ describe('validator performance on hostile input', () => {
     ['remote-font: <link href= + 1 MB of spaces', `<link as="font" href="${' '.repeat(MB)}">`, 'x.html'],
     ['remote-font: <link as=font href="//" x N', '<link as=font href="//x">'.repeat(MB / 25), 'x.html'],
     ['remote-font: <link href= scheme of 1 MB', `<link as="font" href="${'a'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: href of "&#x2F;" x N', `<link rel="preconnect" href="${'&#x2F;'.repeat(MB / 6)}">`, 'x.html'],
+    ['remote-font: href of "&#" x N', `<link as="font" href="${'&#'.repeat(MB / 2)}">`, 'x.html'],
+    ['remote-font: href of "&#x1234567" x N', `<link as="font" href="${'&#x1234567'.repeat(MB / 10)}">`, 'x.html'],
+    ['remote-font: href of 1 MB of backslashes', `<link as="font" href="${'\\'.repeat(MB)}">`, 'x.html'],
+    ['remote-font: @font-face src of 1 MB of backslashes', `@font-face{src:url(${'\\'.repeat(MB)})}`, 'x.css'],
+    ['remote-font: escaped property "s\\72 c" x N', `@font-face{${'s\\72 c'.repeat(MB / 6)}}`, 'x.css'],
+    ['remote-font: "s\\72 c:" then 1 MB of spaces', `@font-face{s\\72 c:${' '.repeat(MB)}}`, 'x.css'],
   ];
   for (const [label, text, file] of rules020) it(label, () => { fast(label, text, file); });
 

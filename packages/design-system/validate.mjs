@@ -17,7 +17,10 @@
 //                      Content-Security-Policy blocks it
 //   remote-font        a font loaded from another origin: an https:// or // URL in @font-face src,
 //                      an @import or <link> of a font service such as Google Fonts, or a
-//                      <link rel="preload" as="font"> of another origin
+//                      <link rel="preload" as="font"> of another origin. CSS escapes, HTML character
+//                      references and "\" used as "/" are undone first. Not detected: fonts loaded by
+//                      script, an @import or <link> of an origin that is not a known font service,
+//                      URLs in custom properties or script strings, non-literal JSX hrefs
 //   select-arrow       appearance: none on a select (hand-rolled dropdown arrows)
 //   missing-attribute  a component used without the attributes the manifest requires
 //   root-attribute     data-character, data-accent or data-theme with a value that does not exist
@@ -84,8 +87,15 @@ const REMOTE_HREF = /^\s*["']?(?:[a-z][\w+.-]*:)?\/\//i;
 /** Font services a product must not load from at run time (matched as "//host", so only in a URL). */
 export const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'use.typekit.net', 'p.typekit.net', 'fonts.bunny.net', 'fonts.cdnfonts.com',
   'api.fontshare.com', 'cdn.fontshare.com', 'fast.fonts.net', 'use.fontawesome.com', 'ka-f.fontawesome.com'];
+// Browsers read "\" as "/" in http(s) URLs and drop tabs and line breaks, so normalise before matching.
+const urlForm = text => text.replace(/\\/g, '/').replace(/[\t\n\r]/g, '');
+const ENTITY = /&(?:#[xX]([0-9a-fA-F]{1,6})|#(\d{1,7})|(sol|colon|period|amp|bsol|Tab|NewLine));?/g;
+const NAMED_ENTITY = { sol: '/', colon: ':', period: '.', amp: '&', bsol: '\\', Tab: '\t', NewLine: '\n' };
+/** Decode the character references an attribute value may use to hide "//" or ":". */
+export const decodeEntities = text => text.replace(ENTITY, (_, hex, dec, name) => (name ? NAMED_ENTITY[name]
+  : String.fromCodePoint(Math.min(Number.parseInt(hex ?? dec, hex ? 16 : 10), 0x10ffff) || 0xfffd)));
 const fontHostIn = text => {
-  const lower = text.toLowerCase();
+  const lower = urlForm(text).toLowerCase();
   return FONT_HOSTS.find(host => lower.includes(`//${host}`));
 };
 const SELF_HOST = 'Self-host it: serve the design system\'s dist/fonts/ from your own origin and load the fonts stylesheet for your character (see AGENT-GUIDE.md, Fonts).';
@@ -310,8 +320,10 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
   const at = d.offset;
   if (property.startsWith('--ob-') && !isHostProperty(property, ctx)) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
   if (hasDataUrl(d.value)) reportDataUrl(ctx, at, `"${property || 'declaration'}"`);
-  if (property === 'src' && /^@font-face\b/i.test(d.context) && REMOTE_URL.test(decodeCssEscapes(d.value.replace(CSS_CONTINUATION, '')))) {
-    ctx.report(at, 'remote-font', `@font-face loads a font from another origin. ${SELF_HOST}`);
+  if (/^@font-face\b/i.test(d.context)) {
+    // The raw piece when the property itself is escaped (s\72 c: src), so the escape is undone first.
+    const css = urlForm(decodeCssEscapes((property ? `${property}:${d.value}` : d.value).replace(CSS_CONTINUATION, '')));
+    if (/^\s*src\s*:/i.test(css) && REMOTE_URL.test(css)) ctx.report(at, 'remote-font', `@font-face loads a font from another origin. ${SELF_HOST}`);
   }
   if (colourIn(value, property)) ctx.report(at, 'raw-colour', `raw colour in "${property}: ${value.trim().slice(0, 80)}". Use a --ob-color-* token.`);
   if (/^text-decoration(-line)?$/.test(property) && /underline/i.test(value) && (inlineTag ? /^(a|button)$/i.test(inlineTag) : LINKISH.test(d.context))) {
@@ -439,10 +451,13 @@ function checkMarkup(text, ctx) {
       }
     }
     if (tag.toLowerCase() === 'link' && attrs.has('href')) {
-      const href = attrs.get('href');
+      const href = urlForm(decodeEntities(attrs.get('href')));
       const host = fontHostIn(href);
-      if (host) ctx.report(index, 'remote-font', `<link> loads from the font service ${host}. ${SELF_HOST}`);
-      else if (/^font$/i.test(attrs.get('as') ?? '') && REMOTE_HREF.test(href)) ctx.report(index, 'remote-font', `<link rel="preload" as="font"> points at another origin. ${SELF_HOST}`);
+      const rel = decodeEntities(attrs.get('rel') ?? '');
+      const connects = /(?:^|\s)(?:preconnect|dns-prefetch)(?:\s|$)/i.test(rel);
+      if (host && connects) ctx.report(index, 'remote-font', `<link rel="${/preconnect/i.test(rel) ? 'preconnect' : 'dns-prefetch'}"> connects to the font service ${host}. Self-hosted fonts need no connection to another origin; remove it and serve the design system's dist/fonts/ from your own origin.`);
+      else if (host) ctx.report(index, 'remote-font', `<link> loads from the font service ${host}. ${SELF_HOST}`);
+      else if (/^font$/i.test(decodeEntities(attrs.get('as') ?? '')) && REMOTE_HREF.test(href)) ctx.report(index, 'remote-font', `<link rel="preload" as="font"> points at another origin. ${SELF_HOST}`);
     }
     const classValue = attrs.get('class') ?? '';
     const classes = classValue.match(CLASS_TOKEN) ?? [];

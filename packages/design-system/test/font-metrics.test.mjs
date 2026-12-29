@@ -114,6 +114,21 @@ describe('font tables', () => {
     for (const [label, run, error] of cases) assert.throws(run, error, label);
   });
 
+  it('prefixes every parser error with "font:", including short tables and broken Brotli data', () => {
+    const { tables } = readWoff2(inter);
+    const plain = new Map([...tables].filter(([tag]) => tag !== 'glyf' && tag !== 'loca'));
+    plain.set('cmap', Buffer.alloc(2));
+    assert.throws(() => fontMetrics(makeSfnt(plain)), /^Error: font: damaged or unsupported file \(/);
+    const shortHead = new Map(plain);
+    shortHead.set('head', Buffer.alloc(4));
+    assert.throws(() => fontMetrics(makeSfnt(shortHead)), /^Error: font: /);
+    const broken = Buffer.from(inter);
+    for (let i = 200; i < 400; i += 1) broken[i] = 0xff;
+    assert.throws(() => readWoff2(broken), /^Error: font: /);
+    assert.throws(() => readFont(broken), /^Error: font: /);
+    assert.throws(() => readSfnt(Buffer.from('true')), /^Error: font: not a TrueType/);
+  });
+
   it('refuses a font with no glyph for the weighting text', () => {
     const { tables } = readWoff2(inter);
     const empty = Buffer.concat([u16([12, 0]), u32([28, 0, 1]), u32([0x4e00, 0x4e01, 5])]);
@@ -166,11 +181,28 @@ describe('font-metrics command', () => {
     assert.deepEqual(Object.keys(data.fonts.Sample), ['family', 'version', 'unitsPerEm', 'ascender', 'descender', 'lineGap', 'averageAdvance']);
     assert.deepEqual(data.web, { Inter: { averageAdvance: 1 } });
     assert.doesNotMatch(text, /somewhere/, 'no local paths are stored');
-    // A missing or broken previous file starts fresh.
+    // Only a missing previous file starts fresh.
     const [fresh, freshHandlers] = io();
-    const missing = (p, encoding) => { if (encoding) throw new Error('ENOENT'); return inter; };
+    const missing = (p, encoding) => { if (encoding) throw Object.assign(new Error('no such file'), { code: 'ENOENT' }); return inter; };
     assert.equal(main(['--record', 'Sample=a'], { ...freshHandlers, read: missing }), 0);
     assert.deepEqual(JSON.parse(fresh.writes[0][1]).web, {});
+  });
+
+  it('writes nothing when the previous fallbacks.json is unreadable, invalid JSON or not an object', () => {
+    const cases = [
+      ['permission denied', () => { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }); }, /cannot read .*permission denied/],
+      ['invalid JSON', () => '{"fonts": {', /is not valid JSON .*nothing was written/],
+      ['empty file', () => '', /is not valid JSON/],
+      ['array', () => '[]', /is not a JSON object; nothing was written/],
+      ['null', () => 'null', /is not a JSON object/],
+    ];
+    for (const [label, previous, message] of cases) {
+      const [out, handlers] = io();
+      const read = (p, encoding) => (encoding ? previous() : inter);
+      assert.equal(main(['--record', 'Sample=a'], { ...handlers, read }), 2, label);
+      assert.deepEqual(out.writes, [], `${label}: nothing written`);
+      assert.match(out.errors[0], message, label);
+    }
   });
 
   it('exits 2 with a message on bad input', () => {

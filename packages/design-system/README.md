@@ -127,7 +127,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 - **Redefined tokens:** any `--ob-*` token a product redefines, in CSS, `style` attributes, `setProperty` or style objects.
 - **Underlined links or buttons** in product CSS. The system underlines running-text links on hover and focus itself.
 - **`data:` URLs** in CSS `url()`, `image-set()` (also as a quoted string), `src()` and `@import` (`@import url(data:...)` and `@import "data:..."`), in `style` attributes and JSX style objects, and in script strings such as `el.style.background = "url(data:...)"`, which a strict Content-Security-Policy blocks. CSS escapes and line continuations (`da\` at a line end, then `ta:`) are undone first.
-- **Remote fonts** (`remote-font`): an `https://` or `//` URL in an `@font-face` `src`, an `@import` or `<link>` of a font service (Google Fonts, Adobe Fonts, Bunny Fonts, Fontshare and a few others) and a `<link rel="preload" as="font">` of another origin. Self-host the fonts instead.
+- **Remote fonts** (`remote-font`): an `https://` or `//` URL in an `@font-face` `src`, an `@import` or `<link>` of a font service (Google Fonts, Adobe Fonts, Bunny Fonts, Fontshare and a few others) and a `<link rel="preload" as="font">` of another origin. CSS escapes (`s\72 c`), HTML character references (`&#x2F;`) and `\` used as `/` are undone first. Self-host the fonts instead.
 - **Hand-made select arrows.**
 - **Missing attributes:** components without the attributes they require.
 - **Bad root attributes:** `data-character`, `data-accent` and `data-theme` values that do not exist.
@@ -139,7 +139,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 - classes added through variables;
 - CSS-in-JS objects other than inline JSX `style`;
 - regular expression literals that contain quotes;
-- fonts loaded by script (`new FontFace()`) and an `@import` of another origin that is not a known font service.
+- for `remote-font`: fonts loaded by script (`new FontFace()`, a `<link>` added at run time); an `@import` or `<link>` of another origin that is not a known font service (that stylesheet may load fonts itself); a remote font URL in a custom property or built with `var()` (`src: var(--font-url)`); font URLs in script strings or framework configuration; a `<link>` href given as a JSX expression that is not a string literal; and remote fonts in files the validator does not read, such as server templates.
 
 **Files it reads:** `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. It never follows symbolic links; it skips them with a note. It skips `node_modules`, dotfolders and test files. Inside the real design system package (its `package.json` name and `components.manifest.json` side by side) it skips the package's own files, except the gallery. A vendored copy skips only its own files, by name and content hash from `validate-rules.json`; an edited copy is checked. A product's own `dist` or `build` folder is checked.
 
