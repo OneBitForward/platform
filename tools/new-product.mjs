@@ -189,13 +189,20 @@ export function writeLockfile(lockPath, lock, { rename = renameSync } = {}) {
 }
 
 /** Takes the generator lock (an exclusively created file). Throws after `timeoutMs`. Returns a release function. */
-export function acquireLock(root, timeoutMs = 10_000) {
+export function acquireLock(root, timeoutMs = 10_000, { writePid = fd => writeFileSync(fd, `${process.pid}\n`) } = {}) {
   const path = join(root, LOCK_NAME);
   const start = Date.now();
   while (true) {
     try {
       const fd = openSync(path, 'wx');
-      writeFileSync(fd, `${process.pid}\n`);
+      try {
+        writePid(fd);
+      } catch (e) {
+        // A lock we created but could not record is closed and removed, so it never blocks later runs.
+        closeSync(fd);
+        unlinkSync(path);
+        throw e;
+      }
       return () => {
         closeSync(fd);
         unlinkSync(path);

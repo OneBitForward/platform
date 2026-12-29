@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, specifierCharProblem, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
+import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, specifierCharProblem, specifierShapeProblem, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
 import { baseRepo, cleanup, linearBudget, SCRIPTS, TURBO } from './helpers.mjs';
 
 after(cleanup);
@@ -228,9 +228,69 @@ describe('one specifier character policy (round 6, A)', () => {
     clean(baseRepo({ 'products/a/package.json': pkgA({ exports: { '.': './src/index.mjs', './icons/*': './icons/*' } }), 'products/a/tsconfig.json': { compilerOptions: { paths: { '@/*': ['./src/*'] } }, include: ['src/**/*'] } }));
   });
   it('relative paths resolve as URLs against the file', () => {
-    expectRule(withFile(css, 'a{b:url(.././../../b/x.png)}'), css, 'outside-project');
-    expectRule(withFile(js, "import '../.././../b/src/index.mjs';\n"), js, 'outside-project');
-    clean(withFile(css, 'a{b:url(./x/../y.png);c:url("@/../z.png")}'));
+    expectRule(withFile(css, 'a{b:url(../../../b/x.png)}'), css, 'outside-project');
+    expectRule(withFile(js, "import '../../../b/src/index.mjs';\n"), js, 'outside-project');
+    clean(withFile(css, 'a{b:url(./x/y.png);c:url("@/z.png");d:url(../c.png)}'));
+  });
+});
+
+describe('every specifier is in normal form (round 8)', () => {
+  const refused = (file, src, rule = 'non-literal-import', extra = {}) => {
+    const got = checkRepo(withFile(file, src, extra)).problems.filter(p => p.file === file).map(p => p.rule);
+    assert.ok(got.includes(rule), `${file} ${JSON.stringify(src)}: ${JSON.stringify(got)}`);
+  };
+  it('a package name with . or .. segments cannot walk into another project', () => {
+    const cjs = 'products/a/src/m.cjs';
+    for (const spec of ['x/../../products/b/src/s.cjs', '@x/../../products/b/src/s.cjs', '@x/y/../../../products/b/src/s.cjs', '@x/b/../../../products/b/src/s.cjs', 'node_modules/../../products/b/src/s.cjs', 'x/./../../products/b/src/s.cjs']) {
+      refused(cjs, `module.exports = require(${JSON.stringify(spec)});\n`);
+      refused(cjs, `require.resolve(${JSON.stringify(spec)});\n`);
+    }
+    refused('products/a/src/m.mjs', "import v from 'turbo/../../products/b/src/e.mjs';\n");
+    refused('products/a/src/m.mjs', "await import('x/../../products/b/src/e.mjs');\n");
+    refused('products/a/src/m.mjs', "import.meta.resolve('x/../../products/b/src/e.mjs');\n");
+    refused('products/a/src/m.cts', "import x = require('x/../../products/b/src/s.cjs');\n");
+    refused('products/a/src/m.ts', '/// <reference types="x/../../products/b/src/index.d.ts" />\n');
+    refused('products/a/src/s.css', '@import "x/../../../b/src/x.css";');
+    refused('products/a/src/s.css', 'a{b:url(x/../../../b/x.png)}');
+    refused('products/a/index.html', '<script type="module" src="x/../../b/src/index.mjs"></script>\n');
+    refused('products/a/index.html', '<img src="./a/../b.png">\n');
+  });
+  it('module specifiers take no scheme but node:, with clean segments', () => {
+    const cjs = 'products/a/src/m.cjs';
+    for (const spec of ['mailto:../../../products/b/src/s.cjs', 'tel:../../b', 'x-y:z', 'C:x']) refused(cjs, `require(${JSON.stringify(spec)});\n`, 'url-import');
+    refused('products/a/src/m.mjs', "import 'mailto:../../b/src/e.mjs';\n", 'url-import');
+    refused(cjs, "require('node:../fs');\n");
+    refused(cjs, "require('node:fs/../x');\n");
+    clean(withFile(cjs, "require('node:fs');\nrequire('node:fs/promises');\n"));
+  });
+  it('the shapes: leading . or .., then clean segments only', () => {
+    for (const spec of ['./a/../b', 'x/../y', 'a//b', './.', '../a/..', './', 'a/', './/a', '#a/../b', '#a//b', '/a/./b']) {
+      assert.equal(specifierShapeProblem(spec, 'import')?.rule, 'non-literal-import', spec);
+    }
+    for (const spec of ['.', '..', './a', '../../a/b', 'a', '@s/a/b', '#a/b', '#', '/ds/x.css', './a?x', './a#y', 'node:fs', 'https://x.test/a/../b', '//cdn.test/x']) {
+      assert.equal(specifierShapeProblem(spec, spec.startsWith('https') || spec.startsWith('//') ? 'asset' : 'import'), null, spec);
+    }
+    assert.equal(specifierShapeProblem('../', 'asset', { trailingSlash: true }), null);
+    assert.equal(specifierShapeProblem('!./a/**', 'glob', { pattern: true }), null);
+    clean(withFile('products/a/src/i.html', '<a href="./">home</a><a href="sub/">s</a><a href="../">up</a>\n'));
+    refused('products/a/src/s.css', 'a{b:url(./dir/)}');
+  });
+  it('package.json targets and tsconfig paths are in normal form too', () => {
+    expectRule(baseRepo({ 'products/a/package.json': pkgA({ exports: { '.': './src/../src/index.mjs' } }) }), 'products/a/package.json', 'non-literal-import');
+    expectRule(baseRepo({ 'products/a/package.json': pkgA({ imports: { '#x': 'x/../../b/src/index.mjs' } }) }), 'products/a/package.json', 'non-literal-import');
+    expectRule(baseRepo({ 'products/a/tsconfig.json': { compilerOptions: { paths: { '@/*': ['./src/../../b/*'] } } } }), 'products/a/tsconfig.json', 'non-literal-import');
+    expectRule(baseRepo({ 'products/a/tsconfig.json': { extends: 'x/../../tsconfig.base.json' } }), 'products/a/tsconfig.json', 'non-literal-import');
+  });
+  it('computed access on import.meta fails', () => {
+    for (const src of ["import.meta['resolve']('x');\n", 'import.meta[x](y);\n']) refused('products/a/src/m.mjs', src);
+  });
+  it('project scripts may not reach outside the project; root scripts are reviewed in the repository', () => {
+    for (const cmd of ['node ../../b/x.mjs', 'node /tmp/x.mjs', 'node ~/x.mjs', 'cd ../b && npm test', 'node $(cat x)', 'node `x`', 'node $HOME/x.mjs', 'FOO=/x node a.mjs', 'node a.mjs;/bin/sh']) {
+      const got = checkRepo(baseRepo({ 'products/a/package.json': pkgA({ scripts: { ...SCRIPTS, build: cmd } }) })).problems;
+      assert.ok(got.some(p => p.file === 'products/a/package.json' && p.rule === 'conformance' && /reaches outside the project/.test(p.message)), cmd);
+    }
+    clean(baseRepo({ 'products/a/package.json': pkgA({ scripts: { ...SCRIPTS, build: 'node scripts/build.mjs --check', lint: 'node validate.mjs demo' } }) }));
+    clean(baseRepo({ 'package.json': { name: 'root', private: true, workspaces: ['packages/*', 'products/*'], scripts: { x: 'node tools/../tools/x.mjs' } } }));
   });
 });
 
@@ -358,9 +418,11 @@ describe('prototypes and absolute paths (A3)', () => {
   const proto = 'products/a/prototype/index.html';
   it('a prototype may use /ds/<file> and nothing else absolute', () => {
     clean(withFile(proto, '<link rel="stylesheet" href="/ds/design-system.css"><script src="/ds/theme-init.js"></script><img src="/ds/fonts/x.woff2"><a href="#top">x</a><a href="https://x.test">y</a><img src="./local.png">\n'));
-    for (const href of ['/node_modules/x/y.css', '/packages/design-system/dist/x.css', '/ds/../x', '/ds/%2e%2e/x', '/ds/', '/ds//x', '/about', '/DS/x.css']) {
+    for (const href of ['/node_modules/x/y.css', '/packages/design-system/dist/x.css', '/ds/%2e%2e/x', '/ds/', '/about', '/DS/x.css']) {
       expectRule(withFile(proto, `<link rel="stylesheet" href="${href}">\n`), proto, 'absolute-path');
     }
+    // Not in normal form (round 8): a .. or an empty segment after the start.
+    for (const href of ['/ds/../x', '/ds//x']) expectRule(withFile(proto, `<link rel="stylesheet" href="${href}">\n`), proto, 'non-literal-import');
     expectRule(withFile('products/a/prototype/app.css', '@import "/packages/x.css";\n'), 'products/a/prototype/app.css', 'absolute-path');
     // Scripts take no absolute path at all (round 7): load /ds/ files with <script src> in the page.
     expectRule(withFile('products/a/prototype/app.mjs', "import '/ds/copy.js';\n"), 'products/a/prototype/app.mjs', 'outside-project');
@@ -368,7 +430,8 @@ describe('prototypes and absolute paths (A3)', () => {
   });
   it('elsewhere, every site-root path fails: where / is depends on the server', () => {
     const html = 'products/a/index.html';
-    for (const href of ['/src/main.mjs', '/about', '/products/b/src/index.mjs', '/node_modules/x.js', '/@fs/etc/passwd', '/@id/x', '/a/../../x']) {
+    expectRule(withFile(html, '<script src="/a/../../x"></script>\n'), html, 'non-literal-import');
+    for (const href of ['/src/main.mjs', '/about', '/products/b/src/index.mjs', '/node_modules/x.js', '/@fs/etc/passwd', '/@id/x']) {
       expectRule(withFile(html, `<script src="${href}"></script>\n`), html, 'absolute-path');
     }
     clean(withFile(html, '<script type="module" src="./src/main.mjs"></script><a href="about.html">x</a><a href="//cdn.x.test/a.js">y</a>\n'));

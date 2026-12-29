@@ -156,6 +156,8 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 **Paths and loaders**
 
+- Every specifier of every kind (JS, CSS, markup, `package.json` targets, tsconfig paths) must be in normal form before any other rule (`non-literal-import`). After one optional `?query` or `#fragment`, its `/`-separated segments are: a relative path (one leading `.`, or any number of leading `..`, then clean segments only), a bare or package name (clean segments only), a `#name` (clean segments), or a site-root path (`/` then clean segments). A clean segment is not empty, `.` or `..`. So `x/../../products/b`, `./a/../b`, `a//b` and `./.` fail. In markup, one trailing `/` is allowed (a link to a directory index, `href="../"`); elsewhere it fails. Module specifiers (`import`, `require`, `import()`, `import.meta.resolve`, `require.resolve`) take no scheme but `node:` with clean segments (`url-import`; `file:` is `outside-project`).
+
 - One character policy for every specifier the check reads: JS imports, `require()`, `new URL(…, import.meta.url)`, workers and worklets, CSS `@import`, `url()` and file functions, markup URL attributes, `package.json` `exports`/`imports`/`main`/… targets and tsconfig paths. After the language's own decoding (CSS escapes, JS string escapes), a specifier may hold only `A-Z a-z 0-9 . _ - / @ # ? = + ,`, with `:` only after a known scheme (`node:`, `http:`, `https:`, `data:`, `blob:`, `file:`, `mailto:`, `tel:`) and `*` only in patterns (`exports`, `imports`, tsconfig, `import.meta.glob`). Anything else fails (`non-literal-import`): a backslash (a `/` to browsers), whitespace and control characters (stripped by browsers), `%` (percent-encoded `..`), `~` (a bundler package prefix), `& ; [ ] { } * ! $ |`, quotes and non-ASCII. So a `data:` URL with markup or `%`, or a URL with `&`, fails too. Relative specifiers must stay in the project under every reading: as a browser resolves a URL against the file (`new URL(spec, file)`, `?query` and `#fragment` dropped), and as Node's CommonJS resolver, esbuild and tsc join it as a path (where `?` and `#` are filename characters). A `/` after the first `?` or `#` fails (`non-literal-import`); `./a.css?raw` and `#internal/x` pass.
 - In scripts (`.js`, `.mjs`, `.cjs`, `.ts` and the rest), no specifier of any kind may start with `/` (a site-root, protocol-relative or filesystem path) or use `file:`, `blob:`, `javascript:` or `vbscript:` (`outside-project`); `data:` fails for workers and URLs (`outside-project`) and imports (`url-import`). A prototype page loads `/ds/` files with `<script src>`, not from a script. `new URL(literal, base)` is read only with `import.meta.url` as the base: as a worker, worklet or service-worker argument any other base fails, and anywhere a `..` literal with another base fails (`non-literal-import`).
 
@@ -165,7 +167,7 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 - Absolute (site-root) paths (`absolute-path`). Where `/` points depends on the server, so they fail everywhere except a product prototype, where only `/ds/<file>` is allowed.
 - Imports it cannot check, which fail closed:
   - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()`, `import.meta.glob()`, `new Worker()`, `importScripts()`, `addModule()`, or `serviceWorker.register()` with a computed argument, and an unreadable `/// <reference>`;
-  - `require` used as a value, `module[...]`, `module.constructor`, and calls of `arguments[n]` (the CommonJS wrapper's `require`);
+  - `require` used as a value, `module[...]`, `module.constructor`, calls of `arguments[n]` (the CommonJS wrapper's `require`), and computed access on `import.meta` (`import.meta[...]`);
   - `createRequire`, `_load`, `getBuiltinModule`, `process.dlopen`, `process.binding`, `eval()`, `Function()`, and any import of `node:module` (`unsafe-loader`);
   - HTML built from strings: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, computed `document[...]`, `srcdoc`, `setHTMLUnsafe`, `createContextualFragment`, `DOMParser`'s `parseFromString` (`html-sink`);
   - `http:`, `https:`, `data:` and `blob:` imports.
@@ -232,6 +234,7 @@ Adding a preprocessor needs an architecture decision by the Director, plus an ex
 **Files and conformance**
 
 - Conformance:
+  - a project script with `..`, an absolute path or `~`, `cd`, `$(…)`, backticks or a `$VARIABLE`: a project script runs plain commands on its own files;
   - a project without `build`, `check`, `lint` and `test` scripts;
   - a product without `README.md`;
   - any script that mentions `turbo`;
@@ -270,6 +273,7 @@ The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, 
 - Run-time filesystem and process access through `node:` built-ins (`node:fs`, `node:child_process`, `node:worker_threads` with a computed path).
 - How esbuild, Vite and tsc resolve paths was read from their resolvers' documented behaviour, not executed against these fixtures.
 - Tools that read their own configuration from `package.json`: `postcss`, `browserslist` and `babel` keys fail today; when another such tool is adopted, add its key and config file names to the build-config list.
+- Scripts are arbitrary programs. The check refuses only the obvious escapes in project scripts (above); what a script's program does is controlled by review, not by this check. Root scripts are not checked.
 - Case: on macOS (case-insensitive) `./Foo.mjs` and `./foo.mjs` name the same file inside a project. Names that differ only in case are not compared.
 - Imports in files outside every project (root `tools/`, `.github/`). npm links every workspace into the root `node_modules`, so a root script could import a product without declaring it; root files are tooling and are reviewed, not boundary-checked.
 - Markdown and text files: `.md` and `.txt` are inert, so HTML written inside them is not scanned. Nothing serves them as pages here; MDX, which would run them, is refused.

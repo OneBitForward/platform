@@ -165,6 +165,14 @@ describe('new-product: in a copy of the repository', () => {
     assert.equal(readFileSync(join(third, 'package-lock.json'), 'utf8'), before);
   });
 
+  it('closes and removes a new lock when writing the PID fails', () => {
+    const dir = track(mkdtempSync(join(tmpdir(), 'platform-lock-')));
+    assert.throws(() => acquireLock(dir, 100, { writePid: () => { throw new Error('disk full'); } }), /disk full/);
+    assert.equal(existsSync(join(dir, LOCK_NAME)), false);
+    const release = acquireLock(dir, 100);
+    release();
+  });
+
   it('removes its temporary lockfile when the rename fails, and keeps one it did not write', () => {
     const dir = track(mkdtempSync(join(tmpdir(), 'platform-lock-')));
     const lockPath = join(dir, 'package-lock.json');

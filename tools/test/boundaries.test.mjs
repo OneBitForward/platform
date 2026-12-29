@@ -127,7 +127,7 @@ describe('boundaries: imports', () => {
     expectRule(productA("import { secret } from '@x/ui/src/internal.mjs';\n"), file, 'deep-import');
     expectRule(productA("import x from '@x/ui/package.json';\n"), file, 'deep-import');
     expectRule(productA("import x from '@x/ui/private/x.mjs';\n"), file, 'deep-import');
-    expectRule(productA("import x from '@x/ui/icons/../src/internal.mjs';\n"), file, 'deep-import');
+    expectRule(productA("import x from '@x/ui/icons/../src/internal.mjs';\n"), file, 'non-literal-import');
     assert.deepEqual(rules(productA("import x from '@x/ui/icons/check.svg';\nimport y from '@x/ui/button';\n")), []);
   });
   it('relative and absolute paths out of the project fail', () => {
@@ -136,7 +136,7 @@ describe('boundaries: imports', () => {
     expectRule(productA("import { s } from '../../../packages/ui/src/internal.mjs';\n"), file, 'outside-project');
     expectRule(productA("import x from '/etc/passwd';\n"), file, 'outside-project');
     expectRule(productA("import x from 'file:///etc/passwd';\n"), file, 'outside-project');
-    expectRule(productA("import x from 'C:\\\\x\\\\y.mjs';\n"), file, 'outside-project');
+    expectRule(productA("import x from 'C:\\\\x\\\\y.mjs';\n"), file, 'url-import');
     // A backslash is a / to browsers and Windows: refused by the one specifier character policy.
     expectRule(productA("import x from '..\\\\..\\\\b\\\\src\\\\index.mjs';\n"), file, 'non-literal-import');
     assert.deepEqual(rules(productA("import x from '../src/local.mjs';\nimport y from './local.mjs';\n")), []);

@@ -373,6 +373,8 @@ export function scriptSpecifiers(src) {
         const v = firstArg(k + 2);
         if (v === null) computed(tok.line, 'import()');
         else specs.add(v, tok.line, 'import');
+      } else if (isPunc(next, '.') && at(k + 2).v === 'meta' && isPunc(at(k + 3), '[')) {
+        problems.push({ line: tok.line, rule: 'non-literal-import', message: 'computed access on import.meta (import.meta[...]) can reach resolve and glob; call import.meta.resolve("...") with a literal' });
       } else if (isPunc(next, '.') && at(k + 2).v === 'meta' && isPunc(at(k + 3), '.') && isPunc(at(k + 5), '(')) {
         const fn = at(k + 4).v;
         if (fn === 'resolve') {
@@ -1310,6 +1312,49 @@ export function specifierCharProblem(spec, { pattern = false } = {}) {
   return null;
 }
 
+const SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const isClean = segment => segment !== '' && segment !== '.' && segment !== '..';
+
+/**
+ * The normal form every specifier of every kind must have, before any kind-specific rule. After one optional
+ * ?query or #fragment suffix, the path's /-separated segments are: (a) relative: one leading `.`, or any number
+ * of leading `..`, then clean segments only; (b) bare or package: clean segments only (the first may be
+ * @scope); (c) #name: clean segments; or a site-root path (/ then clean segments). A clean segment is not
+ * empty, `.` or `..`. Module specifiers (`import`, `require`) take no scheme but node: (with clean segments).
+ * Scheme and protocol-relative URLs of other kinds are left to their kind's rules. `trailingSlash`: one
+ * trailing / is allowed (markup links to a directory index). `pattern`: a leading ! (glob negation).
+ */
+export function specifierShapeProblem(spec, kind, { trailingSlash = false, pattern = false } = {}) {
+  if (typeof spec !== 'string' || spec === '') return null;
+  const bad = why => ({ rule: 'non-literal-import', message: `${JSON.stringify(spec.slice(0, 60))} is not in normal form (${why}); write ./a/b, ../a/b, a/b or #a/b, with . and .. only at the start` });
+  const scheme = SCHEME_PREFIX.exec(spec);
+  if (scheme) {
+    if (kind !== 'import' && kind !== 'require') return null;
+    const name = scheme[0].toLowerCase();
+    if (name === 'node:') return spec.slice(5).split('/').every(isClean) ? null : bad('node: names a built-in by clean segments');
+    if (name === 'file:') return { rule: 'outside-project', message: `${spec.slice(0, 60)}: file: imports are not allowed; use a relative path inside the project or a package name` };
+    return { rule: 'url-import', message: `import of ${spec.slice(0, 40)} is not allowed: a module specifier takes no scheme but node:` };
+  }
+  if (spec.startsWith('//')) return null;
+  let path = pattern && spec.startsWith('!') ? spec.slice(1) : spec;
+  const cut = path.slice(1).search(/[?#]/);
+  if (cut >= 0) path = path.slice(0, cut + 1);
+  if (trailingSlash && path.length > 1 && path.endsWith('/') && !path.endsWith('//')) path = path.slice(0, -1);
+  let segments;
+  if (path.startsWith('#')) {
+    if (path === '#') return null;
+    segments = path.slice(1).split('/');
+  } else if (path.startsWith('/')) {
+    segments = path.slice(1).split('/');
+  } else {
+    segments = path.split('/');
+    if (segments[0] === '.') segments = segments.slice(1);
+    else while (segments[0] === '..') segments = segments.slice(1);
+  }
+  if (segments.every(isClean)) return null;
+  return bad(segments.includes('') ? 'an empty segment: // or a trailing /' : 'a . or .. segment after the start');
+}
+
 /**
  * In scripts, no specifier of any kind may be absolute: a leading / (any count: a site-root, protocol-relative
  * or filesystem path), or a file:, blob:, javascript:, vbscript: or data: URL.
@@ -1469,7 +1514,7 @@ function checkPackageJson(ctx, project) {
   const projectAbs = join(ctx.root, project.dir);
   for (const field of [...ENTRY_FIELDS, 'imports']) {
     for (const t of stringLeaves(pkg[field])) {
-      const chars = specifierCharProblem(t, { pattern: true });
+      const chars = specifierShapeProblem(t, 'path') ?? specifierCharProblem(t, { pattern: true });
       if (chars) out.push({ file, line: 1, ...chars, message: `${field}: ${chars.message}` });
     }
   }
@@ -1510,10 +1555,19 @@ function checkPackageJson(ctx, project) {
   return out;
 }
 
-function scriptTurboProblems(file, scripts) {
-  return Object.entries(scripts)
-    .filter(([, cmd]) => typeof cmd === 'string' && /\bturbo\b/i.test(cmd))
-    .map(([name]) => ({ file, line: 1, rule: 'conformance', message: `scripts.${name} mentions turbo; run tasks through node tools/run-tasks.mjs` }));
+// A project script that reaches out of the project in an obvious way: .., an absolute path or ~, cd, command
+// substitution or an environment variable. Scripts are programs; review is the control, this only refuses
+// the plain escapes.
+const SCRIPT_ESCAPE = /\.\.|(?:^|[\s=:;&|(])["']?[/~]|\bcd\s|\$|`/;
+
+function scriptTurboProblems(file, scripts, { root = false } = {}) {
+  const out = [];
+  for (const [name, cmd] of Object.entries(scripts)) {
+    if (typeof cmd !== 'string') continue;
+    if (/\bturbo\b/i.test(cmd)) out.push({ file, line: 1, rule: 'conformance', message: `scripts.${name} mentions turbo; run tasks through node tools/run-tasks.mjs` });
+    if (!root && SCRIPT_ESCAPE.test(cmd)) out.push({ file, line: 1, rule: 'conformance', message: `scripts.${name} reaches outside the project (.., an absolute path or ~, cd, $(...), backticks or $VARIABLES); a project script runs plain commands on its own files` });
+  }
+  return out;
 }
 
 /**
@@ -1612,7 +1666,7 @@ function checkTsconfig(ctx, fileAbs, depth = 0) {
     ...['rootDir', 'outDir', 'declarationDir', 'tsBuildInfoFile'].map(k => opts[k]), ...['rootDirs', 'typeRoots', 'types'].flatMap(k => [opts[k]].flat()),
     ...['include', 'files'].flatMap(k => Array.isArray(cfg[k]) ? cfg[k] : []), ...(Array.isArray(cfg.references) ? cfg.references.map(r => r?.path) : [])];
   for (const p of named) {
-    const chars = specifierCharProblem(p, { pattern: true });
+    const chars = specifierShapeProblem(p, 'path') ?? specifierCharProblem(p, { pattern: true });
     if (chars) out.push({ file, line: 1, ...chars });
   }
   if (!project) {
@@ -1800,7 +1854,7 @@ export function checkRepo(root, { git } = {}) {
   for (const name of ['turbo.lock', 'microfrontends.json', 'microfrontends.jsonc']) {
     if (existsLink(join(absRoot, name))) problems.push({ file: name, line: 1, rule: 'turbo-config', message: `${name} is not allowed: it configures turbo outside turbo.json` });
   }
-  problems.push(...scriptTurboProblems('package.json', rootPkg.scripts && typeof rootPkg.scripts === 'object' ? rootPkg.scripts : {}));
+  problems.push(...scriptTurboProblems('package.json', rootPkg.scripts && typeof rootPkg.scripts === 'object' ? rootPkg.scripts : {}, { root: true }));
   if (Object.hasOwn(rootPkg, 'turbo')) problems.push({ file: 'package.json', line: 1, rule: 'turbo-config', message: 'a "turbo" key in package.json is not allowed; use turbo.json' });
   problems.push(...checkTurboConfigs(ctx, absRoot, true));
   for (const name of readdirSync(absRoot)) {
@@ -1888,7 +1942,8 @@ export function checkRepo(root, { git } = {}) {
       if (found.problems.length > MAX_FILE_PROBLEMS) problems.push({ file, line: found.problems[MAX_FILE_PROBLEMS].line, rule: found.problems[MAX_FILE_PROBLEMS].rule, message: `${found.problems.length - MAX_FILE_PROBLEMS} more problem(s) in this file not listed` });
       for (const s of found.specs) {
         // The specifier's own rule first (its message is the more specific); then the one character policy.
-        const p = (SCRIPT_EXT.has(ext) ? scriptAbsoluteProblem(s.spec, s.kind) : null) ?? checkSpecifier(ctx, project, fileAbs, s) ?? specifierCharProblem(s.spec, { pattern: s.kind === 'glob' });
+        const p = specifierShapeProblem(s.spec, s.kind, { trailingSlash: MARKUP_EXT.has(ext), pattern: s.kind === 'glob' })
+          ?? (SCRIPT_EXT.has(ext) ? scriptAbsoluteProblem(s.spec, s.kind) : null) ?? checkSpecifier(ctx, project, fileAbs, s) ?? specifierCharProblem(s.spec, { pattern: s.kind === 'glob' });
         if (p) problems.push({ file, line: s.line, ...p });
       }
     }
