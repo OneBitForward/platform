@@ -41,10 +41,14 @@ setThemePreference('dark'); // 'light', 'dark' or 'system'
 
 ## Using it
 
-1. Serve `dist/design-system.css`, `dist/theme-init.js` and the fonts from your own origin.
+1. Serve `dist/design-system.css`, its `dist/masks/` folder (next to it), `dist/theme-init.js` and the fonts from your own origin. Add `dist/copy.js` if you show copy buttons or command blocks and `dist/theme-switch.js` if you show the theme switch.
 2. Paste `dist/icons.svg` once into the page body and use icons with `<svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg>`.
 3. Write HTML with the `ob-` classes from the agent guide.
 4. Run the validator on your product folder.
+
+### Under a strict Content-Security-Policy
+
+Everything works under `Content-Security-Policy: default-src 'self'`. The CSS has no `data:` URLs. The select arrow, checkbox tick and breadcrumb separator are files in `dist/masks/`, loaded relative to the stylesheet, so keep `masks/` next to `design-system.css` (or next to `components.css`). The scripts are external files. If you serve the masks elsewhere, set `--ob-mask-chevron`, `--ob-mask-check` or `--ob-mask-separator` to an absolute URL in `@layer product`. These are the only `--ob-*` properties a product may set. The agent guide lists the full file layout.
 
 ### Where product CSS goes
 
@@ -72,7 +76,7 @@ const save = button('Save', { submit: true });
 const state = statusBadge('Passing', 'success');
 ```
 
-Also available: `textArea`, `checkbox`, `radio`, `switchControl` and `icon`. Every label and value is escaped. Variants and states are checked against fixed lists. Only the options object's own properties are read: unknown keys are ignored, and a polluted `Object.prototype` cannot add attributes.
+Also available: `textArea`, `checkbox`, `radio`, `switchControl` and `icon`. Since 0.2.0 there are also `copyButton` (a copy-to-clipboard button), `command` (a command block that reuses it), `stat` and `statGrid` (count tiles and filters), `check`, `checkBadge`, `checkList` and `checkGroup` (expandable result rows), `navStatus`, `navItem` and `nav` (sidebar navigation with status and sub-items) and `themeSwitch`. Link targets go through `safeHref(href, { external })`. Its result is safe in an attribute by itself: it refuses `&`, `"`, `'`, `<`, `>`, backticks, spaces, control, bidi and zero-width characters and backslashes. With `external: false` it accepts only same-origin paths, `?query` and `#fragment`: no `//host`, no scheme, and no path with `//` or a `.` or `..` segment (also as `%2e`). Values such as `/.//host` stay same-origin in a browser, but a server must never echo an href into a `Location` header; otherwise it also accepts `http://`, `https://` (the `//` is required, so `https:evil.test` is refused), `mailto:` and `//host`. `stat`, `navItem` and `nav` links are same-origin by default; set `external: true` on a tile or an item to link to another site. `themeSwitch({ id })` needs a unique id, which also names its radio group, so two switches on a page never share one. `command()` and `copyButton()` throw on text with control, format or default-ignorable characters (emoji with a variation selector included) or a blank last line (see AGENT-GUIDE.md); `command()` also refuses a second line unless `multiline: true`. A copy target needs the `data-ob-copy-source` attribute (`command()` adds it). The copy controls protect against untrusted text in trusted markup; injected markup is out of scope (the page's escaping and Content-Security-Policy are the control), and the visibility checks are defence in depth. Ids that the scripts read as globals, such as `obCopy`, are refused. Lists must not have empty slots. Every label and value is escaped. Variants and states are checked against fixed lists. Only the options object's own properties are read: unknown keys are ignored, and a polluted `Object.prototype` cannot add attributes.
 
 ### Entry points
 
@@ -84,6 +88,9 @@ Also available: `textArea`, `checkbox`, `radio`, `switchControl` and `icon`. Eve
 | `@onebitforward/design-system/tokens.json` | Every token with its resolved value |
 | `@onebitforward/design-system/manifest` | The component manifest |
 | `@onebitforward/design-system/design-system.css` | The stylesheet (also `tokens.css` and `components.css`) |
+| `@onebitforward/design-system/masks/*` | The mask images the stylesheet loads from `masks/` |
+| `@onebitforward/design-system/copy.js` | Copy behaviour for copy buttons and command blocks (external, CSP-safe) |
+| `@onebitforward/design-system/theme-switch.js` | Wires the theme switch (external, CSP-safe) |
 | `@onebitforward/design-system` | A small index: `VERSION` plus the `html` and `theme` exports |
 
 The root index is deliberately small and framework-free. Nothing React-specific is exported yet. Framework components will get their own entry point, such as `./react`.
@@ -109,14 +116,15 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 
 **What it detects:**
 
-- **Raw colours.** In `.html`, `.htm` and `.svg` markup, only colour attributes are read: `style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color` and `lighting-color`. In script and component files every string literal is checked. There is one exemption: a string that is exactly a URL fragment (`#feed`) written straight after `href`, `xlink:href`, `xlinkHref` or `to` with `=` or `:`, on the same line, such as `href="#feed"`, `to={"#top"}`, `{ href: "#top" }` or `el.href = "#top"`. Any other string that looks like a hex colour is a finding, including `data-c="#fff"`, `<Box bg="#fff"/>` and `title="#fff"`. Use a token instead. If a string like this must exist, build it outside the lint's view only with a reviewed exception. Covered forms:
+- **Raw colours.** In `.html`, `.htm` and `.svg` markup, only colour attributes are read: `style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color` and `lighting-color`. In script and component files every string literal is checked. There is one exemption: a string that is exactly a URL fragment (`#feed`) written straight after `href`, `xlink:href` or `xlinkHref` with `=` or `:`, on the same line, such as `href="#feed"`, `{ href: "#top" }` or `el.href = "#top"`, or after a JSX `to=` attribute (whitespace before `to`, `=` straight after it), such as `<Link to="#feed" />` or `to={"#top"}`. `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config, `const to = "#fff"` and `stop.to = "#fff"` are findings. Known limit: `let to="#fff"` (no space around `=`) reads exactly like a JSX attribute, so it is exempt. Any other string that looks like a hex colour is a finding, including `data-c="#fff"`, `<Box bg="#fff"/>` and `title="#fff"`. Use a token instead. If a string like this must exist, build it outside the lint's view only with a reviewed exception. Covered forms:
   - hex colours, including inside JS strings, template literals and CSS escapes;
   - colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`);
   - CSS named colours used as whole-word values of colour properties and of SVG `fill` and `stroke`. `transparent`, `currentColor`, `inherit` and the other keywords are allowed;
   - colours inside at-rule blocks such as `@font-face`, `@property` and `@page`.
 - **Unknown `ob-` classes** and unknown `--ob-*` tokens.
 - **Redefined tokens:** any `--ob-*` token a product redefines, in CSS, `style` attributes, `setProperty` or style objects.
-- **Underlined links or buttons.**
+- **Underlined links or buttons** in product CSS. The system underlines running-text links on hover and focus itself.
+- **`data:` URLs** in CSS `url()`, `image-set()` (also as a quoted string), `src()` and `@import` (`@import url(data:...)` and `@import "data:..."`), in `style` attributes and JSX style objects, and in script strings such as `el.style.background = "url(data:...)"`, which a strict Content-Security-Policy blocks. CSS escapes and line continuations (`da\` at a line end, then `ta:`) are undone first.
 - **Hand-made select arrows.**
 - **Missing attributes:** components without the attributes they require.
 - **Bad root attributes:** `data-character`, `data-accent` and `data-theme` values that do not exist.
@@ -141,7 +149,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
 npm run design-system:gallery
 ```
 
-This serves the package on `127.0.0.1` with a strict Content-Security-Policy and prints the URL. The switches at the top are a review tool only. Address any combination with `?character=soft&accent=ember&mode=dark`. Add `&products=assigned` to show each sample screen in its own product's character and accent.
+This serves the package on `127.0.0.1` with a strict Content-Security-Policy and prints the URL. Add `-- --csp` to serve with exactly `default-src 'self'`, the policy of a strict host. The switches at the top are a review tool only. Address any combination with `?character=soft&accent=ember&mode=dark`. Add `&products=assigned` to show each sample screen in its own product's character and accent.
 
 ## Changing the system
 

@@ -12,6 +12,9 @@
 //   unknown-token      var(--ob-*) references to custom properties that do not exist
 //   token-override     redefining a --ob-* custom property outside the design system
 //   underline          text-decoration: underline on links or buttons
+//   data-url           a data: URL in CSS url(), image-set(), src() or @import, in a style attribute or
+//                      JSX style object, or in a script string holding url(data:...): a strict
+//                      Content-Security-Policy blocks it
 //   select-arrow       appearance: none on a select (hand-rolled dropdown arrows)
 //   missing-attribute  a component used without the attributes the manifest requires
 //   root-attribute     data-character, data-accent or data-theme with a value that does not exist
@@ -55,6 +58,24 @@ const HEX = /(^|[^\w&#-])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
 const HEX_ONLY = /^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i;
 const HEX_IN_TEXT = /(^|[\s(,:'"`])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])/i;
 const CLASS_TOKEN = /(?<![\w#-])ob-[a-z0-9]+(?:(?:-|--|__)[a-z0-9]+)*(?![\w$-]|\{)/g;
+// data: URLs in url(), src(), image-set() and @import. Each pattern is linear: no
+// two adjacent repeats over the same characters, no [^x]* after a repeated prefix.
+const DATA_URL = /(?:-webkit-)?(?:url|src|image-set)\(\s*(?:["']\s*)?data:/i;
+const QUOTED_DATA = /["']\s*data:/i;
+const IMAGE_SET = /image-set\(/i;
+const CSS_CONTINUATION = /\\(?:\r\n|[\n\r\f])/g;
+
+/**
+ * True when CSS text (a declaration value, an @import prelude or a script string
+ * holding CSS) loads a data: URL. Line continuations and CSS escapes are undone
+ * first, so da\<newline>ta: and \64 ata: are seen.
+ */
+export function hasDataUrl(text, { quoted = false } = {}) {
+  const value = decodeCssEscapes(text.replace(CSS_CONTINUATION, ''));
+  return DATA_URL.test(value) || ((quoted || IMAGE_SET.test(value)) && QUOTED_DATA.test(value));
+}
+// Host-overridable custom properties: a host may repoint these (in CSS) to where it serves the files.
+const HOST_PROPERTY = /^--ob-mask-[a-z0-9-]+$/;
 const LINKISH = /(^|[\s,>+~(&])(a|button)(?=$|[\s,.:#[>+~)])|\blink\b|btn|button|\[href|:link|:visited|role=["']?button/i;
 const ROOT_ATTRIBUTES = ['data-character', 'data-accent', 'data-theme'];
 
@@ -91,7 +112,8 @@ const sha256 = path => `sha256-${createHash('sha256').update(readFileSync(path))
 
 /** A predicate for a vendored copy's own files: listed by name, in its folder, with the shipped content. */
 export function vendoredFiles(folder, files) {
-  const own = new Map(Object.entries(files).filter(([name]) => basename(name) === name).map(([name, hash]) => [join(resolve(folder), name), hash]));
+  // A plain file name, or one level down in masks/ (the shipped mask images). Never "..".
+  const own = new Map(Object.entries(files).filter(([name]) => /^(?:masks\/)?[\w-]+(?:\.[\w-]+)+$/.test(name)).map(([name, hash]) => [join(resolve(folder), ...name.split('/')), hash]));
   return path => {
     const hash = own.get(resolve(path));
     return hash !== undefined && sha256(path) === hash;
@@ -187,9 +209,11 @@ function blankCssComments(text, scss) {
   return out + text.slice(last);
 }
 
+const isImport = piece => /^@import\b/i.test(decodeCssEscapes(piece.trimStart().slice(0, 40)));
+
 /**
- * Scan CSS in one pass. Returns preludes (selectors and at-rules, with offsets)
- * and declarations { property, value, offset, context } where context is the
+ * Scan CSS in one pass. Returns preludes (selectors and at-rules, with offsets),
+ * top-level @import statements (imports) and declarations { property, value, offset, context } where context is the
  * enclosing selectors joined. Declarations directly inside at-rules such as
  * @font-face, @property and @page are included.
  */
@@ -197,15 +221,17 @@ export function scanCss(text, { scss = false, inline = false } = {}) {
   const clean = blankCssComments(text, scss);
   const preludes = [];
   const declarations = [];
+  const imports = [];
   const stack = inline ? [{ prelude: '', context: '' }] : [];
   let segment = 0;
   let quote = null;
   let parens = 0;
   let overflow = 0;
   const declaration = (start, end) => {
-    if (!stack.length && !scss) return; // SCSS allows $variables at the top level
     const piece = clean.slice(start, end);
     const lead = piece.length - piece.trimStart().length;
+    if (!stack.length && isImport(piece)) { imports.push({ text: piece, offset: start + lead }); return; }
+    if (!stack.length && !scss) return; // SCSS allows $variables at the top level
     const context = stack.at(-1)?.context || stack.at(-1)?.prelude.slice(0, 200) || '';
     const colon = piece.indexOf(':');
     const property = colon < 1 ? '' : piece.slice(0, colon).trim();
@@ -247,7 +273,7 @@ export function scanCss(text, { scss = false, inline = false } = {}) {
     }
   }
   declaration(segment, clean.length);
-  return { preludes, declarations };
+  return { preludes, declarations, imports };
 }
 
 function colourIn(value, property) {
@@ -257,11 +283,17 @@ function colourIn(value, property) {
   return false;
 }
 
+/** A --ob-mask-* property the manifest lets a host repoint. */
+const isHostProperty = (name, ctx) => HOST_PROPERTY.test(name) && ctx.rules.tokens.has(name);
+
+const reportDataUrl = (ctx, at, where) => ctx.report(at, 'data-url', `data: URL in ${where}. A strict Content-Security-Policy blocks it; serve the file from your own origin.`);
+
 function checkDeclaration(d, ctx, { inlineTag } = {}) {
   const property = decodeCssEscapes(d.property).toLowerCase();
   const value = decodeCssEscapes(stripUrls(d.value));
   const at = d.offset;
-  if (property.startsWith('--ob-')) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
+  if (property.startsWith('--ob-') && !isHostProperty(property, ctx)) ctx.report(at, 'token-override', `${property} is a design system token; products must not redefine it.`);
+  if (hasDataUrl(d.value)) reportDataUrl(ctx, at, `"${property || 'declaration'}"`);
   if (colourIn(value, property)) ctx.report(at, 'raw-colour', `raw colour in "${property}: ${value.trim().slice(0, 80)}". Use a --ob-color-* token.`);
   if (/^text-decoration(-line)?$/.test(property) && /underline/i.test(value) && (inlineTag ? /^(a|button)$/i.test(inlineTag) : LINKISH.test(d.context))) {
     ctx.report(at, 'underline', 'links and buttons are never underlined.');
@@ -273,7 +305,10 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
 }
 
 function checkCss(text, base, ctx, options = {}) {
-  const { preludes, declarations } = scanCss(text, options);
+  const { preludes, declarations, imports } = scanCss(text, options);
+  // @import "data:..." needs no url(): any quoted data: URL in the prelude counts.
+  // A "{" inside the URL (url(data:text/css,a{})) makes the scanner read the @import as a block prelude.
+  for (const i of [...imports, ...preludes.filter(p => isImport(p.text))]) if (hasDataUrl(i.text, { quoted: true })) reportDataUrl(ctx, base + i.offset, '@import');
   for (const p of preludes) {
     if (p.text.startsWith('@')) continue;
     for (const match of decodeCssEscapes(p.text).matchAll(/\.(ob-[\w-]+)/g)) ctx.className(match[1], base + p.offset);
@@ -360,6 +395,8 @@ function checkMarkup(text, ctx) {
     const attrs = parseAttributes(attrSource);
     const style = attrs.get('style');
     if (style?.startsWith('{')) { // JSX style object
+      // In a script file its strings are checked one by one in checkScript.
+      if (!ctx.inScript && hasDataUrl(style)) reportDataUrl(ctx, index, 'a style value');
       if (/textDecoration\s*:\s*['"`][^'"`]*underline/.test(style) && /^(a|button|Link)$/.test(tag)) ctx.report(index, 'underline', 'links and buttons are never underlined.');
       if (/appearance\s*:\s*['"`]none/i.test(style) && /^select$/i.test(tag)) ctx.report(index, 'select-arrow', 'do not restyle a select. Wrap the native select in <span class="ob-select">.');
     } else if (style) {
@@ -453,7 +490,13 @@ export function scanScript(text) {
   return { code: code + text.slice(last), strings };
 }
 
-const URL_PROPERTY = /(?:^|[^\w$:-])(?:href|xlink:href|xlinkHref|to)\s*[=:]\s*\{?\s*$/;
+/** Decode \xHH, \uHHHH and \u{H...} in a script string, so "url(\x64ata:...)" is seen. */
+const decodeJsEscapes = text => text.replace(/\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}/g,
+  (_, x, u, braced) => String.fromCodePoint(Math.min(Number.parseInt(x ?? u ?? braced, 16), 0x10ffff)));
+
+// href, xlink:href and xlinkHref with "=" or ":"; to only as a JSX attribute (to="#x", to={"#x"}):
+// whitespace or the line start before it, "=" straight after it. Never `to:` or `to =`.
+const URL_PROPERTY = /(?:(?:^|[^\w$:-])(?:href|xlink:href|xlinkHref)\s*[=:]|(?:^|\s)to=)\s*(?:\{\s*)?$/;
 const FRAGMENT = /^#[A-Za-z0-9_-]+$/;
 
 /**
@@ -471,7 +514,7 @@ function linkFragment(code, s) {
 
 function checkScript(text, base, ctx) {
   const { code, strings } = scanScript(text);
-  const shifted = { ...ctx, report: (o, r, m) => ctx.report(base + o, r, m), className: (c, o) => ctx.className(c, base + o), token: (t, o) => ctx.token(t, base + o) };
+  const shifted = { ...ctx, inScript: true, report: (o, r, m) => ctx.report(base + o, r, m), className: (c, o) => ctx.className(c, base + o), token: (t, o) => ctx.token(t, base + o) };
   checkMarkup(code, shifted);
   for (const match of code.matchAll(/classList\.(?:add|remove|toggle|replace|contains)\(([^()\n]{0,500})\)/g)) {
     for (const token of match[1].matchAll(CLASS_TOKEN)) shifted.className(token[0], match.index);
@@ -483,7 +526,8 @@ function checkScript(text, base, ctx) {
       shifted.report(s.start + hit.index + (hit[1]?.length ?? 0), 'raw-colour', `raw colour in string "${value.trim().slice(0, 60)}". Use a --ob-color-* token.`);
     }
     for (const match of value.matchAll(/var\(\s*(--ob-[\w-]+)/g)) shifted.token(match[1], s.start + match.index);
-    if (/^--ob-[\w-]+$/.test(value)) {
+    if (hasDataUrl(decodeJsEscapes(value))) reportDataUrl(shifted, s.start, 'a style value');
+    if (/^--ob-[\w-]+$/.test(value) && !isHostProperty(value, ctx)) {
       const after = code.slice(s.end ?? s.start, (s.end ?? s.start) + 8).trimStart();
       const before = code.slice(Math.max(0, s.start - 24), s.start - 1).trimEnd();
       const objectKey = after.startsWith(':') && /[{,]$/.test(before);

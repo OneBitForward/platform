@@ -70,6 +70,9 @@
     });
     var assigned = document.querySelector('[data-demo-control="assigned"]');
     if (assigned) assigned.checked = state.assigned;
+    // The theme switch examples (dist/theme-switch.js) show the same mode as the toolbar.
+    var switches = document.querySelectorAll('.ob-theme-switch input[type="radio"]');
+    for (var i = 0; i < switches.length; i++) switches[i].checked = switches[i].value === state.mode;
   }
 
   function copy(button) {
@@ -109,10 +112,12 @@
       var target = event.target;
       var match = /^demo-(character|accent|mode)$/.exec(target.name || '');
       if (match) state[match[1]] = pick(allowed[match[1]], target.value, state[match[1]]);
+      else if (target.closest && target.closest('.ob-theme-switch')) state.mode = pick(allowed.mode, target.value, state.mode);
       else if (target.getAttribute('data-demo-control') === 'assigned') state.assigned = target.checked;
       else return;
       apply();
       persist();
+      syncControls();
     });
 
     document.addEventListener('click', function (event) {

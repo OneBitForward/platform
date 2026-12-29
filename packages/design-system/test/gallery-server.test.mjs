@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { allowedHost, createGalleryServer, CSP, main, PACKAGE_DIR, resolveRequest } from '../scripts/gallery.mjs';
+import { allowedHost, createGalleryServer, CSP, HOST_CSP, main, PACKAGE_DIR, parseArgs, resolveRequest } from '../scripts/gallery.mjs';
 
 let server;
 let port;
@@ -96,6 +96,35 @@ describe('gallery server', () => {
     assert.equal(started.address().address, '127.0.0.1');
     assert.match(lines[0], /^Design system gallery: http:\/\/127\.0\.0\.1:\d+\/demo\/index\.html$/);
     await new Promise(r => started.close(r));
+  });
+
+  it('serves with exactly the strict host policy under --csp, and only accepts the fixed modes', async () => {
+    assert.equal(HOST_CSP, "default-src 'self'");
+    assert.doesNotMatch(CSP, /data:/);
+    assert.deepEqual(parseArgs([]), { csp: 'gallery' });
+    assert.deepEqual(parseArgs(['--csp']), { csp: 'host' });
+    for (const bad of [['--csp=script-src *'], ['--port', '1'], ["--csp\r\nX-Evil: 1"]]) assert.throws(() => parseArgs(bad), TypeError);
+    assert.throws(() => createGalleryServer({ csp: "default-src *" }), TypeError);
+    assert.throws(() => createGalleryServer({ csp: '__proto__' }), TypeError);
+    const lines = [];
+    const host = main({ argv: ['--csp'], port: 0, log: l => lines.push(l) });
+    await new Promise(r => host.on('listening', r));
+    await new Promise(r => setImmediate(r));
+    const hostPort = host.address().port;
+    const fetchHost = path => new Promise((resolvePromise, reject) => {
+      request({ host: '127.0.0.1', port: hostPort, path }, res => { res.resume(); res.on('end', () => resolvePromise(res)); }).on('error', reject).end();
+    });
+    assert.match(lines[0], /Content-Security-Policy: default-src 'self'/);
+    for (const [path, type] of [['/demo/index.html', 'text/html; charset=utf-8'], ['/dist/masks/chevron.svg', 'image/svg+xml'], ['/dist/copy.js', 'text/javascript; charset=utf-8'], ['/dist/theme-switch.js', 'text/javascript; charset=utf-8'], ['/demo/favicon.svg', 'image/svg+xml']]) {
+      const res = await fetchHost(path);
+      assert.equal(res.statusCode, 200, path);
+      assert.equal(res.headers['content-security-policy'], "default-src 'self'", path);
+      assert.equal(res.headers['content-type'], type, path);
+      assert.equal(res.headers['x-content-type-options'], 'nosniff', path);
+    }
+    assert.equal((await fetchHost('/nope')).headers['content-security-policy'], "default-src 'self'");
+    await new Promise(r => host.close(r));
+    assert.throws(() => main({ argv: ['--bogus'], port: 0, log: () => {} }), TypeError);
   });
 
   it('answers 400 to request targets URL parsing rejects, and keeps serving', async () => {

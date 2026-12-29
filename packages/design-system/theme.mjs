@@ -64,3 +64,18 @@ export function resolveTheme(preference, matchMedia = globalThis.matchMedia) {
  * the sha256 hash printed in dist/AGENT-GUIDE.md) or as dist/theme-init.js.
  */
 export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("${THEME_STORAGE_KEY}");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})();`;
+
+/**
+ * Wires every ob-theme-switch on the page: ships as dist/theme-switch.js, an
+ * external classic script (CSP-safe, no inline code). It marks the saved choice
+ * as checked when the page loads, and a change on any switch (also one added
+ * later: the listener is delegated) applies and saves the choice and keeps the
+ * other switches in step. Only the three known values are ever applied. No globals.
+ */
+export const THEME_SWITCH_SCRIPT = `(function(){"use strict";var K="${THEME_STORAGE_KEY}",V=["light","dark","system"],d=document,r=d.documentElement;
+function get(){try{var t=localStorage.getItem(K);return t==="light"||t==="dark"?t:"system"}catch(e){return"system"}}
+function sync(v){var l=d.querySelectorAll(".ob-theme-switch input[type=radio]");for(var i=0;i<l.length;i++)l[i].checked=l[i].value===v}
+function set(v){if(V.indexOf(v)===-1)return;if(v==="system")r.removeAttribute("data-theme");else r.setAttribute("data-theme",v);try{if(v==="system")localStorage.removeItem(K);else localStorage.setItem(K,v)}catch(e){}sync(v)}
+d.addEventListener("change",function(e){var t=e.target;if(t instanceof HTMLInputElement&&t.type==="radio"&&t.closest(".ob-theme-switch"))set(t.value)});
+addEventListener("storage",function(e){if(e.key===K||e.key===null){var v=get();if(v==="system")r.removeAttribute("data-theme");else r.setAttribute("data-theme",v);sync(v)}});
+if(d.readyState==="loading")d.addEventListener("DOMContentLoaded",function(){sync(get())});else sync(get())})();`;

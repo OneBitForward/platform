@@ -1,6 +1,6 @@
 {
   "name": "@onebitforward/design-system",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -18,6 +18,9 @@
     "./components.css": "./dist/components.css",
     "./icons.svg": "./dist/icons.svg",
     "./theme-init.js": "./dist/theme-init.js",
+    "./theme-switch.js": "./dist/theme-switch.js",
+    "./copy.js": "./dist/copy.js",
+    "./masks/*": "./dist/masks/*",
     "./validate-rules.json": "./dist/validate-rules.json",
     "./package.json": "./package.json"
   },

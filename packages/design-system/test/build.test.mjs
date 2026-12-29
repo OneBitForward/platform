@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { build, buildTokensCss, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
+import { assertCspSafe, build, cssHasDataUrl, buildTokensCss, hostProperties, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, SAFE_MASK, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
 import { loadTokens, readTokenFiles } from '../lib/tokens.mjs';
 
 const outputs = build();
@@ -68,7 +68,7 @@ describe('build output', () => {
   });
 
   it('only references tokens that exist', () => {
-    const known = new Set(tokenCatalogue(model).map(t => t.cssName));
+    const known = new Set([...tokenCatalogue(model).map(t => t.cssName), ...hostProperties(manifest)]);
     for (const match of css.matchAll(/var\((--ob-[\w-]+)/g)) assert.ok(known.has(match[1]), match[1]);
   });
 
@@ -298,7 +298,7 @@ describe('vendorable validator', () => {
     temps.push(dir);
     const vendor = join(dir, 'vendor');
     mkdirSync(vendor);
-    for (const [path, content] of outputs) if (path.startsWith('dist/')) writeFileSync(join(vendor, path.slice(5)), content);
+    for (const [path, content] of outputs) if (path.startsWith('dist/')) { mkdirSync(join(vendor, path.slice(5), '..'), { recursive: true }); writeFileSync(join(vendor, path.slice(5)), content); }
     mkdirSync(join(dir, 'app'));
     writeFileSync(join(dir, 'app', 'ok.html'), '<html data-accent="teal"><button type="button" class="ob-button ob-button--primary">Go</button></html>\n');
     writeFileSync(join(dir, 'app', 'bad.css'), '.a { color: #000; --ob-color-accent: red; }\n');
@@ -323,7 +323,7 @@ describe('vendorable validator', () => {
 
   function vendorInto(folder) {
     mkdirSync(folder, { recursive: true });
-    for (const [path, content] of outputs) if (path.startsWith('dist/')) writeFileSync(join(folder, path.slice(5)), content);
+    for (const [path, content] of outputs) if (path.startsWith('dist/')) { mkdirSync(join(folder, path.slice(5), '..'), { recursive: true }); writeFileSync(join(folder, path.slice(5)), content); }
   }
 
   it('checks the whole repository when vendored at the repository root', () => {
@@ -353,3 +353,87 @@ describe('vendorable validator', () => {
   });
 });
 
+
+describe('CSP-strict hosts', () => {
+  const masks = [...outputs].filter(([path]) => path.startsWith('dist/masks/'));
+
+  it('ships each mask as a plain shape-only SVG file: no script, no style, no link, no entity', () => {
+    assert.deepEqual(masks.map(([p]) => p).sort(), manifest.masks.map(m => `dist/${m.file}`).sort());
+    for (const [path, svg] of masks) {
+      assert.match(svg, SAFE_MASK, path);
+      assert.doesNotMatch(svg, /script|style|href|on[a-z]+=|<!|&|url\(|foreignObject|xlink|data:/i, path);
+      assert.ok(svg.length < 400, path);
+    }
+    for (const bad of [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><script>alert(1)</script></svg>\n',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path onload="alert(1)" d="M0 0"/></svg>\n',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" onload="x"><path d="M0 0"/></svg>\n',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="https://evil.test/x.svg#a"/></svg>\n',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0" fill="url(https://evil.test/#p)"/></svg>\n',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style>@import "x"</style><path d="M0 0"/></svg>\n',
+      '<!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0"/></svg>\n',
+    ]) {
+      assert.doesNotMatch(bad, SAFE_MASK);
+      assert.throws(() => assertCspSafe(new Map([['dist/masks/x.svg', bad]])), /plain shape-only SVG/);
+    }
+  });
+
+  it('has no data: URL in any shipped or gallery stylesheet, and the build refuses one', () => {
+    const dataUrl = /(?:url|src|image-set)\(\s*(?:["']\s*)?data:|["']\s*data:/i;
+    for (const [path, content] of outputs) if (path.endsWith('.css')) assert.doesNotMatch(content, dataUrl, path);
+    for (const file of ['demo/gallery.css']) assert.doesNotMatch(readFileSync(join(PACKAGE_DIR, file), 'utf8'), dataUrl, file);
+    assert.doesNotMatch(gallery, /(?:href|src)="data:/i);
+    for (const bad of ['.a{mask:url("data:image/svg+xml,x")}', '.a{background:url( data:image/png;base64,AA)}', ".a{background:image-set('data:x' 1x)}",
+      '.a{background:image-set(url(a.png) 1x, "data:x" 2x)}', '@import "data:text/css,x";', '@import url(data:text/css,x);', '.a{background:url("da\\\nta:x")}', '.a{mask:-webkit-image-set(url( data:x) 1x)}']) {
+      assert.throws(() => assertCspSafe(new Map([['dist/components.css', bad]])), /data: URL/, bad);
+    }
+    // Strict on purpose for our own CSS: a quoted "data:" anywhere in a file with @import would also be refused.
+    assert.doesNotThrow(() => assertCspSafe(new Map([['dist/x.css', '.a{content:"data: none"}'], ['dist/y.css', '@import url(/a.css);'], ['dist/x.js', 'url(data:x)']])));
+  });
+
+  it('keeps every 0.2.0 build pattern linear on about 1 MB of hostile input', () => {
+    const MB = 1024 * 1024;
+    const time = fn => { const started = performance.now(); fn(); return performance.now() - started; };
+    for (const css of [`url(${' '.repeat(MB)}`, `url(${'\n'.repeat(MB)}`, 'image-set('.repeat(100000), `@import${'" '.repeat(MB / 2)}`, 'url(" '.repeat(MB / 5), '\\\n'.repeat(MB / 2)]) {
+      assert.ok(time(() => cssHasDataUrl(css)) < 1000);
+    }
+    const head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"';
+    for (const svg of [`${head}${' fill="a"'.repeat(MB / 9)}`, `${head}${' stroke="a a a'.repeat(MB / 14)}`, `${head}><path${' d="0"'.repeat(MB / 6)}`, `${head}>${'<path d="0"/>'.repeat(MB / 13)}</svg>`, `${head} fill="${' '.repeat(MB)}`]) {
+      assert.ok(time(() => SAFE_MASK.test(svg)) < 1000);
+    }
+  });
+
+  it('points every mask at a file next to the stylesheet, through a property a host can repoint', () => {
+    for (const file of ['dist/components.css', 'dist/design-system.css']) {
+      const content = outputs.get(file);
+      for (const m of manifest.masks) {
+        assert.ok(content.includes(`mask: var(${m.property}, url("${m.file}"))`), `${file}: ${m.name}`);
+        assert.ok(content.includes(`-webkit-mask: var(${m.property}, url("${m.file}"))`), `${file}: ${m.name}`);
+      }
+      const urls = [...content.matchAll(/url\(\s*["']?([^"')]+)/g)].map(x => x[1]);
+      assert.deepEqual([...new Set(urls)].sort(), manifest.masks.map(m => m.file).sort(), file);
+    }
+    // The gallery loads ../dist/design-system.css, so masks/ resolves to dist/masks/.
+    assert.match(gallery, /<link rel="stylesheet" href="\.\.\/dist\/design-system\.css">/);
+    assert.deepEqual(hostProperties(manifest), ['--ob-mask-chevron', '--ob-mask-check', '--ob-mask-separator']);
+  });
+
+  it('documents the file layout a strict host serves, and loads the scripts externally', () => {
+    assert.match(guide, /## How a CSP-strict host serves the files/);
+    assert.match(guide, /default-src 'self'/);
+    for (const m of manifest.masks) assert.ok(guide.includes(`/design-system/${m.file}`), m.file);
+    for (const file of ['copy.js', 'theme-switch.js', 'theme-init.js', 'icons.svg']) assert.ok(guide.includes(`/design-system/${file}`), file);
+    assert.match(gallery, /<script src="\.\.\/dist\/copy\.js" defer><\/script>/);
+    assert.match(gallery, /<script src="\.\.\/dist\/theme-switch\.js" defer><\/script>/);
+    assert.equal(outputs.get('dist/copy.js'), readFileSync(join(PACKAGE_DIR, 'src/copy.js'), 'utf8'));
+    for (const file of ['dist/copy.js', 'dist/theme-switch.js']) assert.ok(JSON.parse(outputs.get('dist/validate-rules.json')).files[file.slice(5)], file);
+    for (const m of manifest.masks) assert.ok(JSON.parse(outputs.get('dist/validate-rules.json')).files[m.file], m.file);
+  });
+
+  it('records the package version in the manifest and exports the new files', () => {
+    assert.equal(manifest.version, pkg.version);
+    assert.equal(pkg.exports['./copy.js'], './dist/copy.js');
+    assert.equal(pkg.exports['./theme-switch.js'], './dist/theme-switch.js');
+    assert.equal(pkg.exports['./masks/*'], './dist/masks/*');
+  });
+});

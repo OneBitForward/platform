@@ -7,13 +7,13 @@
 //   node scripts/build.mjs --check   exit 1 if any generated file differs
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatRatio } from '../lib/color.mjs';
 import { accentSummary, contrastReport } from '../lib/contrast.mjs';
 import { cssValue, DERIVED_TOKENS, formatValue, loadTokens, MODES, PREFIX, readTokenFiles, resolveToken } from '../lib/tokens.mjs';
-import { THEME_INIT_SCRIPT, THEME_STORAGE_KEY } from '../theme.mjs';
+import { THEME_INIT_SCRIPT, THEME_STORAGE_KEY, THEME_SWITCH_SCRIPT } from '../theme.mjs';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LAYERS = '@layer reset, tokens, base, components, utilities, product;';
@@ -34,7 +34,34 @@ export function loadSources(root = PACKAGE_DIR) {
   const css = Object.fromEntries(SOURCES.map(name => [name, read(root, `src/${name}.css`).trim()]));
   const { version } = JSON.parse(read(root, 'package.json'));
   const baseline = JSON.parse(read(root, 'api-baseline.json'));
-  return { model, manifest, css, version, baseline, validator: read(root, 'validate.mjs'), icons: read(root, 'src/icons.svg').trim(), samples: read(root, 'src/gallery/samples.html').trim() };
+  const masks = readdirSync(join(root, 'src/masks')).filter(name => name.endsWith('.svg')).sort().map(name => [name, read(root, `src/masks/${name}`)]);
+  return {
+    model, manifest, css, version, baseline, masks,
+    validator: read(root, 'validate.mjs'), copy: read(root, 'src/copy.js'),
+    icons: read(root, 'src/icons.svg').trim(), samples: read(root, 'src/gallery/samples.html').trim(),
+  };
+}
+
+// ---------- CSP safety ----------
+
+/** A mask file: one <svg> with shapes only. No script, no style, no links, no event handlers, no entities. */
+export const SAFE_MASK = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"(?: (?:fill|stroke|stroke-width|stroke-linecap|stroke-linejoin)="[\w .-]+")*>(?:<(?:path|circle|rect|polyline|line)(?: (?:d|cx|cy|r|x|y|width|height|rx|points|x1|y1|x2|y2)="[\w .,-]+")+\/>)+<\/svg>\n$/;
+// Linear patterns (no adjacent repeats over the same characters): see the timing tests.
+const DATA_URL = /(?:-webkit-)?(?:url|src|image-set)\(\s*(?:["']\s*)?data:/i;
+const QUOTED_DATA = /["']\s*data:/i;
+/** True when shipped CSS loads a data: URL: url(), src(), image-set() with a quoted URL, or @import. */
+export function cssHasDataUrl(text) {
+  const css = text.replace(/\\(?:\r\n|[\n\r\f])/g, ''); // undo line continuations (da\<newline>ta:)
+  return DATA_URL.test(css) || (/image-set\(|@import/i.test(css) && QUOTED_DATA.test(css));
+}
+
+/** Throw when a shipped stylesheet uses a data: URL (a strict CSP blocks them) or a mask file is not plain shapes. */
+export function assertCspSafe(outputs) {
+  for (const [path, content] of outputs) {
+    if (path.endsWith('.css') && cssHasDataUrl(content)) throw new Error(`${path} uses a data: URL. Ship the image as a file in src/masks/ instead.`);
+    if (path.startsWith('dist/masks/') && !SAFE_MASK.test(content)) throw new Error(`${path} is not a plain shape-only SVG.`);
+  }
+  return outputs;
 }
 
 // ---------- tokens.css ----------
@@ -126,17 +153,20 @@ export function tokenCatalogue(model) {
   return [...seen.values()];
 }
 
+/** Custom properties a host may set to repoint the shipped mask files. */
+export const hostProperties = manifest => manifest.masks.map(m => m.property);
+
 /** Public names: every --ob-* custom property and every ob-* class. Sorted. */
 export function publicNames({ model, manifest }) {
   return {
-    tokens: tokenCatalogue(model).map(e => e.cssName).sort(),
+    tokens: [...tokenCatalogue(model).map(e => e.cssName), ...hostProperties(manifest)].sort(),
     classes: [...new Set(manifest.components.flatMap(c => [...c.classes, ...Object.values(c.variants).flat()]))].sort(),
   };
 }
 
 /** The rules dist/validate.mjs checks against, so dist/ can be vendored alone. */
 // Files a vendored copy of dist/ treats as its own, with their content hashes.
-const VENDORED = ['validate.mjs', 'design-system.css', 'tokens.css', 'components.css', 'theme-init.js', 'icons.svg'];
+const VENDORED = ['validate.mjs', 'design-system.css', 'tokens.css', 'components.css', 'theme-init.js', 'theme-switch.js', 'copy.js', 'icons.svg'];
 const hashOf = text => `sha256-${createHash('sha256').update(text).digest('base64')}`;
 
 export function buildValidateRules(sources, dist = new Map()) {
@@ -151,7 +181,8 @@ export function buildValidateRules(sources, dist = new Map()) {
     required: manifest.components.flatMap(c => c.required),
     attributes,
     deprecated: baseline.deprecated,
-    files: Object.fromEntries(VENDORED.filter(name => dist.has(`dist/${name}`)).map(name => [name, hashOf(dist.get(`dist/${name}`))])),
+    files: Object.fromEntries([...VENDORED, ...[...dist.keys()].filter(p => p.startsWith('dist/masks/')).map(p => p.slice(5))]
+      .filter(name => dist.has(`dist/${name}`)).map(name => [name, hashOf(dist.get(`dist/${name}`))])),
   }, null, 2)}\n`;
 }
 
@@ -210,8 +241,25 @@ export function buildGuide({ model, manifest }) {
   p(`Characters: ${model.characters.map(c => `\`${c}\``).join(', ')} (default \`${model.defaults.character}\`). Accents: ${model.accents.map(a => `\`${a}\``).join(', ')} (default \`${model.defaults.accent}\`).`);
 
   p('## Loading the system');
-  p('```html\n<head>\n  <script src="/design-system/theme-init.js"></script>\n  <link rel="stylesheet" href="/design-system/design-system.css">\n</head>\n<body>\n  <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->\n</body>\n```');
-  p('Serve the files from your own origin. The CSS has no `@import` and no external URLs.');
+  p('```html\n<head>\n  <script src="/design-system/theme-init.js"></script>\n  <link rel="stylesheet" href="/design-system/design-system.css">\n  <script src="/design-system/copy.js" defer></script>\n  <script src="/design-system/theme-switch.js" defer></script>\n</head>\n<body>\n  <!-- paste dist/icons.svg here once, then use <svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-check"/></svg> -->\n</body>\n```');
+  p('Serve the files from your own origin. The CSS has no `@import`, no external URLs and no `data:` URLs; it references only the mask files in `masks/`, relative to itself. `copy.js` is needed only for copy buttons and command blocks, `theme-switch.js` only for the theme switch.');
+
+  p('## How a CSP-strict host serves the files');
+  p("Everything works under `Content-Security-Policy: default-src 'self'`: no inline script, no inline style, no `data:` URL, no third-party request. Serve this layout from your own origin, keeping the folder structure, because the stylesheets find the masks by the relative URL `masks/<name>.svg`:");
+  const layout = ['/design-system/design-system.css   (or tokens.css + components.css, side by side)', '/design-system/theme-init.js       in <head>, before the stylesheet', '/design-system/theme-switch.js     only if you show the theme switch', '/design-system/copy.js             only if you show copy buttons or command blocks', '/design-system/icons.svg           paste once into <body>, or reference as /design-system/icons.svg#ob-icon-<name>', ...manifest.masks.map(mk => `/design-system/${mk.file}`.padEnd(35) + mk.use)];
+  p(['```text', ...layout, '```'].join('\n'));
+  p('Serve `.svg` as `image/svg+xml`, `.css` as `text/css` and `.js` as `text/javascript`, with `X-Content-Type-Options: nosniff`. The mask files are plain shapes: no script, no styles, no external references (a build check and a test enforce this). With a narrower policy, masks need `img-src \'self\'`, the scripts `script-src \'self\'` and the stylesheet `style-src \'self\'`.');
+  p(`If you serve the masks somewhere else, repoint them in CSS with an absolute URL; these are the only \`--ob-*\` properties a product may set: ${manifest.masks.map(mk => '`' + mk.property + '`').join(', ')}.`);
+  p('```css\n@layer product {\n  :root { --ob-mask-chevron: url("/static/ui/chevron.svg"); }\n}\n```');
+
+  p('## Copy buttons and the theme switch');
+  p('`copy.js` copies only from an element that opts in. The element named by `data-ob-copy-target` must carry `data-ob-copy-source`, be rendered (not `display: none`) and visible (where the browser supports `checkVisibility()`, not `visibility: hidden` or `opacity: 0`), hold text only (no child elements) and not be a `script`, `style`, `template`, `textarea` or `input`. Anything else is refused: the tooltip says "Copy is not available here" and nothing is selected. `command()` and the command block examples add the marker for you; add it yourself to a `<code>` you point a copy button at:');
+  p('```html\n<code id="order-id" data-ob-copy-source>ORD-2026-0042</code>\n```');
+  p('Copy text is refused when it holds a control character other than tab and line feed (Unicode Cc), a format character such as a bidi control or zero-width joiner (Cf), a line or paragraph separator (Zl, Zp), any default-ignorable code point (variation selectors included, so an emoji with U+FE0F is refused) or the blank braille pattern U+2800, or when its last line is blank (a line feed followed only by whitespace). Copy buttons keep interior line feeds. A command block copies one line only, because many terminals run a pasted multi-line command line by line; `command(text, { multiline: true })` opts in and marks the code element `data-ob-copy-multiline`, which `copy.js` requires. `command()` and `copyButton()` in `html.mjs` throw on the same text, so it is never rendered.');
+  p('What this protects against: untrusted text placed in trusted markup, such as a command or an ID that came from a user or a repository. Injected markup is out of scope: if an attacker can add elements or attributes, the page\'s escaping and its Content-Security-Policy are the control. The marker, visibility and text-only checks are defence in depth.');
+  p('If the clipboard is unavailable, a target\'s text is selected and the tooltip says "Select and copy manually"; with `data-ob-copy-text` there is nothing to select, so it says "Copying is not available in this browser". Ids that the scripts read as globals (`obCopy` and a few DOM method names) are refused by the renderers, so an element id can never switch `copy.js` off.');
+  p('Without JavaScript, copy buttons do nothing and the text stays selectable by hand; theme switches show the radios but do not change the mode. Both are fine as they are: nothing breaks and nothing is hidden.');
+  p('Give every theme switch a unique `id` and use it as the radio group\'s `name`, so two switches on one page (say, a top bar and a settings panel) never share one radio group. `themeSwitch({ id })` requires the id and does this for you; `theme-switch.js` keeps every switch in step.');
 
   p('## Where product CSS goes');
   p(`The system declares \`${LAYERS}\` Write product CSS inside the last layer, so it wins over every system layer without \`!important\`:`);
@@ -250,8 +298,8 @@ export function buildGuide({ model, manifest }) {
 
   p('## What the validator checks');
   p('`validate.mjs` is a conformance lint that catches mistakes. It is not a security control and does not make untrusted code safe.');
-  p('Detected: hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.');
-  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href`, `xlinkHref` or `to` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`). Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
+  p('Detected: `data:` URLs in CSS `url()`, `image-set()`, `src()` and `@import`, in `style` attributes, JSX style objects and script strings such as `"url(data:...)"` (a strict Content-Security-Policy blocks them), hex colours (also inside JS strings and template literals, and through CSS escapes), colour functions (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`), CSS named colours as values of colour properties and of SVG `fill`/`stroke`, colours in at-rule blocks such as `@font-face`, `@property` and `@page`, unknown `ob-*` classes, unknown `--ob-*` tokens, redefined `--ob-*` tokens, underlined links and buttons, restyled selects, missing required attributes, and unknown `data-character`/`data-accent`/`data-theme` values. Deprecated names give a warning.');
+  p('Not detected: colours built at run time (string concatenation, numbers passed to canvas), classes added through variables, CSS-in-JS objects other than inline JSX `style`, regular expression literals that contain quotes, and files other than `.css`, `.scss`, `.html`, `.htm`, `.svg`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.vue` and `.svelte`. Files over 2 MB are refused, symbolic links are skipped, and finding no supported file is an error (exit 2), never a pass. In `.html` and `.svg` markup only colour attributes (`style`, `fill`, `stroke`, `color`, `bgcolor`, `stop-color`, `flood-color`, `lighting-color`) are read for colours. In script and component files every string is checked, except a string that is exactly a URL fragment written right after `href`, `xlink:href` or `xlinkHref` with `=` or `:` on the same line (`href="#feed"`, `{ href: "#top" }`), or after a JSX `to=` attribute (`<Link to="#feed" />`, `to={"#feed"}`). `to:` and `to =` are not exempt, so `{ to: "#fff" }` in a gradient config is a finding. Known limit: `let to="#fff"` (no space around `=`) reads like a JSX attribute and is exempt. Anything else that looks like a hex colour, such as `data-c="#fff"` or `title="#fff"`, is a finding: use a token.');
 
   p('## Never do this');
   for (const rule of manifest.neverDo) lines.push(`- ${rule.text}`);
@@ -430,9 +478,11 @@ ${indent(c.examples.map(e => exampleBlock(c, e)).join('\n'), '    ')}
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="OneBit Forward design system gallery: every token and component in every character, accent and mode.">
 <title>Design system gallery</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="favicon.svg">
 <!-- Generated by packages/design-system/scripts/build.mjs. Do not edit; change components.manifest.json or src/gallery/ and rebuild. -->
 <script src="gallery.js"></script>
+<script src="../dist/copy.js" defer></script>
+<script src="../dist/theme-switch.js" defer></script>
 <link rel="stylesheet" href="../dist/design-system.css">
 <link rel="stylesheet" href="foundations.css">
 <link rel="stylesheet" href="gallery.css">
@@ -484,11 +534,14 @@ export function build(root = PACKAGE_DIR) {
     ['dist/AGENT-GUIDE.md', buildGuide(sources)],
     ['dist/icons.svg', `${sources.icons}\n`],
     ['dist/theme-init.js', `${THEME_INIT_SCRIPT}\n`],
+    ['dist/theme-switch.js', `${THEME_SWITCH_SCRIPT}\n`],
+    ['dist/copy.js', sources.copy],
+    ...sources.masks.map(([name, svg]) => [`dist/masks/${name}`, svg]),
     ['demo/index.html', buildGallery(sources)],
     ['demo/foundations.css', foundationsCss(sources.model, version)],
   ]);
   outputs.set('dist/validate-rules.json', buildValidateRules(sources, outputs));
-  return outputs;
+  return assertCspSafe(outputs);
 }
 
 /** Paths whose committed content differs from a fresh build. */

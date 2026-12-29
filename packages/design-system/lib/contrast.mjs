@@ -54,7 +54,17 @@ export function contrastReport(model) {
       const soft = composite(token('fill'), softShare, surface('surface'));
       add('accent', 'text', token('text'), 'accent-soft on surface', soft, TEXT, accent);
       for (const name of LINK_SURFACES) add('accent', 'focus', token('focus'), name, surface(name), NON_TEXT, accent);
+      // On the accent-soft fill: a pressed stat tile (label, number, status icon) and the
+      // current navigation item (status icon, including the grey "unknown" one).
+      for (const text of ['text', 'text-secondary']) add('component', text, surface(text), 'accent-soft on surface', soft, TEXT, accent);
+      for (const status of [...STATUSES, 'text-tertiary']) add('component', status, surface(status), 'accent-soft on surface', soft, NON_TEXT, accent);
     }
+    // Status icons on the other surfaces the new components use: the copied check on the
+    // code background, navigation status on the hovered item, stat and check icons on surfaces.
+    for (const status of STATUSES) {
+      for (const name of ['code-background', 'surface-muted', 'surface-raised']) add('component', status, surface(status), name, surface(name), NON_TEXT);
+    }
+    add('component', 'text-tertiary', surface('text-tertiary'), 'surface-muted', surface('surface-muted'), NON_TEXT);
   }
   return rows;
 }
