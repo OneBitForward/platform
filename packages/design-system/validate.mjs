@@ -464,9 +464,9 @@ const FRAGMENT = /^#[A-Za-z0-9_-]+$/;
  */
 function linkFragment(code, s) {
   if (!FRAGMENT.test(s.value) || !`'"\``.includes(code[s.start - 1])) return false;
-  const from = Math.max(0, s.start - 81);
-  const lineStart = code.lastIndexOf('\n', s.start - 2) + 1;
-  return URL_PROPERTY.test(code.slice(Math.max(from, lineStart), s.start - 1));
+  // At most 80 characters back, cut at the last newline: constant work per string.
+  const before = code.slice(Math.max(0, s.start - 81), s.start - 1);
+  return URL_PROPERTY.test(before.slice(before.lastIndexOf('\n') + 1));
 }
 
 function checkScript(text, base, ctx) {
