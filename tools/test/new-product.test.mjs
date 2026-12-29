@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { checkRepo } from '../boundaries.mjs';
-import { acquireLock, addToLockfile, LOCK_NAME, main, nameError, productFiles, RESERVED } from '../new-product.mjs';
+import { acquireLock, addToLockfile, LOCK_NAME, main, nameError, productFiles, RESERVED, writeLockfile } from '../new-product.mjs';
 import { cleanup, track } from './helpers.mjs';
 
 const REPO = join(import.meta.dirname, '..', '..');
@@ -163,6 +163,20 @@ describe('new-product: in a copy of the repository', () => {
     assert.match(errors[1], /nothing was created/);
     assert.equal(existsSync(join(third, 'products/shop')), false);
     assert.equal(readFileSync(join(third, 'package-lock.json'), 'utf8'), before);
+  });
+
+  it('removes its temporary lockfile when the rename fails, and keeps one it did not write', () => {
+    const dir = track(mkdtempSync(join(tmpdir(), 'platform-lock-')));
+    const lockPath = join(dir, 'package-lock.json');
+    writeFileSync(lockPath, 'old');
+    assert.throws(() => writeLockfile(lockPath, { a: 1 }, { rename: () => { throw new Error('rename failed'); } }), /rename failed/);
+    assert.equal(existsSync(`${lockPath}.${process.pid}.tmp`), false);
+    assert.equal(readFileSync(lockPath, 'utf8'), 'old');
+    writeFileSync(`${lockPath}.${process.pid}.tmp`, 'theirs');
+    assert.throws(() => writeLockfile(lockPath, { a: 1 }), /EEXIST/);
+    assert.equal(readFileSync(`${lockPath}.${process.pid}.tmp`, 'utf8'), 'theirs');
+    writeLockfile(join(dir, 'other.json'), { a: 1 });
+    assert.equal(readFileSync(join(dir, 'other.json'), 'utf8'), '{\n  "a": 1\n}\n');
   });
 
   it('waits for the lock, and gives up with a clear message when it is never released', () => {

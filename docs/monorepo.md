@@ -156,7 +156,8 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 **Paths and loaders**
 
-- One character policy for every specifier the check reads: JS imports, `require()`, `new URL(…, import.meta.url)`, workers and worklets, CSS `@import`, `url()` and file functions, markup URL attributes, `package.json` `exports`/`imports`/`main`/… targets and tsconfig paths. After the language's own decoding (CSS escapes, JS string escapes), a specifier may hold only `A-Z a-z 0-9 . _ - / @ # ? = + ,`, with `:` only after a known scheme (`node:`, `http:`, `https:`, `data:`, `blob:`, `file:`, `mailto:`, `tel:`) and `*` only in patterns (`exports`, `imports`, tsconfig, `import.meta.glob`). Anything else fails (`non-literal-import`): a backslash (a `/` to browsers), whitespace and control characters (stripped by browsers), `%` (percent-encoded `..`), `~` (a bundler package prefix), `& ; [ ] { } * ! $ |`, quotes and non-ASCII. So a `data:` URL with markup or `%`, or a URL with `&`, fails too. Relative specifiers are then resolved as a browser resolves a URL against the file (`new URL(spec, file)`), after dropping `?query` and `#fragment`.
+- One character policy for every specifier the check reads: JS imports, `require()`, `new URL(…, import.meta.url)`, workers and worklets, CSS `@import`, `url()` and file functions, markup URL attributes, `package.json` `exports`/`imports`/`main`/… targets and tsconfig paths. After the language's own decoding (CSS escapes, JS string escapes), a specifier may hold only `A-Z a-z 0-9 . _ - / @ # ? = + ,`, with `:` only after a known scheme (`node:`, `http:`, `https:`, `data:`, `blob:`, `file:`, `mailto:`, `tel:`) and `*` only in patterns (`exports`, `imports`, tsconfig, `import.meta.glob`). Anything else fails (`non-literal-import`): a backslash (a `/` to browsers), whitespace and control characters (stripped by browsers), `%` (percent-encoded `..`), `~` (a bundler package prefix), `& ; [ ] { } * ! $ |`, quotes and non-ASCII. So a `data:` URL with markup or `%`, or a URL with `&`, fails too. Relative specifiers must stay in the project under every reading: as a browser resolves a URL against the file (`new URL(spec, file)`, `?query` and `#fragment` dropped), and as Node's CommonJS resolver, esbuild and tsc join it as a path (where `?` and `#` are filename characters). A `/` after the first `?` or `#` fails (`non-literal-import`); `./a.css?raw` and `#internal/x` pass.
+- In scripts (`.js`, `.mjs`, `.cjs`, `.ts` and the rest), no specifier of any kind may start with `/` (a site-root, protocol-relative or filesystem path) or use `file:`, `blob:`, `javascript:` or `vbscript:` (`outside-project`); `data:` fails for workers and URLs (`outside-project`) and imports (`url-import`). A prototype page loads `/ds/` files with `<script src>`, not from a script. `new URL(literal, base)` is read only with `import.meta.url` as the base: as a worker, worklet or service-worker argument any other base fails, and anywhere a `..` literal with another base fails (`non-literal-import`).
 
 - A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
   - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
@@ -208,7 +209,7 @@ The design system's own gallery and sample markup are inside the subset, so the 
 - Turbo configs (`turbo-config`):
   - a remote cache, or a team, token or API;
   - `env` or `passThroughEnv`, or `globalEnv` other than `STUDIO_TOOL_VERSIONS`;
-  - `inputs` or `outputs` with `..` or an absolute path; `outputs` must be plain globs (no `{}`, `()`, `|`, `~`, `..` anywhere, or a leading `/`);
+  - `inputs` or `outputs` with `..` or an absolute path; `outputs` must be plain globs (no `{}`, `()`, `[]`, `|`, `?`, `~`, a backslash, `..` anywhere, or a leading `/`);
   - `inputs` that exclude everything;
   - a cached `check`, or `check` outputs;
   - package configs that do not extend `["//"]`;
@@ -265,6 +266,11 @@ The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, 
   Direct `module[...]` and `arguments[n](…)` fail.
 - Bundler configuration such as Vite `resolve.alias`, and Wrangler's `main`. When products adopt Vite and Wrangler, extend the check to their configs.
 - Paths inside JSON data files (for example a web manifest named `manifest.json`).
+- Remote and protocol-relative URLs in CSS and HTML (`https://…`, `//cdn…`). A remote-content policy is a later decision.
+- Run-time filesystem and process access through `node:` built-ins (`node:fs`, `node:child_process`, `node:worker_threads` with a computed path).
+- How esbuild, Vite and tsc resolve paths was read from their resolvers' documented behaviour, not executed against these fixtures.
+- Tools that read their own configuration from `package.json`: `postcss`, `browserslist` and `babel` keys fail today; when another such tool is adopted, add its key and config file names to the build-config list.
+- Case: on macOS (case-insensitive) `./Foo.mjs` and `./foo.mjs` name the same file inside a project. Names that differ only in case are not compared.
 - Imports in files outside every project (root `tools/`, `.github/`). npm links every workspace into the root `node_modules`, so a root script could import a product without declaring it; root files are tooling and are reviewed, not boundary-checked.
 - Markdown and text files: `.md` and `.txt` are inert, so HTML written inside them is not scanned. Nothing serves them as pages here; MDX, which would run them, is refused.
 - Code generated at build time.

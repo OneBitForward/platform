@@ -353,6 +353,9 @@ export function scriptSpecifiers(src) {
   const loader = (line, message) => problems.push({ line, rule: 'unsafe-loader', message });
   const computed = (line, what) => problems.push({ line, rule: 'non-literal-import', message: `${what} with a computed argument cannot be checked` });
   const member = j => at(j).t === 'id' || isPunc(at(j), ')') || isPunc(at(j), ']'); // an expression before [
+  // new URL(<literal>, import.meta.url) with the URL token at j: the literal is resolved against this file.
+  const urlOnMeta = j => literal(at(j + 2)) !== null && isPunc(at(j + 3), ',') && at(j + 4).v === 'import' && isPunc(at(j + 5), '.') && at(j + 6).v === 'meta'
+    && isPunc(at(j + 7), '.') && at(j + 8).v === 'url' && isPunc(at(j + 9), ')');
   for (let k = 0; k < tokens.length; k++) {
     const tok = tokens[k];
     if (tok.t === 'str' && HTML_SINKS.has(tok.v) && isPunc(at(k - 1), '[') && member(k - 2) && isPunc(at(k + 1), ']')) {
@@ -417,14 +420,19 @@ export function scriptSpecifiers(src) {
       loader(tok.line, 'Function() can import anything; it cannot be checked');
     } else if (tok.v === 'URL' && prev.t === 'id' && prev.v === 'new' && isPunc(next, '(')) {
       const v = literal(at(k + 2));
-      if (v !== null && isPunc(at(k + 3), ',') && at(k + 4).v === 'import' && isPunc(at(k + 5), '.') && at(k + 6).v === 'meta') specs.add(v, tok.line, 'url');
+      if (urlOnMeta(k)) specs.add(v, tok.line, 'url');
+      else if (v !== null && /(?:^|[\\/])\.\.(?:[\\/?#]|$)/.test(v)) {
+        // Against any other base (location.href, document.baseURI, a variable) a .. path cannot be checked.
+        problems.push({ line: tok.line, rule: 'non-literal-import', message: `new URL(${JSON.stringify(v.slice(0, 40))}, ...): a .. path is checked only against import.meta.url` });
+      }
     } else if (((tok.v === 'Worker' || tok.v === 'SharedWorker') && prev.t === 'id' && prev.v === 'new' && isPunc(next, '('))
       || (tok.v === 'addModule' && afterDot && isPunc(next, '('))
       || (tok.v === 'register' && afterDot && at(k - 2).v === 'serviceWorker' && isPunc(next, '('))) {
       // Scripts loaded by URL: workers, worklets, service workers. new URL('...', import.meta.url) as the
       // argument is checked by the URL branch.
       const v = literal(at(k + 2));
-      const viaUrl = at(k + 2).v === 'new' && at(k + 3).v === 'URL' && isPunc(at(k + 4), '(') && literal(at(k + 5)) !== null;
+      // new URL(literal, base) as the argument: checked (by the URL branch) only when the base is import.meta.url.
+      const viaUrl = at(k + 2).v === 'new' && at(k + 3).v === 'URL' && isPunc(at(k + 4), '(') && urlOnMeta(k + 3);
       if (v !== null) specs.add(v, tok.line, 'asset');
       else if (!viaUrl) computed(tok.line, `${tok.v}()`);
     } else if (tok.v === 'importScripts' && isPunc(next, '(')) {
@@ -1286,8 +1294,15 @@ const SPEC_SCHEME = /^(?:node|https?|data|blob|file|javascript|vbscript|mailto|t
 const SPEC_CHAR = /[A-Za-z0-9._\-/@#?=+,]/;
 export function specifierCharProblem(spec, { pattern = false } = {}) {
   if (typeof spec !== 'string') return null;
-  let rest = spec.slice(SPEC_SCHEME.exec(spec)?.[0].length ?? 0);
+  const scheme = SPEC_SCHEME.exec(spec);
+  let rest = spec.slice(scheme?.[0].length ?? 0);
   if (pattern && rest.startsWith('!')) rest = rest.slice(1);
+  // A query or fragment never needs a /: with one, a path reading (? and # as filename characters) and a URL
+  // reading disagree. (A leading # is a package import or a same-document fragment.)
+  const cut = rest.slice(1).search(/[?#]/);
+  if (!scheme && cut >= 0 && rest.slice(cut + 1).includes('/')) {
+    return { rule: 'non-literal-import', message: `${JSON.stringify(spec.slice(0, 60))}: a / after ? or # is read differently by browsers and by Node, esbuild and tsc; remove it` };
+  }
   for (const c of rest) {
     if (SPEC_CHAR.test(c) || (pattern && c === '*')) continue;
     return { rule: 'non-literal-import', message: `${JSON.stringify(spec.slice(0, 60))}: specifier has characters the checker does not resolve the way browsers and build tools do (${JSON.stringify(c)}); use only letters, digits and . _ - / @ # ? = + ,` };
@@ -1295,8 +1310,25 @@ export function specifierCharProblem(spec, { pattern = false } = {}) {
   return null;
 }
 
-/** Whether a relative specifier, resolved as a browser resolves a URL against the file, stays in `dirAbs`. */
+/**
+ * In scripts, no specifier of any kind may be absolute: a leading / (any count: a site-root, protocol-relative
+ * or filesystem path), or a file:, blob:, javascript:, vbscript: or data: URL.
+ */
+function scriptAbsoluteProblem(spec, kind) {
+  // (A data: import is refused as url-import by checkSpecifier.)
+  if (spec.startsWith('/') || /^(?:file|blob|javascript|vbscript):/i.test(spec) || (/^data:/i.test(spec) && kind !== 'import' && kind !== 'require')) {
+    return { rule: 'outside-project', message: `${spec.slice(0, 60)}: absolute paths and file:, blob:, javascript:, vbscript: and data: URLs are not allowed in scripts; use a relative path or a package name` };
+  }
+  return null;
+}
+
+/**
+ * Whether a relative specifier stays in `dirAbs` under every reading: as a browser resolves a URL against the
+ * file (query and fragment dropped), and as Node's CommonJS resolver, esbuild and tsc join it as a path (where
+ * ? and # are filename characters).
+ */
 function resolvesWithin(dirAbs, fileAbs, spec) {
+  if (!within(dirAbs, resolve(dirname(fileAbs), spec))) return false;
   const path = spec.split(/[?#]/)[0];
   if (path === '') return true;
   let target;
@@ -1691,7 +1723,7 @@ export function turboConfigProblems(cfg, isRoot) {
     }
     for (const p of Array.isArray(task.outputs) ? task.outputs : []) {
       // Plain globs only: no braces or extglobs (which can expand to ..), no ~, no .. anywhere, no leading /.
-      if (badPath(p) || /[{}~()|]|\.\.|^!?\//.test(String(p)) || String(p).includes('$TURBO_ROOT$')) out.push(`tasks.${name}.outputs ${p} must be a plain glob inside the project (no {}, (), |, ~, .. or leading /)`);
+      if (badPath(p) || /[{}~()|[\]?\\]|\.\.|^!?\//.test(String(p)) || String(p).includes('$TURBO_ROOT$')) out.push(`tasks.${name}.outputs ${p} must be a plain glob inside the project (no {}, (), [], |, ?, ~, \\, .. or leading /)`);
     }
     if (bare === 'check' && Array.isArray(task.outputs) && task.outputs.length) out.push(`tasks.${name}: check must not write outputs`);
   }
@@ -1856,7 +1888,7 @@ export function checkRepo(root, { git } = {}) {
       if (found.problems.length > MAX_FILE_PROBLEMS) problems.push({ file, line: found.problems[MAX_FILE_PROBLEMS].line, rule: found.problems[MAX_FILE_PROBLEMS].rule, message: `${found.problems.length - MAX_FILE_PROBLEMS} more problem(s) in this file not listed` });
       for (const s of found.specs) {
         // The specifier's own rule first (its message is the more specific); then the one character policy.
-        const p = checkSpecifier(ctx, project, fileAbs, s) ?? specifierCharProblem(s.spec, { pattern: s.kind === 'glob' });
+        const p = (SCRIPT_EXT.has(ext) ? scriptAbsoluteProblem(s.spec, s.kind) : null) ?? checkSpecifier(ctx, project, fileAbs, s) ?? specifierCharProblem(s.spec, { pattern: s.kind === 'glob' });
         if (p) problems.push({ file, line: s.line, ...p });
       }
     }

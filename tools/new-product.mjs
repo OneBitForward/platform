@@ -173,6 +173,21 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * Writes the lockfile through an exclusively created temporary file and a rename. If the rename fails, the
+ * temporary file is removed; a temporary file that already existed (not ours) is left alone.
+ */
+export function writeLockfile(lockPath, lock, { rename = renameSync } = {}) {
+  const tmp = `${lockPath}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(lock, null, 2)}\n`, { flag: 'wx' });
+  try {
+    rename(tmp, lockPath);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 /** Takes the generator lock (an exclusively created file). Throws after `timeoutMs`. Returns a release function. */
 export function acquireLock(root, timeoutMs = 10_000) {
   const path = join(root, LOCK_NAME);
@@ -215,9 +230,7 @@ function create(root, name, log) {
       mkdirSync(join(path, '..'), { recursive: true });
       writeFileSync(path, content, { flag: 'wx' });
     }
-    const tmp = `${lockPath}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(lock, null, 2)}\n`, { flag: 'wx' });
-    renameSync(tmp, lockPath);
+    writeLockfile(lockPath, lock);
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     return { code: 1, message: `${e.message}; nothing was created` };

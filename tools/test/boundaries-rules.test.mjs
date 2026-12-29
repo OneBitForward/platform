@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
+import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MARKUP_LIMITS, MAX_CYCLES, parseJsonc, preprocessorMarkupProblems, scriptSpecifiers, specifierCharProblem, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
 import { baseRepo, cleanup, linearBudget, SCRIPTS, TURBO } from './helpers.mjs';
 
 after(cleanup);
@@ -234,6 +234,48 @@ describe('one specifier character policy (round 6, A)', () => {
   });
 });
 
+describe('every reading stays in the project; scripts take no absolute specifiers (round 7)', () => {
+  const fails = (file, src, rule) => {
+    const got = checkRepo(withFile(file, src)).problems.filter(p => p.file === file).map(p => p.rule);
+    assert.ok(rule ? got.includes(rule) : got.length, `${file} ${JSON.stringify(src)}: ${JSON.stringify(got)}`);
+  };
+  it('a ? or # before ../ cannot hide a path out of the project (F1)', () => {
+    for (const [file, src] of [
+      ['products/a/src/m.cjs', "module.exports = require('./x?/../../../b/src/s.cjs');\n"], ['products/a/src/m.cjs', "module.exports = require('./x#/../../../b/src/s.cjs');\n"],
+      ['products/a/src/m.cjs', "require.resolve('./x?/../../../b/src/s.cjs');\n"], ['products/a/src/m.cts', "const x = require('./x?/../../../b/src/s.cjs');\n"],
+      ['products/a/src/m.mjs', "import './x?/../../../b/src/index.mjs';\n"], ['products/a/src/m.mjs', "import './x#/../../../b/src/index.mjs';\n"], ['products/a/src/m.mjs', "await import('./x?/../../../b/src/index.mjs');\n"],
+      ['products/a/src/m.mjs', "import.meta.resolve('./x?/../../../b/src/index.mjs');\n"], ['products/a/src/m.mjs', "import.meta.glob('./x?/../../../b/src/*.mjs');\n"],
+      ['products/a/src/m.ts', '/// <reference path="x?/../../../b/src/index.d.ts" />\n'], ['products/a/src/s.css', '@import "x?/../../../b/src/x.css";'], ['products/a/src/s.css', 'a{b:url(x?/../../../b/src/x.css)}'],
+      ['products/a/src/i.html', '<script type="module" src="x?/../../../b/src/index.mjs"></script>\n'], ['products/a/src/m.mjs', "new URL('./x?/../../../b/x.png', import.meta.url);\n"],
+    ]) fails(file, src);
+    // The path reading alone (? and # as filename characters): ./x?/.. stays at ./, then ../../../b leaves.
+    assert.deepEqual(specifierCharProblem('./x?/../a')?.rule, 'non-literal-import');
+    assert.deepEqual(specifierCharProblem('./x#/a')?.rule, 'non-literal-import');
+    assert.equal(specifierCharProblem('#internal/x'), null);
+    assert.equal(specifierCharProblem('https://x.test/?a=/b'), null);
+    clean(withFile('products/a/src/m.mjs', "import s from './ok.css?raw';\nimport t from './ok.css#x';\n", { 'products/a/src/ok.css': '.o{}\n' }));
+    expectRule(baseRepo({ 'products/a/package.json': pkgA({ imports: { '#x': './x?/../../b/src/index.mjs' } }) }), 'products/a/package.json', 'non-literal-import');
+    expectRule(baseRepo({ 'products/a/package.json': pkgA({ exports: { '.': './x#/../../b/src/index.mjs' } }) }), 'products/a/package.json', 'non-literal-import');
+  });
+  it('absolute paths and file:, blob:, javascript:, vbscript: and data: URLs fail in scripts (F2)', () => {
+    const js = 'products/a/src/m.mjs';
+    for (const src of ["new Worker('//abs/products/b/src/s.cjs');\n", "new Worker('/abs/products/b/src/s.cjs');\n", "new Worker('file:///abs/b/s.cjs');\n", "new Worker(new URL('file:///abs/b/s.cjs', import.meta.url));\n",
+      "new Worker(new URL('///abs/b/s.cjs', import.meta.url));\n", "import 'file:///abs/b/index.mjs';\n", "import '//abs/b/index.mjs';\n", "new SharedWorker('blob:x');\n", "importScripts('/w.js');\n",
+      "CSS.paintWorklet.addModule('javascript:x');\n", "navigator.serviceWorker.register('/sw.js');\n", "new URL('vbscript:x', import.meta.url);\n", "new Worker('data:text/javascript,x');\n", "require('/abs/x.cjs');\n"]) {
+      fails(js, src, 'outside-project');
+    }
+    fails(js, "await import('data:text/javascript,export default 1');\n", 'url-import');
+  });
+  it('new URL(literal, base) is checked only against import.meta.url (second reviewer)', () => {
+    const js = 'products/a/src/m.mjs';
+    for (const src of ["new Worker(new URL('../other/worker.js', location.href));\n", "new Worker(new URL('./w.js', document.baseURI));\n", "new Worker(new URL('./w.js', import.meta.dirname));\n",
+      "navigator.serviceWorker.register(new URL('./sw.js', base));\n", "fetch(new URL('../../b/x.json', location.href));\n", "new URL('..', document.baseURI);\n"]) {
+      fails(js, src, 'non-literal-import');
+    }
+    clean(withFile(js, "new Worker(new URL('./w.js', import.meta.url), { type: 'module' });\nnew URL('./a.png', location.href);\n", { 'products/a/src/w.js': '\n' }));
+  });
+});
+
 describe('CSS Modules and build configuration are not modelled (round 6, B and C)', () => {
   const css = 'products/a/src/s.css';
   it('*.module.css is refused, and CSS Modules syntax in any CSS is stack', () => {
@@ -320,7 +362,8 @@ describe('prototypes and absolute paths (A3)', () => {
       expectRule(withFile(proto, `<link rel="stylesheet" href="${href}">\n`), proto, 'absolute-path');
     }
     expectRule(withFile('products/a/prototype/app.css', '@import "/packages/x.css";\n'), 'products/a/prototype/app.css', 'absolute-path');
-    clean(withFile('products/a/prototype/app.mjs', "import '/ds/copy.js';\n"));
+    // Scripts take no absolute path at all (round 7): load /ds/ files with <script src> in the page.
+    expectRule(withFile('products/a/prototype/app.mjs', "import '/ds/copy.js';\n"), 'products/a/prototype/app.mjs', 'outside-project');
     expectRule(withFile('products/a/prototype/app.mjs', "import '/x/copy.js';\n"), 'products/a/prototype/app.mjs', 'outside-project');
   });
   it('elsewhere, every site-root path fails: where / is depends on the server', () => {
@@ -329,8 +372,8 @@ describe('prototypes and absolute paths (A3)', () => {
       expectRule(withFile(html, `<script src="${href}"></script>\n`), html, 'absolute-path');
     }
     clean(withFile(html, '<script type="module" src="./src/main.mjs"></script><a href="about.html">x</a><a href="//cdn.x.test/a.js">y</a>\n'));
-    expectRule(withFile('products/a/src/x.mjs', "new URL('/node_modules/x', import.meta.url);\n"), 'products/a/src/x.mjs', 'absolute-path');
-    expectRule(withFile('products/a/src/x.mjs', "import.meta.glob('/node_modules/*');\n"), 'products/a/src/x.mjs', 'absolute-path');
+    expectRule(withFile('products/a/src/x.mjs', "new URL('/node_modules/x', import.meta.url);\n"), 'products/a/src/x.mjs', 'outside-project');
+    expectRule(withFile('products/a/src/x.mjs', "import.meta.glob('/node_modules/*');\n"), 'products/a/src/x.mjs', 'outside-project');
     expectRule(withFile('products/a/src/x.css', '.x{background:url("file:///etc/x")}\n'), 'products/a/src/x.css', 'outside-project');
   });
   it('/ds/ is not special outside a product prototype', () => {
@@ -373,7 +416,7 @@ describe('turbo config (R3)', () => {
       }
     }
     assert.ok(problems({ extends: ['//'], tasks: { '@x/a#build': { outputs: ['dist/**'] } } }, false).some(m => /no package#task/.test(m)));
-    for (const glob of ['dist/{a,..}/**', '{dist,../b}/**', 'dist/@(a|b)/**', 'dist/!(x)', '~/x', 'dist/..x', '/dist/**', '!/dist']) {
+    for (const glob of ['dist/[ab]/**', 'dist/?.js', 'dist\\x', 'dist/{a,..}/**', '{dist,../b}/**', 'dist/@(a|b)/**', 'dist/!(x)', '~/x', 'dist/..x', '/dist/**', '!/dist']) {
       assert.ok(problems({ extends: ['//'], tasks: { build: { outputs: [glob] } } }, false).some(m => /must be a plain glob/.test(m)), glob);
     }
     assert.deepEqual(problems({ extends: ['//'], tasks: { build: { outputs: ['dist/**', '!dist/cache/**', 'demo/index.html'] } } }, false), []);
