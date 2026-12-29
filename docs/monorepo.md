@@ -20,6 +20,7 @@ Every workspace is a project: `packages/<scope>` for shared packages and `produc
 
 - `type` is `product` or `shared`. It must match the folder: products in `products/`, shared packages in `packages/`. A product cannot call itself shared.
 - `scope` is the folder name.
+- The package name is `<org>/<scope>`, where `<org>` is the scope of the root `package.json` name (`@onebitforward/platform`, so `@onebitforward/design-system`), in that exact case. No workspace takes the root's own name. The generator reads the scope from the same place (`repoScope` in `tools/boundaries.mjs`). An unscoped name looks like a folder in CSS `url()` and markup URLs, so `npm run boundaries` refuses it (`conformance`).
 
 `products/` and `packages/` hold only project folders (with a `package.json`) and Markdown files.
 
@@ -156,10 +157,10 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 **Paths and loaders**
 
-- Every specifier of every kind (JS, CSS, markup, `package.json` targets, tsconfig paths) must be in normal form before any other rule (`non-literal-import`). After one optional `?query` or `#fragment`, its `/`-separated segments are: a relative path (one leading `.`, or any number of leading `..`, then clean segments only), a bare or package name (clean segments only), a `#name` (clean segments), or a site-root path (`/` then clean segments). A clean segment is not empty, `.` or `..`. So `x/../../products/b`, `./a/../b`, `a//b` and `./.` fail. A `?query` or `#fragment` is allowed only on a relative or site-root path: on a package name or `#name` (`@x/b?x`, `react#y`, `a.png?v=1`) it fails, because bundlers drop it and resolve the name. Write `./a.png?v=1`. A specifier longer than 2048 characters fails. In CSS and markup, an `@scope/name/…` path is read as a package as well (bundlers fall back to `node_modules`): a workspace package is checked as one, and any other must be a declared dependency (`undeclared-dependency`). In markup, one trailing `/` is allowed (a link to a directory index, `href="../"`); elsewhere it fails. Module specifiers (`import`, `require`, `import()`, `import.meta.resolve`, `require.resolve`) take no scheme but `node:` with clean segments (`url-import`; `file:` is `outside-project`).
+- Every specifier of every kind (JS, CSS, markup, `package.json` targets, tsconfig paths) must be in normal form before any other rule (`non-literal-import`). After one optional `?query` or `#fragment`, its `/`-separated segments are: a relative path (one leading `.`, or any number of leading `..`, then clean segments only), a bare or package name (clean segments only), a `#name` (clean segments), or a site-root path (`/` then clean segments). A clean segment is not empty, `.` or `..`. So `x/../../products/b`, `./a/../b`, `a//b` and `./.` fail. A `?query` or `#fragment` is allowed only on a relative or site-root path: on a package name or `#name` (`@x/b?x`, `react#y`, `a.png?v=1`) it fails, because bundlers drop it and resolve the name. Write `./a.png?v=1`. A specifier longer than 2048 characters fails. In CSS and markup, an `@scope/name/…` path is read as a package as well (bundlers fall back to `node_modules`): a workspace package is checked as one, and any other must be a declared dependency (`undeclared-dependency`). A path whose first segment is any workspace package name (an unscoped one too, which also fails `conformance`) is checked as that package. In markup, one trailing `/` is allowed (a link to a directory index, `href="../"`); elsewhere it fails. Module specifiers (`import`, `require`, `import()`, `import.meta.resolve`, `require.resolve`) take no scheme but `node:` with clean segments (`url-import`; `file:` is `outside-project`).
 
 - One character policy for every specifier the check reads: JS imports, `require()`, `new URL(…, import.meta.url)`, workers and worklets, CSS `@import`, `url()` and file functions, markup URL attributes, `package.json` `exports`/`imports`/`main`/… targets and tsconfig paths. After the language's own decoding (CSS escapes, JS string escapes), a specifier may hold only `A-Z a-z 0-9 . _ - / @ # ? = + ,`, with `:` only after a known scheme (`node:`, `http:`, `https:`, `data:`, `blob:`, `file:`, `mailto:`, `tel:`) and `*` only in patterns (`exports`, `imports`, tsconfig, `import.meta.glob`). Anything else fails (`non-literal-import`): a backslash (a `/` to browsers), whitespace and control characters (stripped by browsers), `%` (percent-encoded `..`), `~` (a bundler package prefix), `& ; [ ] { } * ! $ |`, quotes and non-ASCII. So a `data:` URL with markup or `%`, or a URL with `&`, fails too. Relative specifiers must stay in the project under every reading: as a browser resolves a URL against the file (`new URL(spec, file)`, `?query` and `#fragment` dropped), and as Node's CommonJS resolver, esbuild and tsc join it as a path (where `?` and `#` are filename characters). A `/` after the first `?` or `#` fails (`non-literal-import`); `./a.css?raw` and `#internal/x` pass.
-- In scripts (`.js`, `.mjs`, `.cjs`, `.ts` and the rest), no specifier of any kind may start with `/` (a site-root, protocol-relative or filesystem path) or use `file:`, `blob:`, `javascript:` or `vbscript:` (`outside-project`); `data:` fails for workers and URLs (`outside-project`) and imports (`url-import`). A prototype page loads `/ds/` files with `<script src>`, not from a script. `new URL(literal, base)` is read only with `import.meta.url` as the base: as a worker, worklet or service-worker argument any other base fails, and anywhere a `..` literal with another base fails (`non-literal-import`).
+- In scripts (`.js`, `.mjs`, `.cjs`, `.ts` and the rest), no specifier of any kind may start with `/` (a site-root, protocol-relative or filesystem path) or use `file:`, `blob:`, `javascript:` or `vbscript:` (`outside-project`); `data:` fails for workers and URLs (`outside-project`) and imports (`url-import`). A prototype page loads `/ds/` files with `<script src>`, not from a script. `new URL(literal, base)` is read only with `import.meta.url` as the base: as a worker, worklet or service-worker argument any other base fails, and anywhere a `..` literal with another base fails (`non-literal-import`). With `import.meta.url`, the literal must start with `./` or `../` (`non-literal-import`): Vite resolves anything else through its resolver with a `node_modules` fallback, so `new URL('@onebitforward/b', import.meta.url)` or `new URL('b/w.js', import.meta.url)` could load another product, and a URL or `.` alone is refused too. `./w.js?worker` and `./i.svg#m` pass.
 
 - A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
   - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
@@ -277,8 +278,6 @@ The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, 
 - `import.meta` aliased (`const m = import.meta; m.resolve(…)`) is not tracked. `resolve` only returns a string; loading it still needs an import the check reads.
 - How bundlers read bare names was taken from Vite's and esbuild's resolver code and one esbuild-derived runtime, not executed with Vite.
 - Bun as a runtime is not part of the stack; its resolver is not modelled.
-- A script `new URL(spec, import.meta.url)`, including one passed to a worker, shared worker or service-worker registration, is checked only as a relative path. A bundler that falls back to `node_modules` for URLs not starting with `.` (Vite does) can read `@scope/name` as a package and load another product. Until this is fixed, always write `./…` or `../…` inside `new URL`, and reviewers refuse any `new URL` whose first argument does not start with `./` or `../`.
-- The check itself does not yet require workspace names to carry the `@onebitforward/` scope (the generator always applies it). A product with an unscoped name is not checked as a package when it appears in CSS `url()`, markup URLs or `new URL`. Until this is fixed, every package and product name starts with `@onebitforward/`.
 - Vite's handling of `new URL` and HTML module scripts was taken from its plugin code. Bare-name readings were tested with a model of a bundler's resolver, not with a real bundler.
 - Case: on macOS (case-insensitive) `./Foo.mjs` and `./foo.mjs` name the same file inside a project. Names that differ only in case are not compared.
 - Imports in files outside every project (root `tools/`, `.github/`). npm links every workspace into the root `node_modules`, so a root script could import a product without declaring it; root files are tooling and are reviewed, not boundary-checked.
@@ -313,12 +312,12 @@ It is a guard against mistakes and shortcuts, not a sandbox. Code review and the
 npm run new:product -- <name>
 ```
 
-`<name>` is 2 to 32 characters: lower-case letters, digits and single hyphens. It starts with a letter, does not end with a hyphen, and must not be an existing project's name or scope. It must also not be a reserved subdomain. The one list of reserved subdomains is `RESERVED` in `tools/new-product.mjs`; it includes `ds`, the prototype asset path.
+`<name>` is 2 to 32 characters: lower-case letters, digits and single hyphens. It starts with a letter, does not end with a hyphen, and must not be an existing project's name or scope, or the root package's name (`platform`). It must also not be a reserved subdomain. The one list of reserved subdomains is `RESERVED` in `tools/new-product.mjs`; it includes `ds`, the prototype asset path.
 
 The generator:
 
 - creates `products/<name>/` in the layout above:
-  - `package.json`: private, `@onebitforward/<name>`, tags, the four tasks, and `@onebitforward/design-system` as `"*"`;
+  - `package.json`: private, `<org>/<name>` (`@onebitforward/<name>`, the root `package.json`'s scope), tags, the four tasks, and `<org>/design-system` as `"*"`;
   - `README.md`, with the subdomain `<name>.onebitforward.com`, accent and character placeholders, the layout and the dependency command;
   - `src/domain/index.mjs` and its test;
   - `src/app/` and `src/worker/` stubs;
@@ -332,7 +331,7 @@ Then follow [products/README.md](../products/README.md): write the specification
 ## Adding a shared package
 
 1. Create `packages/<scope>/package.json` with:
-   - a name under `@onebitforward/`;
+   - the name `@onebitforward/<scope>` (the root `package.json`'s scope and the folder name);
    - `"private": true`;
    - `"studio": { "type": "shared", "scope": "<scope>" }`;
    - an `exports` map listing everything other projects may import;

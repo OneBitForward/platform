@@ -1,5 +1,5 @@
 {
-  "name": "onebitforward-platform",
+  "name": "@onebitforward/platform",
   "private": true,
   "packageManager": "npm@11.21.3",
   "workspaces": [

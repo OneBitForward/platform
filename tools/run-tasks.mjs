@@ -121,6 +121,27 @@ export function isInert(file) {
 }
 
 /**
+ * The paths in `git status --porcelain=v1 -z` output. Each record is `XY <path>`; a rename or copy record (R or
+ * C in X or Y) is followed by one more entry, the original path, written bare (no status). Both paths count.
+ * A record that is not `XY <path>` is kept whole, so it still counts as a change.
+ */
+export function statusPaths(status) {
+  const entries = status.split('\0');
+  const paths = [];
+  for (let i = 0; i < entries.length; i++) {
+    const t = entries[i];
+    if (t === '') continue;
+    if (!/^.. ./s.test(t)) { paths.push(t); continue; }
+    paths.push(t.slice(3));
+    if (/[RC]/.test(t.slice(0, 2)) && i + 1 < entries.length) {
+      i++;
+      if (entries[i] !== '') paths.push(entries[i]);
+    }
+  }
+  return paths;
+}
+
+/**
  * Decides between an affected run and a full run.
  * Returns { mode: 'affected', base, changed }, { mode: 'none', base } or { mode: 'full', reason }.
  */
@@ -150,7 +171,7 @@ export function planAffected(root, git = defaultGit(root)) {
   // project could be missed, so then every project runs.
   const status = run(['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   if (status === null) return { mode: 'full', reason: 'git could not list the working tree changes' };
-  const dirty = status.split('\0').filter(Boolean).map(t => (/^.. /.test(t) ? t.slice(3) : t)).filter(inProject);
+  const dirty = statusPaths(status).filter(inProject);
   if (dirty.length) return { mode: 'full', reason: `uncommitted or untracked changes inside a project (${dirty[0]}${dirty.length > 1 ? `, and ${dirty.length - 1} more` : ''}); turbo --affected compares commits only` };
   const projectFiles = changed.filter(inProject).length;
   return projectFiles ? { mode: 'affected', base, changed: projectFiles } : { mode: 'none', base };

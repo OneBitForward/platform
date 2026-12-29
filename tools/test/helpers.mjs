@@ -37,7 +37,7 @@ export const TURBO = Object.freeze({
 /** A repository with one shared package (packages/ui) and two products (products/a, products/b). */
 export function baseRepo(overrides = {}) {
   const files = {
-    'package.json': { name: 'root', private: true, workspaces: ['packages/*', 'products/*'] },
+    'package.json': { name: '@x/root', private: true, workspaces: ['packages/*', 'products/*'] },
     'turbo.json': TURBO,
     'products/a/README.md': '# a\n',
     'products/b/README.md': '# b\n',
