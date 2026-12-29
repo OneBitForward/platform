@@ -77,7 +77,28 @@ export function elementBodies(text, tag) {
 }
 
 const stripCssComments = css => blankBetween(css, '/*', '*/');
-const stripUrls = text => text.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, blank);
+
+/** Blank url(...) values in linear time, honouring quoted URLs; unterminated runs to the end. */
+export function stripUrls(text) {
+  const lower = text.toLowerCase();
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const start = lower.indexOf('url(', i);
+    if (start === -1) return out + text.slice(i);
+    let j = start + 4;
+    while (text[j] === ' ' || text[j] === '\t') j += 1;
+    const quote = text[j] === '"' || text[j] === "'" ? text[j] : null;
+    if (quote) {
+      const closeQuote = text.indexOf(quote, j + 1);
+      j = closeQuote === -1 ? text.length : closeQuote + 1;
+    }
+    const close = text.indexOf(')', j);
+    const end = close === -1 ? text.length : close + 1;
+    out += text.slice(i, start) + blank(text.slice(start, end));
+    i = end;
+  }
+}
 
 /** Split CSS into style rules: { selector, body, offset }. At-rule blocks are walked through. */
 export function cssRules(css) {
@@ -128,6 +149,33 @@ function checkCss(css, offset, report, rules) {
   }
 }
 
+/**
+ * Start tags in HTML or JSX: { tag, attrSource, index }. One pass, linear in
+ * the input: quotes and {...} expressions are skipped as a whole, and an
+ * unterminated tag ends the scan instead of being retried.
+ */
+export function* startTags(text) {
+  let i = 0;
+  while ((i = text.indexOf('<', i)) !== -1) {
+    const name = /^[a-zA-Z][\w.-]{0,64}/.exec(text.slice(i + 1, i + 67));
+    if (!name) { i += 1; continue; }
+    let j = i + 1 + name[0].length;
+    let quote = null;
+    let depth = 0;
+    for (; j < text.length; j += 1) {
+      const ch = text[j];
+      if (quote) { if (ch === quote) quote = null; continue; }
+      if (ch === '"' || ch === "'" || (ch === '`' && depth > 0)) quote = ch;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}') depth = Math.max(0, depth - 1);
+      else if (ch === '>' && depth === 0) break;
+    }
+    if (j >= text.length) return;
+    yield { tag: name[0], attrSource: text.slice(i + 1 + name[0].length, j), index: i };
+    i = j + 1;
+  }
+}
+
 const ATTRIBUTE = /([:@\w][-\w:.]*)(?:\s*=\s*(\{(?:[^{}]|\{[^{}]*\})*\}|"[^"]*"|'[^']*'|`[^`]*`|[^\s>]+))?/g;
 
 /** Parse the attributes of one start tag: Map(lowercase name -> raw value). */
@@ -142,10 +190,9 @@ const ALIASES = { classname: 'class', tabindex: 'tabindex', htmlfor: 'for' };
 function checkMarkup(text, report, rules) {
   // Embedded CSS and inline style attributes.
   for (const body of elementBodies(text, 'style')) checkCss(body.content, body.offset, report, rules);
-  for (const match of text.matchAll(/<([a-zA-Z][\w.-]*)\b((?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*)>/g)) {
-    const [, tag, attrSource] = match;
+  for (const { tag, attrSource, index } of startTags(text)) {
     const attrs = new Map([...parseAttributes(attrSource)].map(([k, v]) => [ALIASES[k] ?? k, v]));
-    const at = match.index;
+    const at = index;
     const style = attrs.get('style');
     if (style?.startsWith('{')) { // JSX style object
       if (/textDecoration\s*:\s*['"`][^'"`]*underline/.test(style) && /^(a|button|Link)$/.test(tag)) report(at, 'underline', 'links and buttons are never underlined.');
@@ -173,8 +220,8 @@ function checkMarkup(text, report, rules) {
 
 function checkClassNames(text, report, rules) {
   const contexts = [
-    /\bclass(?:Name)?\s*=\s*\{?\s*(["'`])([\s\S]*?)\1/g,
-    /classList\.(?:add|remove|toggle|replace|contains)\(([^)]*)\)/g,
+    /\bclass(?:Name)?[ \t]{0,8}=[ \t]{0,8}\{?[ \t]{0,8}(["'`])([^"'`]{0,2000})\1/g,
+    /classList\.(?:add|remove|toggle|replace|contains)\(([^()\n]{0,500})\)/g,
   ];
   for (const pattern of contexts) {
     for (const match of text.matchAll(pattern)) {

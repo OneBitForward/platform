@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { blankBetween, collectFiles, cssRules, elementBodies, isSystemFile, loadRules, main, PACKAGE_DIR, parseAttributes, validatePaths, validateSource } from '../validate.mjs';
+import { blankBetween, collectFiles, cssRules, elementBodies, isSystemFile, stripUrls, loadRules, main, PACKAGE_DIR, parseAttributes, validatePaths, validateSource } from '../validate.mjs';
 
 const rules = loadRules();
 const REPO = resolve(PACKAGE_DIR, '../..');
@@ -67,6 +67,7 @@ describe('validator rules', () => {
 
   it('handles unterminated comments, spaced end tags and hostile input in linear time', () => {
     assert.equal(blankBetween('a/*b*/c/*d', '/*', '*/'), 'a     c   ');
+    assert.equal(stripUrls('x url( "a)b" ) y URL(c) z url(d'), 'x              y        z      ');
     assert.deepEqual(elementBodies('<scripts>x</scripts><SCRIPT type="module">y</script >', 'script'), [{ offset: 42, content: 'y' }]);
     assert.deepEqual(elementBodies('<script', 'script'), []);
     assert.deepEqual(rulesOf('<script>const a = "#123456";</script >\n<p>#fff</p>', 'x.html'), ['1:raw-colour']);
@@ -75,6 +76,11 @@ describe('validator rules', () => {
     validateSource('/*'.concat('a/*'.repeat(50000)), 'x.css', rules);
     validateSource('<!--'.repeat(50000), 'x.html', rules);
     validateSource('/*'.concat('a/*'.repeat(50000)), 'x.js', rules);
+    validateSource('classList.add(('.repeat(50000), 'x.js', rules);
+    validateSource(`.a { b: ${'url('.repeat(40000)} }`, 'x.css', rules);
+    validateSource(`<div class${' '.repeat(50000)}`, 'x.html', rules);
+    validateSource('<a "'.repeat(20000), 'x.html', rules);
+    validateSource('<a b={'.repeat(20000), 'x.tsx', rules);
     assert.ok(performance.now() - started < 2000, 'validator must stay fast on hostile input');
   });
 
