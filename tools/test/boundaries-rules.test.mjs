@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkRepo, decodeCssEscapes, decodeHtmlEntities, EDGE_POLICY, findCycles, markupSpecifiers, parseJsonc, scriptSpecifiers, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
+import { checkRepo, decodeCssEscapes, EDGE_POLICY, findCycles, isInertFile, MAX_CYCLES, parseJsonc, scriptSpecifiers, styleSpecifiers, turboConfigProblems, within } from '../boundaries.mjs';
 import { baseRepo, cleanup, SCRIPTS, TURBO } from './helpers.mjs';
 
 after(cleanup);
@@ -20,48 +20,30 @@ const clean = (root, opts) => assert.deepEqual(rules(root, opts), []);
 const withFile = (file, content, extra = {}) => baseRepo({ [file]: content, ...extra });
 const pkgA = extra => ({ name: '@x/a', studio: { type: 'product', scope: 'a' }, scripts: SCRIPTS, dependencies: { '@x/ui': '*' }, ...extra });
 
-describe('markup (B2)', () => {
+describe('markup in a repository (B2; the subset itself is in markup.test.mjs)', () => {
   const html = 'products/a/index.html';
-  it('unquoted attribute values are read', () => {
-    expectRule(withFile(html, '<script type=module src=../b/src/index.mjs></script>\n'), html, 'outside-project');
-    expectRule(withFile(html, '<link rel=modulepreload href=../b/src/index.mjs>\n'), html, 'outside-project');
-    expectRule(withFile(html, '<img src=../b/x.png alt=x>\n'), html, 'outside-project');
-    expectRule(withFile(html, '<IMG SRC=../b/x.png>\n'), html, 'outside-project');
-  });
-  it('character references, tabs and backslashes are undone before resolving', () => {
-    for (const src of ['&#46;&#46;/b/src/index.mjs', '&#x2e;&#x2E;/b/x', '&period;&period;&sol;b/x', '.&#9;./b/x', '..\\b\\x', ' ../b/x ', '%2e%2e/b/x']) {
-      expectRule(withFile(html, `<script type="module" src="${src}"></script>\n`), html, 'outside-project');
-    }
-    expectRule(withFile(html, '<a href="&bogus;/x">x</a>\n'), html, 'outside-project');
-    assert.deepEqual(decodeHtmlEntities('&amp;&#65;&#x42;&#0;&lt'), { text: '&AB\uFFFD<', unknown: [] });
-  });
-  it('srcset, style attributes and <style> blocks are read', () => {
-    expectRule(withFile(html, '<img srcset="./a.png 1x, ../b/x.png 2x">\n'), html, 'outside-project');
-    expectRule(withFile(html, '<div style="background: url(../b/x.png)"></div>\n'), html, 'outside-project');
-    expectRule(withFile(html, '<style>\n@import "../b/x.css";\n</style>\n'), html, 'outside-project');
-    clean(withFile(html, '<img srcset="./a.png 1x, ./b.png 2x,"><div style="color: red"></div><style>.x{}</style>\n'));
-  });
-  it('import maps fail in any spelling', () => {
-    for (const tag of ['<script type="importmap">', '<script type=importmap>', "<SCRIPT TYPE='ImportMap'>", '<script type="&#105;mportmap">']) {
-      expectRule(withFile(html, `${tag}{"imports":{}}</script>\n`), html, 'importmap');
-    }
-  });
-  it('JSON script blocks are data; module scripts are read', () => {
-    clean(withFile(html, '<script type="application/ld+json">{"x":"import(\\"../b\\")"}</script>\n'));
-    expectRule(withFile(html, '<script type=module>import "@x/b";</script>\n'), html, 'product-to-product');
-    expectRule(withFile(html, '<script type="module" data-x=">">import "@x/b";</script>\n'), html, 'product-to-product');
-  });
-  it('an unterminated or oversized start tag does not hang', () => {
-    assert.deepEqual(markupSpecifiers(`<script ${'a'.repeat(9000)}`).specs, []);
-    assert.deepEqual(markupSpecifiers('<style').specs, []);
+  it('a script src out of the project fails; character references fail before resolving', () => {
+    expectRule(withFile(html, '<script type="module" src="../b/src/index.mjs"></script>\n'), html, 'outside-project');
+    expectRule(withFile(html, '<script type="module" src="&#46;&#46;/b/src/index.mjs"></script>\n'), html, 'markup-url');
+    expectRule(withFile('products/a/i.svg', '<svg xmlns="http://www.w3.org/2000/svg"><image href="../b/x.png"/></svg>\n'), 'products/a/i.svg', 'outside-project');
+    expectRule(withFile('packages/ui/demo.html', '<img src=x.png>\n'), 'packages/ui/demo.html', 'markup');
   });
 });
 
 describe('file listing and types (R2)', () => {
   it('fails on source types it does not read', () => {
-    for (const ext of ['vue', 'svelte', 'astro', 'mdx', 'wasm', 'php', 'sh']) {
+    for (const ext of ['vue', 'svelte', 'astro', 'mdx', 'wasm', 'php', 'sh', 'map', 'webmanifest', 'node', 'xhtml', 'jsonc']) {
       expectRule(withFile(`products/a/src/x.${ext}`, 'x'), `products/a/src/x.${ext}`, 'file-type');
     }
+  });
+  it('an inert name counts only without an extension (README.vue is a Vue file)', () => {
+    for (const name of ['README.vue', '.gitkeep.mdx', 'NOTICE.wasm', 'LICENSE.sh']) {
+      expectRule(withFile(`products/a/src/${name}`, 'x'), `products/a/src/${name}`, 'file-type');
+    }
+    assert.equal(isInertFile('README'), true);
+    assert.equal(isInertFile('.gitkeep'), true);
+    assert.equal(isInertFile('LICENSE.txt'), true);
+    assert.equal(isInertFile('Makefile'), false);
   });
   it('accepts inert assets', () => {
     const root = baseRepo({ 'products/a/img/x.png': 'x', 'products/a/LICENSE': 'x', 'products/a/src/.gitkeep': '', 'products/a/data.json': '{}', 'products/a/fonts/x.woff2': 'x', 'products/a/LICENSE.txt': 'x' });
@@ -114,7 +96,39 @@ describe('file listing and types (R2)', () => {
     expectRule(withFile('products/a/src/x.mjs', "new SharedWorker('../../b/w.mjs');\n"), 'products/a/src/x.mjs', 'outside-project');
     expectRule(withFile(ts, '/// <reference path="../../b/src/t.d.ts" />\nexport {};\n'), ts, 'outside-project');
     expectRule(withFile(ts, '/// <reference types="@x/b" />\nexport {};\n'), ts, 'product-to-product');
-    clean(withFile(ts, '/// <reference path="local.d.ts" />\n/// <reference lib="dom" />\nnew Worker(url);\nexport {};\n'));
+    expectRule(withFile(ts, `///${' '.repeat(100)}<reference${' '.repeat(100)}path="../../b/src/t.d.ts" />\nexport {};\n`), ts, 'outside-project');
+    expectRule(withFile(ts, '/// <reference path=../../b/t.d.ts />\nexport {};\n'), ts, 'non-literal-import');
+    expectRule(withFile('products/a/src/x.mjs', 'new Worker(url);\n'), 'products/a/src/x.mjs', 'non-literal-import');
+    clean(withFile(ts, '/// <reference path="local.d.ts" />\n/// <reference lib="dom" />\n/// <reference no-default-lib="true" />\nnew Worker(new URL("./w.mjs", import.meta.url));\nexport {};\n'));
+  });
+  it('worklets, service workers and importScripts are checked like workers (C)', () => {
+    const file = 'products/a/src/x.mjs';
+    for (const src of ["importScripts('ok.js', '../../b/x.js');\n", "CSS.paintWorklet.addModule('../../b/w.mjs');\n", "audioCtx.audioWorklet.addModule('../../b/w.mjs');\n", "navigator.serviceWorker.register('../../b/sw.js');\n"]) {
+      expectRule(withFile(file, src), file, 'outside-project');
+    }
+    for (const src of ['importScripts(x);\n', "importScripts('a.js', x);\n", 'importScripts();\n', 'worklet.addModule(u);\n', 'navigator.serviceWorker.register(u);\n']) {
+      expectRule(withFile(file, src), file, 'non-literal-import');
+    }
+    clean(withFile(file, "importScripts('a.js', 'b.js');\nnavigator.serviceWorker.register('./sw.js');\nemitter.register(x);\n"));
+  });
+  it('native code and module-wrapper tricks fail (C)', () => {
+    const file = 'products/a/src/x.cjs';
+    for (const src of ["process.dlopen(module, '../../b/x.node');\n", "process.binding('fs');\n", "process._linkedBinding('x');\n", "module['re' + 'quire']('../../b/x');\n", 'module.constructor.prototype.require;\n', "arguments[1]('../../b/x');\n"]) {
+      expectRule(withFile(file, src), file, 'unsafe-loader');
+    }
+    clean(withFile(file, "module.exports = { a: arguments.length, b: arguments[0] };\n"));
+  });
+  it('HTML built from strings in scripts fails (C)', () => {
+    const file = 'products/a/src/x.mjs';
+    for (const src of ['el.innerHTML = `<img src=../../b/x.png>`;\n', 'el.outerHTML = s;\n', "el.insertAdjacentHTML('beforeend', s);\n", 'document.write(s);\n', 'document.writeln(s);\n', 'frame.srcdoc = s;\n', 'el.setHTMLUnsafe(s);\n', 'range.createContextualFragment(s);\n']) {
+      expectRule(withFile(file, src), file, 'html-sink');
+    }
+    expectRule(withFile(file, "el['innerHTML'] = s;\n"), file, 'html-sink');
+    clean(withFile(file, "el.textContent = '<b>';\nstream.write(s);\nconst names = ['innerHTML'];\n"));
+  });
+  it('TypeScript declare module is an import (C)', () => {
+    expectRule(withFile('products/a/src/x.d.ts', "declare module '../../b/src/index.mjs' {}\n"), 'products/a/src/x.d.ts', 'outside-project');
+    expectRule(withFile('products/a/src/x.d.ts', "declare module '@x/b' {}\n"), 'products/a/src/x.d.ts', 'product-to-product');
   });
 });
 
@@ -139,8 +153,32 @@ describe('CSS, Sass and Less (R2e, C3)', () => {
     expectRule(withFile('products/a/src/s.less', '@import (reference) "../../b/x.less";\n'), 'products/a/src/s.less', 'outside-project');
     expectRule(withFile('products/a/src/s.scss', "@use 'pkg:@x/b';\n"), 'products/a/src/s.scss', 'product-to-product');
     expectRule(withFile('products/a/src/s.scss', "@use '~@x/ui/src/internal';\n"), 'products/a/src/s.scss', 'deep-import');
-    clean(withFile('products/a/src/s.scss', "@use 'sass:math';\n@use 'vars';\n@use 'pkg:@x/ui';\n@import url(./x.css);\n@use \"#{$x}\";\n"));
-    assert.deepEqual([...new Set(styleSpecifiers('@import (css) url("x.css");').map(s => s.spec))], ['x.css']);
+    clean(withFile('products/a/src/s.scss', "@use 'sass:math';\n@use 'vars';\n@use 'pkg:@x/ui';\n@import url(./x.css);\n"));
+    assert.deepEqual([...new Set(styleSpecifiers('@import (css) url("x.css");').specs.map(s => s.spec))], ['x.css']);
+  });
+  it('statements across lines, comments, load-css() and file functions are read (C3, B2 item 5)', () => {
+    const scss = 'products/a/src/s.scss';
+    for (const src of ["@import\n'../../b/s.css';\n", "@use\n  '../../b/s';\n", "@import/* ; */'../../b/s.css';\n", "@use 'sass:meta';\na{@include meta.load-css('../../b/s');}\n", "a{@include m.load-css(\"../../b/s\", $with: (a: 1));}\n",
+      "a{background: image('../../b/i.png')}\n", "a{background: src('../../b/i.png')}\n", ".a{b: data-uri('../../b/i.png')}\n", "a{b:cross-fade('../../b/i.png' 50%, 'x.png')}\n", "@import 'x;', '../../b/s';\n"]) {
+      expectRule(withFile(scss, src), scss, 'outside-project');
+    }
+    for (const src of ["@use \"#{$x}\";\n", '@import $x;\n', '@import "@{dir}/x.less";\n', 'a{@include meta.load-css($url);}\n']) {
+      expectRule(withFile(scss, src), scss, 'non-literal-import');
+    }
+    expectRule(withFile(scss, "@use '@x/b';\n"), scss, 'product-to-product');
+    expectRule(withFile(scss, "@use '@x/ui/src/internal';\n"), scss, 'deep-import');
+    expectRule(withFile('products/a/src/s.less', '@import @theme;\n'), 'products/a/src/s.less', 'non-literal-import');
+    clean(withFile(scss, "@use '@x/ui';\n@use 'partials/x';\n"));
+    expectRule(withFile('products/a/src/s.less', '@plugin "./p.js";\n'), 'products/a/src/s.less', 'unsafe-loader');
+    expectRule(withFile('products/a/src/s.less', '@PLUGIN "./p.js";\n'), 'products/a/src/s.less', 'unsafe-loader');
+  });
+  it('a statement or function longer than the bound is a problem, not a skip (B2 item 5)', () => {
+    const css = 'products/a/src/s.css';
+    for (const src of [`@import ${' '.repeat(5000)}'../../b/s.css';\n`, `a{background:url(${' '.repeat(5000)}../../b/x.png)}\n`, `a{background:image-set(${'('.repeat(5000)})}\n`, `@import '${'a'.repeat(5000)}`]) {
+      expectRule(withFile(css, src), css, 'input');
+    }
+    // The Sass indented syntax ends a statement at the newline: a long file without semicolons is fine.
+    clean(withFile('products/a/src/s.sass', `@use 'vars'\n${'.a\n  color: red\n'.repeat(1000)}`));
   });
 });
 
@@ -155,12 +193,12 @@ describe('prototypes and absolute paths (A3)', () => {
     clean(withFile('products/a/prototype/app.mjs', "import '/ds/copy.js';\n"));
     expectRule(withFile('products/a/prototype/app.mjs', "import '/x/copy.js';\n"), 'products/a/prototype/app.mjs', 'outside-project');
   });
-  it('elsewhere, site-root paths stay in the project; /node_modules, /@fs and .. fail', () => {
+  it('elsewhere, every site-root path fails: where / is depends on the server', () => {
     const html = 'products/a/index.html';
-    clean(withFile(html, '<script type="module" src="/src/main.tsx"></script><a href="/about">x</a>\n'));
-    for (const href of ['/node_modules/x.js', '/@fs/etc/passwd', '/@id/x', '/a/../../x']) {
+    for (const href of ['/src/main.mjs', '/about', '/products/b/src/index.mjs', '/node_modules/x.js', '/@fs/etc/passwd', '/@id/x', '/a/../../x']) {
       expectRule(withFile(html, `<script src="${href}"></script>\n`), html, 'absolute-path');
     }
+    clean(withFile(html, '<script type="module" src="./src/main.mjs"></script><a href="about.html">x</a><a href="//cdn.x.test/a.js">y</a>\n'));
     expectRule(withFile('products/a/src/x.mjs', "new URL('/node_modules/x', import.meta.url);\n"), 'products/a/src/x.mjs', 'absolute-path');
     expectRule(withFile('products/a/src/x.mjs', "import.meta.glob('/node_modules/*');\n"), 'products/a/src/x.mjs', 'absolute-path');
     expectRule(withFile('products/a/src/x.css', '.x{background:url("file:///etc/x")}\n'), 'products/a/src/x.css', 'outside-project');
@@ -248,13 +286,30 @@ describe('cycles (A2)', () => {
   });
   it('finds every cycle in linear time and ignores self and unknown edges', () => {
     const p = (name, deps) => ({ name, pkg: { dependencies: deps, devDependencies: 'x' } });
-    assert.deepEqual(findCycles([p('a', { a: '*', b: '*', ext: '1' }), p('b', { c: '*' }), p('c', {})]), []);
-    assert.deepEqual(findCycles([p('a', { b: '*' }), p('b', { a: '*' })]), [['a', 'b', 'a']]);
+    assert.deepEqual(findCycles([p('a', { a: '*', b: '*', ext: '1' }), p('b', { c: '*' }), p('c', {})]), { cycles: [], total: 0 });
+    assert.deepEqual(findCycles([p('a', { b: '*' }), p('b', { a: '*' })]), { cycles: [['a', 'b', 'a']], total: 1 });
     const chain = Array.from({ length: 5000 }, (_, i) => p(`n${i}`, { [`n${i + 1}`]: '*' }));
     chain[4999] = p('n4999', { n0: '*' });
     const start = performance.now();
-    assert.equal(findCycles(chain).length, 1);
+    assert.equal(findCycles(chain).total, 1);
     assert.ok(performance.now() - start < 1000);
+  });
+  it('lists the first 20 cycles and counts the rest (C)', () => {
+    const p = (name, deps) => ({ name, pkg: { dependencies: deps } });
+    const N = 600;
+    const dense = Array.from({ length: N }, (_, i) => p(`p${i}`, Object.fromEntries(Array.from({ length: N }, (_, j) => [`p${j}`, '*']))));
+    const start = performance.now();
+    const found = findCycles(dense);
+    assert.ok(performance.now() - start < 1000);
+    assert.equal(found.cycles.length, MAX_CYCLES);
+    assert.ok(found.total > 100_000);
+    const shared = (scope, deps) => ({ name: `@x/${scope}`, studio: { type: 'shared', scope }, scripts: SCRIPTS, dependencies: deps });
+    const files = {};
+    const names = Array.from({ length: 25 }, (_, i) => `s${i}`);
+    for (const n of names) files[`packages/${n}/package.json`] = shared(n, Object.fromEntries(names.filter(m => m !== n).map(m => [`@x/${m}`, '*'])));
+    const problems = checkRepo(baseRepo(files)).problems.filter(x => x.rule === 'cycle');
+    assert.equal(problems.length, MAX_CYCLES + 1);
+    assert.equal(problems.filter(x => /\d+ more cycle\(s\) not listed/.test(x.message)).length, 1);
   });
 });
 
@@ -288,6 +343,65 @@ describe('config chains (C2)', () => {
   });
 });
 
+describe('dependency specs, entry fields and tsconfig types (C)', () => {
+  const pj = 'products/a/package.json';
+  it('only registry versions and "*" for a workspace package', () => {
+    for (const spec of ['file:../b', 'FILE:../b', ' ../b', '..', '../b', 'link:../b', 'workspace:*', 'portal:../b', 'git+https://example.invalid/x.git', 'github:x/y', 'https://example.invalid/x.tgz', 'npm:@x/b@*', 'npm:left-pad@1.0.0', 'latest', '^1.0.0', '1.0', '']) {
+      expectRule(baseRepo({ [pj]: pkgA({ dependencies: { '@x/ui': '*', 'left-pad': spec } }) }), pj, 'dependency-spec');
+    }
+    for (const spec of ['^1.0.0', '1.0.0', '>=18', '1.x || 2.x']) clean(baseRepo({ [pj]: pkgA({ peerDependencies: { react: spec } }) }));
+    for (const spec of ['../b', 'file:x', 'latest', '..']) expectRule(baseRepo({ [pj]: pkgA({ peerDependencies: { react: spec } }) }), pj, 'dependency-spec');
+    expectRule(baseRepo({ [pj]: pkgA({ dependencies: { '@x/ui': '1.0.0' } }) }), pj, 'dependency-spec');
+    expectRule(baseRepo({ [pj]: pkgA({ dependencies: { '@x/ui': '*', '../evil': '1.0.0' } }) }), pj, 'dependency-spec');
+    expectRule(baseRepo({ [pj]: pkgA({ dependencies: ['@x/ui'] }) }), pj, 'dependency-spec');
+    expectRule(baseRepo({ [pj]: pkgA({ dependencies: { '@x/ui': '*', x: 1 } }) }), pj, 'dependency-spec');
+    clean(baseRepo({ [pj]: pkgA({ dependencies: { '@x/ui': '*', 'left-pad': '1.3.0', x: '2.0.0-rc.1' } }) }));
+  });
+  it('projects may not override, resolve or bundle; the root overrides only with exact versions', () => {
+    for (const field of ['overrides', 'resolutions', 'bundleDependencies', 'bundledDependencies']) {
+      expectRule(baseRepo({ [pj]: pkgA({ [field]: field.startsWith('bundle') ? ['@x/ui'] : { x: '1.0.0' } }) }), pj, 'dependency-spec');
+    }
+    const root = { name: 'root', private: true, workspaces: ['packages/*', 'products/*'] };
+    expectRule(baseRepo({ 'package.json': { ...root, overrides: { x: 'file:../b' } } }), 'package.json', 'dependency-spec');
+    expectRule(baseRepo({ 'package.json': { ...root, overrides: { x: { y: 'github:a/b' } } } }), 'package.json', 'dependency-spec');
+    expectRule(baseRepo({ 'package.json': { ...root, resolutions: { x: '1.0.0' } } }), 'package.json', 'dependency-spec');
+    expectRule(baseRepo({ 'package.json': { ...root, devDependencies: { turbo: '^2.0.0' } } }), 'package.json', 'dependency-spec');
+    clean(baseRepo({ 'package.json': { ...root, devDependencies: { turbo: '2.11.14' }, overrides: { x: '1.0.0', y: { z: '$x' } } } }));
+  });
+  it('typesVersions targets stay in the project', () => {
+    expectRule(baseRepo({ [pj]: pkgA({ typesVersions: { '*': { '*': ['../b/src/*'] } } }) }), pj, 'package-entry');
+    clean(baseRepo({ [pj]: pkgA({ typesVersions: { '>=5': { '*': ['types/*'] } } }) }));
+  });
+  it('compilerOptions.types: paths stay in the project, packages follow the edge rules', () => {
+    const ts = 'products/a/tsconfig.json';
+    expectRule(baseRepo({ [ts]: { compilerOptions: { types: ['../b/src/t'] } } }), ts, 'tsconfig');
+    expectRule(baseRepo({ [ts]: { compilerOptions: { types: ['@x/b'] } } }), ts, 'product-to-product');
+    expectRule(baseRepo({ [ts]: { compilerOptions: { types: [3] } } }), ts, 'tsconfig');
+    expectRule(baseRepo({ [ts]: { compilerOptions: { typeRoots: ['../b'] } } }), ts, 'tsconfig');
+    expectRule(baseRepo({ 'tsconfig.json': { compilerOptions: { types: ['node'] } } }), 'tsconfig.json', 'tsconfig');
+    clean(baseRepo({ [ts]: { compilerOptions: { types: ['node', './types/local'], typeRoots: ['./types'] } } }));
+  });
+});
+
+describe('turbo state outside turbo.json (C)', () => {
+  it('a committed .turbo folder anywhere, a root turbo.lock and microfrontends.json fail', () => {
+    const root = baseRepo({ '.gitignore': 'node_modules/\n', '.turbo/config.json': '{"teamid":"x"}', 'docs/.turbo/cache/x.tar.zst': 'x' });
+    execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+    execFileSync('git', ['add', '-A'], { cwd: root, stdio: 'ignore' });
+    expectRule(root, '.turbo', 'turbo-config');
+    expectRule(root, 'docs/.turbo', 'turbo-config');
+    expectRule(withFile('products/a/.turbo/cache/x.json', '{}'), 'products/a/.turbo', 'turbo-config');
+    expectRule(withFile('turbo.lock', 'x'), 'turbo.lock', 'turbo-config');
+    expectRule(withFile('microfrontends.json', '{}'), 'microfrontends.json', 'turbo-config');
+    expectRule(withFile('products/a/microfrontends.jsonc', '{}'), 'products/a/microfrontends.jsonc', 'turbo-config');
+  });
+  it('an ignored, untracked .turbo folder at the root is fine (the local cache)', () => {
+    const root = baseRepo({ '.gitignore': 'node_modules/\n.turbo/\n', '.turbo/cache/x.tar.zst': 'x' });
+    execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+    clean(root);
+  });
+});
+
 describe('within (C4)', () => {
   it('only a real .. segment leaves', () => {
     assert.equal(within('/r/p', '/r/p/..assets/x'), true);
@@ -300,9 +414,9 @@ describe('within (C4)', () => {
   });
 });
 
-describe('linear time on 1 MB inputs (R4)', () => {
-  const MB = 1 << 20;
-  const rep = s => s.repeat(Math.ceil(MB / s.length)).slice(0, MB);
+describe('linear time on 2 MB inputs, the file size cap (R4)', () => {
+  const N = 2 * (1 << 20);
+  const rep = s => s.repeat(Math.ceil(N / s.length)).slice(0, N);
   const timed = (name, fn) => it(`${name} under 1 s`, () => {
     const start = performance.now();
     fn();
@@ -311,19 +425,23 @@ describe('linear time on 1 MB inputs (R4)', () => {
   });
   timed('many distinct dynamic imports', () => {
     let s = '';
-    for (let i = 0; s.length < MB; i++) s += `import("./a${i}")\n`;
+    for (let i = 0; s.length < N; i++) s += `import("./a${i}")\n`;
     scriptSpecifiers(s);
   });
   timed('many distinct re-exports', () => {
     let s = '';
-    for (let i = 0; s.length < MB; i++) s += `export*from'./${i}'\n`;
+    for (let i = 0; s.length < N; i++) s += `export*from'./${i}'\n`;
     scriptSpecifiers(s);
   });
   timed('identifier brace escapes', () => scriptSpecifiers(rep('\\u{')));
   timed('string brace escapes', () => scriptSpecifiers(`"${rep('\\u{')}`));
   timed('side-effect imports', () => scriptSpecifiers(rep("import '")));
+  timed('triple-slash lines', () => scriptSpecifiers(rep('///   <reference   x\n')));
+  timed('arguments and module tricks', () => scriptSpecifiers(rep('arguments[[[[ module[')));
   timed('CSS escapes and rules', () => styleSpecifiers(rep('@use \\2e image-set( url(')));
-  timed('markup attributes and tags', () => markupSpecifiers(rep('<script src=a <style>&#46;')));
+  timed('CSS imports without an end', () => styleSpecifiers(rep("@import '''")));
+  timed('CSS nested parentheses', () => styleSpecifiers(rep('image-set((')));
+  timed('CSS comments and strings', () => styleSpecifiers(rep('/* "*/ @import "a" ;')));
   timed('JSON with comments', () => {
     try { parseJsonc(rep('/*')); } catch { /* not JSON */ }
   });

@@ -213,7 +213,8 @@ describe('boundaries: imports', () => {
     assert.equal(isExported({ exports: ['./a.mjs'] }, './x'), false);
     assert.equal(isExported({}, '.'), true);
     assert.equal(isExported({}, './x'), false);
-    assert.equal(isExported({ exports: null }, '.'), false);
+    assert.equal(isExported({ exports: null }, '.'), true, 'null is no exports field: only the root');
+    assert.equal(isExported({ exports: null }, './x'), false);
     assert.equal(isExported({ exports: { './a/*': './a/*', './a/b/*': null } }, './a/b/c'), false, 'the longest pattern wins');
     assert.equal(isExported({ exports: { './a/*/x': './a/*', './**': './*' } }, './a/q/x'), true);
   });
@@ -273,14 +274,13 @@ describe('boundaries: CSS and markup', () => {
   it('HTML src and href and inline module scripts out of the project fail', () => {
     expectRule(productA('export {};\n', { 'products/a/index.html': '<script type="module" src="../b/src/index.mjs"></script>\n' }), 'products/a/index.html', 'outside-project');
     expectRule(productA('export {};\n', { 'products/a/index.html': '<link rel="stylesheet" href="../../packages/ui/x.css">\n' }), 'products/a/index.html', 'outside-project');
-    expectRule(productA('export {};\n', { 'products/a/index.html': "<p>it's</p>\n<script type=\"module\">\nimport { b } from '@x/b';\n</script>\n" }), 'products/a/index.html', 'product-to-product');
-    expectRule(productA('export {};\n', { 'products/a/index.html': '<script>import(name)</script>' }), 'products/a/index.html', 'non-literal-import');
-    assert.deepEqual(rules(productA('export {};\n', { 'products/a/index.html': '<a href="/about">x</a><a href="https://x.test">y</a><a href="#top">z</a><img src="./img.png"><script src="./src/index.mjs"></script>\n<script>unclosed' })), []);
+    expectRule(productA('export {};\n', { 'products/a/index.html': "<p>it's</p>\n<script type=\"module\">\nimport { b } from '@x/b';\n</script>\n" }), 'products/a/index.html', 'inline-script');
+    assert.deepEqual(rules(productA('export {};\n', { 'products/a/index.html': '<a href="about.html">x</a><a href="https://x.test">y</a><a href="#top">z</a><img src="./img.png"><script src="./src/index.mjs"></script>\n' })), []);
   });
   it('reports line numbers', () => {
-    const { specs } = markupSpecifiers('<p>\n</p>\n<script>\n\nimport x from "y";\n</script>');
-    assert.equal(specs.find(s => s.spec === 'y').line, 5);
-    assert.deepEqual(styleSpecifiers('a{}\n@import "x.css";').map(s => s.line), [2]);
+    const { specs } = markupSpecifiers('<p>\n</p>\n<link\n\nhref="y.css">');
+    assert.equal(specs.find(s => s.spec === 'y.css').line, 5, 'the line of the attribute');
+    assert.deepEqual(styleSpecifiers('a{}\n@import "x.css";').specs.map(s => s.line), [2]);
     assert.deepEqual(markupSpecifiers('<script').specs, []);
   });
 });

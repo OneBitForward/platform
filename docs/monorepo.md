@@ -102,12 +102,14 @@ Turborepo's remote cache and telemetry are both off, and it never talks to a ser
   - Runs the platform binary `@turbo/<os>-<arch>/bin/turbo` directly, after checking that it is a regular file inside `node_modules` with the pinned version. The `turbo` JS shim is never used, because when the binary is missing it falls back to `npm install` (network, no lockfile, scripts on) or to x64 emulation. A missing binary fails with "run npm ci".
   - Passes `--cache=local:rw`.
   - Removes every `TURBO_*`, `VERCEL_*` and `*_proxy` variable from the environment.
-  - Sets `TURBO_TOKEN`, `TURBO_TEAM` and `TURBO_TEAMID` empty, and `TURBO_CONFIG_DIR_PATH` to an empty, private folder (`.turbo/no-user-config`, mode 0700). Turborepo therefore never reads the user's config.
-    - Without this, a user who ran `turbo login` has Turborepo post cache events to `/v8/artifacts/events` on every cacheable run, even with the remote cache disabled.
+  - Keeps a login token away from Turborepo, in two independent layers. In tests on 2.11.14, each layer alone stopped every request:
+    - It sets `TURBO_TOKEN`, `TURBO_TEAM` and `TURBO_TEAMID` empty, which neutralises a `turbo login` token: without a token, Turborepo sends nothing.
+    - It points `TURBO_CONFIG_DIR_PATH` (Turborepo's own config) and `VERCEL_CONFIG_DIR_PATH` (the Vercel CLI's `auth.json`, which Turborepo can also read) at an empty, private folder: `.turbo/no-user-config`, mode 0700. The user's config folders are therefore not read from their default places.
+    - Without either layer, a user who ran `turbo login` has Turborepo post cache events to `/v8/artifacts/events` on every cacheable run, even with the remote cache disabled.
   - Refuses to run when `.turbo/config.json` (written by `turbo link`) exists.
   - Sets `TURBO_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` and `TURBO_NO_UPDATE_NOTIFIER=1`. Telemetry has no repository setting, only these variables.
   - Never passes `--experimental-otel-enabled`. The OpenTelemetry exporter would default to localhost ports 4317 and 4318.
-- `tools/test/run-tasks.test.mjs` proves it. A fake home has a planted `turbo login` (token, team and API URL), and the token, team, API and proxy variables all point at a loopback listener.
+- `tools/test/run-tasks.test.mjs` proves it. A fake home has a planted `turbo login` (token, team and API URL) and a Vercel CLI login (`auth.json`). The token, team, API, Vercel and proxy variables all point at a loopback listener.
   - As a positive control, the real binary on its own posts to the listener.
   - Through the wrapper, twice, the listener receives nothing.
 - `tools/test/repo-config.test.mjs` also fails if a committed file names a turbo token, team, API or remote cache.
@@ -137,32 +139,66 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 - A dependency cycle between workspaces (`cycle`).
 - An undeclared workspace import. The task graph comes from `package.json`, so an undeclared import would make `affected` miss dependents.
 - A workspace dependency spec other than `"*"`, any `file:`, `link:`, `workspace:`, `portal:`, path or `npm:` alias that names a workspace, and a package name spelled with different case (`case-variant`).
-- A deep import: another project's subpath that its `package.json` `exports` does not list. Patterns with one `*` are supported, and `null` entries are excluded.
-- `package.json` `exports`, `main`, `module`, `browser`, `types` or `bin` targets outside the project.
-- `imports` (`#x`) targets outside the project, or a `#x` that is not in `imports`.
+- A deep import: another project's subpath that its `package.json` `exports` does not make public. Resolution follows Node's algorithm:
+  - An exact key wins, even when its target is `null`.
+  - Otherwise the best one-star pattern wins: the longest prefix, then the longest key.
+  - Conditions: `node`, `import`, `module-sync`, `node-addons` and `default` for imports, `require` instead of `import` for `require()` calls, and `sass`, `style`, `import` and `default` for CSS package imports.
+  - A selected `null` means unavailable.
+  - `tools/test/boundaries-resolve.test.mjs` asks Node's own resolver every case.
+  - One difference from Node is deliberate: without `exports`, only the package root is public.
+- `package.json` `exports`, `main`, `module`, `browser`, `types`, `bin` or `typesVersions` targets outside the project.
+- `imports` (`#x`) targets outside the project, or a `#x` that does not resolve through `imports` (same algorithm: an exact `null` beats any pattern).
+- Dependency specs (`dependency-spec`), in every project and the root `package.json`:
+  - Only registry versions are allowed: exact versions, plus ranges of digits and operators in `peerDependencies`. A workspace package must be `"*"`.
+  - Paths, `file:`, `link:`, `workspace:`, `portal:`, git, URLs, `npm:` aliases and tags fail, in any case and with any spacing.
+  - Projects may not set `overrides`, `resolutions` or bundled dependencies. The root may override, with exact versions only.
 
 **Paths and loaders**
 
-- A relative, absolute or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
-  - JS imports, `new URL(path, import.meta.url)`, `new Worker('…')`, `import.meta.glob()` patterns and `/// <reference path|types>`;
-  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options), `url()` and `image-set()`, with CSS escapes undone;
-  - HTML and SVG `src`, `href`, `srcset`, `style` and `<style>` blocks, quoted or not, with character references, tabs and backslashes undone.
-- Absolute (site-root) paths:
-  - In a product prototype, only `/ds/<file>` is allowed.
-  - Elsewhere, an absolute path stays in the project unless it goes to `/node_modules`, `/@fs`, `/@id` or has a `..` segment.
-- `<script type="importmap">` in any spelling.
+- A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
+  - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
+  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options, across lines), `url()`, `image-set()`, `image()`, `cross-fade()`, `src()`, Sass `load-css()` and Less `data-uri()`/`image-size()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`).
+- Absolute (site-root) paths (`absolute-path`). Where `/` points depends on the server, so they fail everywhere except a product prototype, where only `/ds/<file>` is allowed.
 - Imports it cannot check, which fail closed:
-  - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()` or `import.meta.glob()` with a computed argument;
-  - `require` used as a value;
-  - `createRequire`, `_load`, `getBuiltinModule`, `eval()`, `Function()` and any import of `node:module`;
+  - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()`, `import.meta.glob()`, `new Worker()`, `importScripts()`, `addModule()`, `serviceWorker.register()` or Sass `load-css()` with a computed argument, a Sass/Less variable or interpolation in a style import, and an unreadable `/// <reference>`;
+  - `require` used as a value, `module[...]`, `module.constructor`, and calls of `arguments[n]` (the CommonJS wrapper's `require`);
+  - `createRequire`, `_load`, `getBuiltinModule`, `process.dlopen`, `process.binding`, `eval()`, `Function()`, any import of `node:module`, and Less `@plugin` (`unsafe-loader`);
+  - HTML built from strings: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `srcdoc`, `setHTMLUnsafe`, `createContextualFragment` (`html-sink`);
   - `http:`, `https:`, `data:` and `blob:` imports.
+
+**Markup: a strict subset of HTML and SVG**
+
+HTML and SVG files (in every project) must stay inside a strict subset. The check does not try to read markup the way a browser does; whatever falls outside the subset fails, with a message saying what to write instead.
+
+- Every attribute value is double- or single-quoted (`markup`). Attributes are separated by spaces, with no spaces around `=` and no duplicates.
+- URL attributes (`src`, `href`, `srcset`, `action`, `formaction`, `data`, `poster`, `ping`, `xlink:href` and the rest of `URL_ATTRS`) and `style` attributes may not contain `&` (so no character references), a backslash, a tab, a newline or a control character (`markup-url`). Their values are checked as paths, and `style` goes through the CSS scanner.
+- No inline executable code (`inline-script`):
+  - `<script>` needs a quoted `src` and an empty body, except JSON data blocks (`application/json`, `application/ld+json`);
+  - import maps (`importmap`), speculation rules and other script types fail;
+  - any `on*` attribute fails;
+  - `javascript:`, `data:`, `vbscript:` and `blob:` URLs fail;
+  - in SVG (inline or `.svg` files), `<script>`, `<foreignObject>`, and `<set>`/`<animate*>` that target `href` fail.
+- Not allowed (`markup`): `<base>`, `<meta http-equiv>`, `srcdoc`, `xml:base`, `<object>`, `<embed>`, `<portal>`, `<noscript>`, `<xmp>`, `<math>` and similar.
+- Only `<!doctype html>`, plain comments (not `<!-->` or `--!>`), and an `<?xml …?>` declaration at the start of an `.svg` file. No CDATA and no other `<!…>` or `<?…?>`.
+- In SVG, attribute values may not contain `&` or backslashes, and presentation attributes with `url()` are checked. A `<style>` may not contain `<` or `&`.
+- Caps are problems, never skips (`input`):
+  - a start tag of 16 KB;
+  - an attribute value of 8 KB;
+  - 256 attributes;
+  - SVG nested 256 deep;
+  - a file of 2 MB.
+
+  The scan stops at the first structural problem, so it is linear.
+
+The design system's own gallery and sample markup are inside the subset, so the rule applies to shared packages as well as products.
 
 **Configs**
 
 - TypeScript and JavaScript configs:
-  - `paths`, `baseUrl`, `rootDirs`, `outDir`, `include`, `files` or `references` that leave the project;
+  - `paths`, `baseUrl`, `rootDirs`, `typeRoots`, `outDir`, `include`, `files` or `references` that leave the project;
+  - `types` entries that are paths outside the project, or packages that break the edge rules;
   - `extends` into another project, except through that package's exports.
-- Root configs, and any base they extend, may not map paths, and may not extend or reference into any project. A config that cannot be parsed fails.
+- Root configs, and any base they extend, may not set `paths`, `baseUrl`, `rootDirs`, `typeRoots` or `types`, and may not extend or reference into any project. A config that cannot be parsed fails.
 - Turbo configs (`turbo-config`):
   - a remote cache, or a team, token or API;
   - `env` or `passThroughEnv`, or `globalEnv` other than `STUDIO_TOOL_VERSIONS`;
@@ -170,7 +206,8 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
   - `inputs` that exclude everything;
   - a cached `check`, or `check` outputs;
   - package configs that do not extend `["//"]`;
-  - unknown keys, or a `turbo` key in `package.json`.
+  - unknown keys, or a `turbo` key in `package.json`;
+  - a committed `.turbo/` folder anywhere, a root `turbo.lock`, or a `microfrontends.json`.
 
 **Files and conformance**
 
@@ -178,16 +215,36 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
   - a project without `build`, `check`, `lint` and `test` scripts;
   - a product without `README.md`;
   - any script that mentions `turbo`.
-- Files it does not read and does not know to be inert, such as `.vue`, `.svelte`, `.astro`, `.mdx`, `.wasm` or `.sh` (`file-type`). Extend the check before using such a file. Inert types are listed in `INERT_EXT`.
-- Symbolic links inside a project, or a project folder that is a link.
+- Files it does not read and does not know to be inert (`file-type`), such as:
+  - `.vue`, `.svelte`, `.astro`, `.mdx`, `.wasm`, `.node` or `.sh`;
+  - `.map` and `.webmanifest`, which hold paths;
+  - `README.vue` or `.gitkeep.mdx`: a name such as `README` is inert only without an extension.
 
-It sees `import`, `export ... from`, side-effect imports, `import type`, `import x = require()`, dynamic imports, `require` (including escaped identifiers such as `requir\u0065`), imports inside template expressions, and inline `<script>` blocks. The scan is linear, with a hand-written tokenizer and bounded regular-expression backstops for literal specifiers that a mis-parse could hide. A 1 MB input of any hostile shape takes well under a second. Text that looks like an import inside a comment or a string also counts (fail closed).
+  Extend the check before using such a file. Inert types are listed in `INERT_EXT` and `INERT_NAMES`.
+- Symbolic links inside a project, or a project folder that is a link.
+- Cycles: the first 20 are listed, and the rest are counted.
+
+It sees:
+
+- `import`, `export ... from` and side-effect imports;
+- `import type` and `import x = require()`;
+- dynamic imports;
+- `require`, including escaped identifiers such as `requir\u0065`;
+- imports inside template expressions.
+
+The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, and bounded regular-expression backstops for literal specifiers that a mis-parse could hide. Tests feed 2 MB inputs (the file size cap) of each hostile shape the gates found and require each to finish in under 1 s. The slowest took under 200 ms during a full parallel test run on a laptop. Text that looks like an import inside a comment or a string also counts (fail closed).
 
 **Limits.** These are not seen:
 
-- File reads at run time (`fs.readFile('../../products/x/...')`) and paths built in shell scripts.
+- File reads at run time (`fs.readFile('../../products/x/...')`), URLs assigned at run time (`el.src = '…'`, `fetch('…')`, `setAttribute`), and paths built in shell scripts.
+- Indirection the tokenizer cannot follow:
+  - `require` or `module` reached through an alias (`const m = module; m['re' + 'quire'](…)`);
+  - `arguments` stored and called later;
+  - `globalThis[name]`.
+
+  Direct `module[...]` and `arguments[n](…)` fail.
 - Bundler configuration such as Vite `resolve.alias`, and Wrangler's `main`. When products adopt Vite and Wrangler, extend the check to their configs.
-- `new Worker(variable)`.
+- Paths inside JSON data files (for example a web manifest named `manifest.json`).
 - Code generated at build time.
 - Files that git ignores.
 

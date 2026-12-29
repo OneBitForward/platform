@@ -18,18 +18,26 @@
 //   cycle                workspace dependencies that form a cycle
 //   undeclared-dependency  a project imports a workspace package that its package.json does not declare
 //   case-variant         a workspace package name spelled with different upper/lower case
-//   dependency-spec      a workspace dependency that is not "*", or a file:/link:/workspace:/portal:/path spec
-//   deep-import          an import of another project's subpath that its package.json `exports` does not export
-//   outside-project      a relative, absolute or file: path that leaves the project: JS imports, CSS/Sass/Less
-//                        @import/@use/@forward/url()/image-set(), HTML src/href/srcset/style, new URL(...,
-//                        import.meta.url), new Worker('...'), import.meta.glob(), /// <reference path>
-//   absolute-path        in a prototype (products/<name>/prototype/) an absolute path other than /ds/<file>;
-//                        elsewhere an absolute asset path into /node_modules, /@fs or /@id, or with a .. segment
+//   dependency-spec      a dependency that is not a registry version (exact; peer ranges) or "*" for a workspace:
+//                        paths, file:, link:, workspace:, git, URLs, aliases, tags; project overrides/bundles
+//   deep-import          an import of another project's subpath that its package.json `exports` does not make
+//                        public (Node's resolution: exact key, best pattern, conditions, null targets)
+//   outside-project      a relative or file: path that leaves the project: JS imports, declare module, CSS/Sass/
+//                        Less @import/@use/@forward/url()/image-set()/load-css(), markup URL attributes and
+//                        style, new URL(..., import.meta.url), workers, worklets, importScripts(),
+//                        serviceWorker.register(), import.meta.glob(), /// <reference path>
+//   absolute-path        a site-root path; only /ds/<file> in a prototype (products/<name>/prototype/)
+//   markup               HTML/SVG outside the strict subset: unquoted values, <base>, <meta http-equiv>, srcdoc,
+//                        <object>, <embed>, odd comments, doctypes, CDATA (see markupSpecifiers)
+//   markup-url           a URL or style attribute with &, a backslash, a tab, a newline or a control character
+//   inline-script        an inline script body, a script without src, an on* attribute, a javascript:/data:/
+//                        vbscript:/blob: URL, speculation rules, SVG <script>/<foreignObject>/href animation
 //   importmap            a <script type="importmap">: it remaps imports where this check cannot see
-//   non-literal-import   import(), require(), require.resolve(), import.meta.resolve() or import.meta.glob()
-//                        with a computed argument
-//   unsafe-loader        createRequire, require used as a value, eval(), Function(), _load, getBuiltinModule,
-//                        or an import of node:module (register, createRequire): imports that cannot be checked
+//   html-sink            innerHTML, outerHTML, insertAdjacentHTML, document.write, srcdoc and friends in scripts
+//   non-literal-import   import(), require(), require.resolve(), import.meta.resolve(), import.meta.glob(), workers,
+//                        importScripts() or load-css() with a computed argument; variables in style imports
+//   unsafe-loader        createRequire, require used as a value, module[...], arguments[n](), eval(), Function(),
+//                        _load, getBuiltinModule, process.dlopen/binding, node:module, Less @plugin
 //   url-import           a JS import of an http:, https:, data: or blob: URL
 //   unknown-import-map   a #specifier that is not in the project's package.json `imports`
 //   package-entry        an exports/imports/main/module/browser/types/bin target outside the project
@@ -38,11 +46,13 @@
 //                        parsed; a root config may not map paths or extend or reference into any project
 //   turbo-config         a turbo.json/turbo.jsonc or package.json `turbo` key that could leak or poison the cache:
 //                        remote cache, env pass-through, inputs/outputs outside the project, inputs that
-//                        exclude everything, a cached `check`, unknown keys
+//                        exclude everything, a cached `check`, unknown keys; a committed .turbo/ folder, a root
+//                        turbo.lock, a microfrontends.json
 //   file-type            a file type this check does not read and does not know to be inert (.vue, .svelte,
-//                        .astro, .mdx, .wasm, ...): extend the check before using it
+//                        .astro, .mdx, .wasm, .map, ...; README.vue too): extend the check before using it
 //   symlink              a symbolic link inside a project, or a project folder that is a link
-//   input                a file too large, too many files or too deep a tree to check (fails closed)
+//   input                a file too large, too many files, too deep a tree, or a tag, value or statement longer
+//                        than its bound: it cannot be checked, so it fails
 //
 // Which files: in a git checkout, the files git lists (tracked, plus untracked files that are not ignored),
 // so tracked files in node_modules/, coverage/ or .turbo/ are read and ignored build output is not. Outside a
@@ -69,15 +79,24 @@ export const STYLE_EXT = new Set(['.css', '.scss', '.sass', '.less']);
 export const MARKUP_EXT = new Set(['.html', '.htm', '.svg']);
 // Files that cannot import anything. Everything else that is not scanned fails (`file-type`).
 export const INERT_EXT = new Set(['.json', '.md', '.txt', '.woff', '.woff2', '.ttf', '.otf', '.eot', '.png', '.jpg', '.jpeg', '.gif',
-  '.webp', '.avif', '.ico', '.bmp', '.map', '.webmanifest', '.yml', '.yaml', '.csv', '.pdf', '.mp4', '.webm', '.mp3', '.wav', '.ogg', '.lock']);
+  '.webp', '.avif', '.ico', '.bmp', '.yml', '.yaml', '.csv', '.pdf', '.mp4', '.webm', '.mp3', '.wav', '.ogg', '.lock']);
+// Inert by name, only when the name has no extension (README.vue is a Vue file).
 export const INERT_NAMES = new Set(['LICENSE', 'LICENCE', 'NOTICE', 'README', 'CHANGELOG', '.gitkeep', '.gitignore', '.gitattributes', '.npmignore', '.editorconfig']);
+/** Whether a file the check does not read is known to be inert. */
+export function isInertFile(name) {
+  const ext = extname(name).toLowerCase();
+  return ext ? INERT_EXT.has(ext) : INERT_NAMES.has(name);
+}
+export const MAX_CYCLES = 20;
 const TYPES = new Set(Object.keys(EDGE_POLICY));
 const TYPE_FOLDER = { product: 'products', shared: 'packages' };
 const SCOPE_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const CONFIG_RE = /^[tj]sconfig(?:\.[\w.-]+)?\.json$/;
 const TURBO_RE = /^turbo\.jsonc?$/;
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-const ENTRY_FIELDS = ['exports', 'main', 'module', 'browser', 'types', 'typings', 'bin'];
+const ENTRY_FIELDS = ['exports', 'main', 'module', 'browser', 'types', 'typings', 'bin', 'typesVersions'];
+// Properties and functions that turn strings into HTML at run time.
+const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'srcdoc', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'createContextualFragment']);
 const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
 const PROTOTYPE_DS = /^\/ds\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 
@@ -311,8 +330,12 @@ export function scriptSpecifiers(src) {
   };
   const loader = (line, message) => problems.push({ line, rule: 'unsafe-loader', message });
   const computed = (line, what) => problems.push({ line, rule: 'non-literal-import', message: `${what} with a computed argument cannot be checked` });
+  const member = j => at(j).t === 'id' || isPunc(at(j), ')') || isPunc(at(j), ']'); // an expression before [
   for (let k = 0; k < tokens.length; k++) {
     const tok = tokens[k];
+    if (tok.t === 'str' && HTML_SINKS.has(tok.v) && isPunc(at(k - 1), '[') && member(k - 2) && isPunc(at(k + 1), ']')) {
+      problems.push({ line: tok.line, rule: 'html-sink', message: `[${JSON.stringify(tok.v)}]: HTML built from strings cannot be checked; create elements with document.createElement and textContent` });
+    }
     if (tok.t !== 'id') continue;
     const prev = at(k - 1);
     const next = at(k + 1);
@@ -352,11 +375,11 @@ export function scriptSpecifiers(src) {
       if (isPunc(next, '(')) {
         const v = firstArg(k + 2);
         if (v === null) computed(tok.line, 'require()');
-        else specs.add(v, tok.line, 'import');
+        else specs.add(v, tok.line, 'require');
       } else if (isPunc(next, '.') && at(k + 2).v === 'resolve' && isPunc(at(k + 3), '(')) {
         const v = firstArg(k + 4);
         if (v === null) computed(tok.line, 'require.resolve()');
-        else specs.add(v, tok.line, 'import');
+        else specs.add(v, tok.line, 'require');
       } else if (!afterDot && !isPunc(next, ':')) {
         loader(tok.line, 'require used as a value; call require("...") with a literal instead');
       }
@@ -373,9 +396,37 @@ export function scriptSpecifiers(src) {
     } else if (tok.v === 'URL' && prev.t === 'id' && prev.v === 'new' && isPunc(next, '(')) {
       const v = literal(at(k + 2));
       if (v !== null && isPunc(at(k + 3), ',') && at(k + 4).v === 'import' && isPunc(at(k + 5), '.') && at(k + 6).v === 'meta') specs.add(v, tok.line, 'url');
-    } else if ((tok.v === 'Worker' || tok.v === 'SharedWorker') && prev.t === 'id' && prev.v === 'new' && isPunc(next, '(')) {
+    } else if (((tok.v === 'Worker' || tok.v === 'SharedWorker') && prev.t === 'id' && prev.v === 'new' && isPunc(next, '('))
+      || (tok.v === 'addModule' && afterDot && isPunc(next, '('))
+      || (tok.v === 'register' && afterDot && at(k - 2).v === 'serviceWorker' && isPunc(next, '('))) {
+      // Scripts loaded by URL: workers, worklets, service workers. new URL('...', import.meta.url) as the
+      // argument is checked by the URL branch.
       const v = literal(at(k + 2));
+      const viaUrl = at(k + 2).v === 'new' && at(k + 3).v === 'URL' && isPunc(at(k + 4), '(') && literal(at(k + 5)) !== null;
       if (v !== null) specs.add(v, tok.line, 'asset');
+      else if (!viaUrl) computed(tok.line, `${tok.v}()`);
+    } else if (tok.v === 'importScripts' && isPunc(next, '(')) {
+      // importScripts('a.js', 'b.js'): every argument must be a literal.
+      let ok = false;
+      for (let j = k + 2; j < k + 130 && literal(at(j)) !== null; j += 2) {
+        specs.add(literal(at(j)), tok.line, 'asset');
+        if (isPunc(at(j + 1), ')')) { ok = true; break; }
+        if (!isPunc(at(j + 1), ',')) break;
+      }
+      if (!ok) computed(tok.line, 'importScripts()');
+    } else if (tok.v === 'declare' && at(k + 1).v === 'module' && at(k + 2).t === 'str') {
+      // TypeScript `declare module '...'`: an augmentation of that module.
+      specs.add(at(k + 2).v, tok.line, 'import');
+    } else if ((tok.v === 'dlopen' || tok.v === 'binding' || tok.v === '_linkedBinding') && afterDot && at(k - 2).v === 'process') {
+      loader(tok.line, `process.${tok.v} loads native code that cannot be checked`);
+    } else if (tok.v === 'module' && !afterDot && (isPunc(next, '[') || (isPunc(next, '.') && at(k + 2).v === 'constructor'))) {
+      loader(tok.line, 'computed access on module (module[...], module.constructor) can reach require; use require("...") with a literal');
+    } else if (tok.v === 'arguments' && !afterDot && isPunc(next, '[')) {
+      let j = k + 2;
+      while (j < k + 10 && !isPunc(at(j), ']')) j++;
+      if (isPunc(at(j), ']') && isPunc(at(j + 1), '(')) loader(tok.line, 'calling arguments[n] can call the module wrapper\'s require; use rest parameters');
+    } else if (HTML_SINKS.has(tok.v) || (afterDot && (tok.v === 'write' || tok.v === 'writeln') && at(k - 2).v === 'document')) {
+      problems.push({ line: tok.line, rule: 'html-sink', message: `${tok.v}: HTML built from strings cannot be checked; create elements with document.createElement and textContent, or use a <template> in a markup file` });
     }
   }
   // Backstops for literal specifiers a mis-parse could hide. Bounded repetitions keep them linear.
@@ -391,9 +442,13 @@ export function scriptSpecifiers(src) {
       specs.add(m[2], lineOf(lines, m.index), kind);
     }
   }
-  // TypeScript triple-slash references live in comments, which the tokenizer skips.
-  for (const m of src.matchAll(/^[ \t]{0,64}\/\/\/[ \t]{0,64}<reference[ \t]{1,64}(path|types)[ \t]{0,64}=[ \t]{0,64}(["'])([^"'\n]{0,512})\2/gm)) {
-    specs.add(m[1] === 'path' && !/^[./]/.test(m[3]) ? `./${m[3]}` : m[3], lineOf(lines, m.index), 'import');
+  // TypeScript triple-slash references and JSDoc imports live in comments, which the tokenizer skips. Every
+  // /// <reference> line must be readable: path, types or lib with a quoted value; anything else fails.
+  for (const m of src.matchAll(/^[ \t]*\/\/\/[ \t]*<reference\b([^\n]*)/gm)) {
+    const attr = /^[ \t]+(path|types|lib|no-default-lib)[ \t]*=[ \t]*(["'])([^"'\n]*)\2/.exec(m[1]);
+    if (!attr) { problems.push({ line: lineOf(lines, m.index), rule: 'non-literal-import', message: '/// <reference> must be path="...", types="..." or lib="..."' }); continue; }
+    if (attr[1] === 'path') specs.add(/^[./]/.test(attr[3]) ? attr[3] : `./${attr[3]}`, lineOf(lines, m.index), 'import');
+    else if (attr[1] === 'types') specs.add(attr[3], lineOf(lines, m.index), 'import');
   }
   return { specs: specs.list, problems };
 }
@@ -420,131 +475,401 @@ export function decodeCssEscapes(s) {
   return out;
 }
 
-/** Quoted strings in a region of CSS. */
-function cssStrings(region) {
-  return [...region.matchAll(/"([^"\n]{0,4096})"|'([^'\n]{0,4096})'/g)].map(m => m[1] ?? m[2]);
-}
-
-/**
- * CSS, Sass and Less references: @import/@use/@forward (with Less options), url() and image-set() strings.
- * Escapes are undone; the raw and the decoded text are both read. kind: 'style' for module rules, 'asset'.
- */
-export function styleSpecifiers(src) {
-  const specs = new SpecList();
-  const lines = lineStarts(src);
-  const decoded = decodeCssEscapes(src);
-  for (const text of decoded === src ? [src] : [src, decoded]) {
-    const lineAt = index => (text === src ? lineOf(lines, index) : lineOf(lines, Math.min(index, src.length - 1)));
-    for (const m of text.matchAll(/@(?:import|use|forward)\b([^;\n{}]{0,4096})/gi)) {
-      const body = m[1];
-      const strings = cssStrings(body);
-      if (!strings.length) {
-        // Unquoted (Sass indented syntax or url(...)): the first token after any (options).
-        const bare = body.replace(/^\s*\([^)]{0,256}\)/, '').trim().split(/[\s,]/)[0];
-        if (bare && !/^url\(/i.test(bare)) specs.add(bare, lineAt(m.index), 'style');
-      }
-      for (const s of strings) specs.add(s, lineAt(m.index), 'style');
-    }
-    for (const m of text.matchAll(/url\(\s{0,64}(?:"([^"\n]{0,4096})"|'([^'\n]{0,4096})'|([^'"()\s]{1,4096}))\s{0,64}\)/gi)) {
-      specs.add(m[1] ?? m[2] ?? m[3], lineAt(m.index), 'asset');
-    }
-    for (const m of text.matchAll(/image-set\(([^()]{0,4096}(?:\([^()]{0,4096}\)[^()]{0,4096}){0,8})\)/gi)) {
-      for (const s of cssStrings(m[1])) specs.add(s, lineAt(m.index), 'asset');
+/** Removes CSS block comments outside strings, keeping newlines so lines still match. Linear. */
+function stripCssComments(s) {
+  if (!s.includes('/*')) return s;
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < s.length && s[j] !== c && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1;
+      out += s.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && s[i + 1] === '*') {
+      const end = s.indexOf('*/', i + 2);
+      const stop = end < 0 ? s.length : end + 2;
+      out += ' ' + s.slice(i, stop).replace(/[^\n]/g, '');
+      i = stop;
+    } else {
+      out += c;
+      i++;
     }
   }
-  return specs.list;
+  return out;
 }
 
-const NAMED_REFS = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", period: '.', sol: '/', bsol: '\\', colon: ':', num: '#', quest: '?',
-  percnt: '%', equals: '=', Tab: '\t', NewLine: '\n', nbsp: '\u00a0', lowbar: '_', hyphen: '-', dash: '-', commat: '@',
-  excl: '!', comma: ',', semi: ';', lpar: '(', rpar: ')', ast: '*', plus: '+', dollar: '$', grave: '`', tilde: '~',
-};
-
-/** Undoes HTML character references. Returns { text, unknown } where unknown lists unrecognised named references. */
-export function decodeHtmlEntities(s) {
-  const unknown = [];
-  const text = s.replace(/&(#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,8}|[A-Za-z][A-Za-z0-9]{0,31});?/g, (all, ref) => {
-    if (ref[0] === '#') {
-      const code = ref[1] === 'x' || ref[1] === 'X' ? Number.parseInt(ref.slice(2), 16) : Number.parseInt(ref.slice(1), 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\uFFFD';
-    }
-    if (Object.hasOwn(NAMED_REFS, ref)) return NAMED_REFS[ref];
-    unknown.push(all);
-    return all;
-  });
-  return { text, unknown };
-}
-
-/** What a browser does to a URL before resolving it: strip tabs and newlines, trim, \ becomes /. */
-function normalizeUrl(s) {
-  return s.replace(/[\t\n\r]/g, '').trim().replace(/\\/g, '/');
-}
-
-const URL_ATTRS = 'src|href|xlink:href|srcset|imagesrcset|action|formaction|data|poster|background|manifest|ping|cite|longdesc|codebase|archive|usemap|lowsrc';
-const ATTR_RE = new RegExp(`(?:^|[\\s"'/])(${URL_ATTRS}|style)\\s{0,64}=\\s{0,64}(?:"([^"]{0,8192})"|'([^']{0,8192})'|([^\\s"'<>=\`]{1,8192}))`, 'gi');
+export const CSS_STATEMENT_MAX = 4096;
+// Functions whose string arguments are files: CSS images and src(), Sass load-css(), Less file functions.
+const CSS_FILE_FUNCS = /(?<![\w-])(-webkit-image-set|image-set|image|cross-fade|src|load-css|data-uri|image-size|image-width|image-height)\(/gi;
 
 /**
- * HTML/SVG references: URL attributes (quoted or not, character references undone), style attributes and
- * <style> blocks, and module specifiers in inline scripts. A <script type="importmap"> is a problem.
+ * CSS, Sass and Less references: @import/@use/@forward (with Less options, across lines), url(), image-set()
+ * and other file functions, Sass load-css(). Less @plugin fails outright. Escapes are undone and comments
+ * removed; the raw and the cleaned text are both read. Every scan is bounded and a statement longer than the
+ * bound is a problem (`input`), never a skip. `sass`: indented syntax, where a statement ends at a newline.
+ * Returns { specs: [{ spec, line, kind: 'style' | 'asset' }], problems }.
  */
-export function markupSpecifiers(src) {
+export function styleSpecifiers(src, { sass = false } = {}) {
   const specs = new SpecList();
   const problems = [];
   const lines = lineStarts(src);
-  const addUrl = (raw, index) => {
-    const { text, unknown } = decodeHtmlEntities(raw);
-    const line = lineOf(lines, index);
-    if (unknown.length) problems.push({ line, rule: 'outside-project', message: `unknown character reference ${unknown[0]} in a URL; write the character itself` });
-    specs.add(normalizeUrl(text), line, 'asset');
-  };
-  for (const m of src.matchAll(ATTR_RE)) {
-    const name = m[1].toLowerCase();
-    const value = m[2] ?? m[3] ?? m[4];
-    if (name === 'style') {
-      for (const s of styleSpecifiers(decodeHtmlEntities(value).text)) specs.add(normalizeUrl(s.spec), lineOf(lines, m.index), 'asset');
-    } else if (name === 'srcset' || name === 'imagesrcset') {
-      for (const part of value.split(',')) {
-        const url = part.trim().split(/\s/)[0];
-        if (url) addUrl(url, m.index);
+  const decoded = decodeCssEscapes(src);
+  const texts = [...new Set([src, decoded, stripCssComments(decoded)])];
+  const bound = (index, what) => problems.push({ line: lineOf(lines, Math.min(index, src.length - 1)), rule: 'input', message: `${what} is unterminated or longer than ${CSS_STATEMENT_MAX} characters; it cannot be checked` });
+  for (const text of texts) {
+    const lineAt = index => lineOf(lines, Math.min(index, src.length - 1));
+    // Reads a quoted string at text[j] (same line, bounded). Returns { value, end } or null.
+    const readString = j => {
+      const q = text[j];
+      const stop = Math.min(text.length, j + 1 + CSS_STATEMENT_MAX);
+      let k = j + 1;
+      while (k < stop && text[k] !== q && text[k] !== '\n') k += text[k] === '\\' ? 2 : 1;
+      return text[k] === q ? { value: text.slice(j + 1, k), end: k + 1 } : null;
+    };
+    // Each loop skips matches inside text it has already read, so every character is read a bounded number of
+    // times, and stops at the first statement that hits the bound (the file has failed).
+    let done = 0;
+    for (const m of text.matchAll(/@(import|use|forward|plugin)(?![\w-])/gi)) {
+      const line = lineAt(m.index);
+      if (m[1].toLowerCase() === 'plugin') {
+        problems.push({ line, rule: 'unsafe-loader', message: 'Less @plugin runs JavaScript at build time; it is not allowed' });
+        continue;
       }
-    } else {
-      addUrl(value, m.index);
-    }
-  }
-  const lower = src.toLowerCase();
-  for (const tag of ['script', 'style']) {
-    let from = 0;
-    while (true) {
-      const open = lower.indexOf(`<${tag}`, from);
-      if (open < 0) break;
-      // The end of the start tag, outside quoted attribute values, within a bounded length.
-      let j = open + tag.length + 1;
-      let quote = null;
-      const limit = Math.min(src.length, open + 8192);
-      while (j < limit && (quote || src[j] !== '>')) {
-        if (quote) { if (src[j] === quote) quote = null; } else if (src[j] === '"' || src[j] === "'") quote = src[j];
+      if (m.index < done) continue;
+      const strings = [];
+      let j = m.index + m[0].length;
+      const stop = Math.min(text.length, j + CSS_STATEMENT_MAX);
+      let ended = false;
+      while (j < stop) {
+        const c = text[j];
+        if (c === '"' || c === "'") {
+          const s = readString(j);
+          if (!s) break;
+          strings.push(s.value);
+          j = s.end;
+          continue;
+        }
+        if (c === ';' || c === '{' || c === '}' || (sass && c === '\n')) { ended = true; break; }
         j++;
       }
-      if (j >= limit) { from = open + 1; continue; }
-      const startTag = decodeHtmlEntities(src.slice(open, j)).text;
-      const close = lower.indexOf(`</${tag}`, j);
-      const end = close < 0 ? src.length : close;
-      const body = src.slice(j + 1, end);
-      const offset = lineOf(lines, j) - 1;
-      if (tag === 'style') {
-        for (const s of styleSpecifiers(body)) specs.add(s.spec, s.line + offset, s.kind);
-      } else {
-        const type = (/(?:^|[\s"'/])type\s{0,64}=\s{0,64}(?:"([^"]{0,256})"|'([^']{0,256})'|([^\s"'<>=`]{1,256}))/i.exec(startTag.slice(7)) ?? []).slice(1).find(v => v !== undefined)?.trim().toLowerCase() ?? '';
-        if (type === 'importmap') {
-          problems.push({ line: lineOf(lines, open), rule: 'importmap', message: 'import maps remap imports where the boundary check cannot see; import by package name instead' });
-        } else if (!/json/.test(type)) {
-          const inner = scriptSpecifiers(body);
-          for (const s of inner.specs) specs.add(s.spec, s.line + offset, s.kind);
-          for (const p of inner.problems) problems.push({ ...p, line: p.line + offset });
-        }
+      done = j;
+      if (!ended && j < text.length) { bound(m.index, `@${m[1]} statement`); break; }
+      const body = text.slice(m.index + m[0].length, j);
+      if (!strings.length) {
+        // Unquoted (Sass indented syntax, Less, or url(...)): the first token after any (options).
+        const bare = body.replace(/^\s*\([^)]*\)/, '').trim().split(/[\s,;]/)[0];
+        if (/^[$@]/.test(bare)) problems.push({ line, rule: 'non-literal-import', message: `@${m[1]} ${bare.slice(0, 40)}: an import from a variable cannot be checked; write the path` });
+        else if (bare && !/^url\(/i.test(bare)) strings.push(bare);
       }
-      from = end + 1;
+      for (const s of strings) specs.add(s, line, 'style');
+    }
+    done = 0;
+    for (const m of text.matchAll(/url\(/gi)) {
+      if (m.index < done) continue;
+      let j = m.index + m[0].length;
+      const stop = Math.min(text.length, j + CSS_STATEMENT_MAX);
+      while (j < stop && /\s/.test(text[j])) j++;
+      if (text[j] === '"' || text[j] === "'") {
+        const s = readString(j);
+        if (s) { specs.add(s.value, lineAt(m.index), 'asset'); done = s.end; continue; }
+        bound(m.index, 'url()');
+        break;
+      }
+      const start = j;
+      while (j < stop && text[j] !== ')' && !/\s/.test(text[j])) j++;
+      done = j;
+      if (j >= stop && j < text.length) { bound(m.index, 'url()'); break; }
+      if (j > start) specs.add(text.slice(start, j), lineAt(m.index), 'asset');
+    }
+    done = 0;
+    for (const m of text.matchAll(CSS_FILE_FUNCS)) {
+      // The function's string arguments, through nested parentheses, within the bound.
+      if (m.index < done) continue;
+      const fn = m[1].toLowerCase();
+      let j = m.index + m[0].length;
+      const stop = Math.min(text.length, j + CSS_STATEMENT_MAX);
+      let depth = 1;
+      const found = [];
+      while (j < stop && depth > 0) {
+        const c = text[j];
+        if (c === '"' || c === "'") {
+          const s = readString(j);
+          if (!s) break;
+          found.push(s.value);
+          j = s.end;
+          continue;
+        }
+        if (c === '(') depth++;
+        else if (c === ')') depth--;
+        j++;
+      }
+      done = j;
+      if (depth > 0 && j < text.length) { bound(m.index, `${fn}()`); break; }
+      if (fn === 'load-css' && !found.length) {
+        problems.push({ line: lineAt(m.index), rule: 'non-literal-import', message: 'load-css() with a computed argument cannot be checked; pass a literal string' });
+      }
+      for (const s of found) specs.add(s, lineAt(m.index), fn === 'load-css' ? 'style' : 'asset');
+    }
+  }
+  return { specs: specs.list, problems };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Markup: a strict subset of HTML and SVG. Anything outside it fails; nothing is interpreted the way a browser
+// would (no character references are decoded), so there is nothing to get wrong.
+
+export const MARKUP_LIMITS = Object.freeze({ tag: 16 * 1024, value: 8 * 1024, attributes: 256, svgDepth: 256 });
+// Attributes (local names, lower case) whose value the browser fetches or navigates to.
+export const URL_ATTRS = new Set(['src', 'href', 'srcset', 'imagesrcset', 'action', 'formaction', 'data', 'poster', 'background', 'manifest', 'ping',
+  'cite', 'longdesc', 'codebase', 'archive', 'usemap', 'lowsrc', 'dynsrc', 'icon', 'profile', 'classid', 'datasrc', 'attributionsrc']);
+const SCRIPT_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascript']);
+const DATA_SCRIPT_TYPES = new Set(['application/json', 'application/ld+json']);
+const BANNED_ELEMENTS = new Map([
+  ['base', '<base> changes how every relative URL resolves; remove it'],
+  ['object', '<object> can load anything; use <img> or <video>'],
+  ['embed', '<embed> can load anything; use <img> or <video>'],
+  ['portal', '<portal> is not allowed'],
+  ['applet', '<applet> is not allowed'],
+  ['frame', '<frame> is not allowed'],
+  ['frameset', '<frameset> is not allowed'],
+  ['xmp', '<xmp> is not allowed; use <pre> with &lt;'],
+  ['plaintext', '<plaintext> is not allowed; use <pre>'],
+  ['noembed', '<noembed> is not allowed'],
+  ['noframes', '<noframes> is not allowed'],
+  ['noscript', '<noscript> is not allowed; its content is parsed differently with scripting on and off'],
+  ['math', '<math> is not supported by the boundary check'],
+]);
+const SVG_BANNED = new Map([
+  ['script', 'SVG <script> is not allowed; put scripts in a .mjs file loaded by the page'],
+  ['foreignobject', '<foreignObject> is not allowed; it embeds HTML the check would read as SVG'],
+  ['handler', '<handler> is not allowed'],
+  ['listener', '<listener> is not allowed'],
+]);
+const SVG_ANIMATION = new Set(['set', 'animate', 'animatemotion', 'animatetransform', 'animatecolor']);
+// Raw text and RCDATA elements of HTML (outside SVG): their content is not markup.
+const HTML_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'iframe']);
+const UNSAFE_URL_CHARS = /[&\\\u0000-\u001f\u007f]/;
+const UNSAFE_SCHEME = /^(?:javascript|data|vbscript|blob):/i;
+const TAG_NAME = /^[A-Za-z][A-Za-z0-9-]*(?::[A-Za-z][A-Za-z0-9-]*)?$/;
+const ATTR_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?$/;
+const isSpace = c => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+const localName = name => name.slice(name.lastIndexOf(':') + 1).toLowerCase();
+
+/**
+ * Splits a srcset value the way the HTML standard does (a URL is a run of non-whitespace; trailing commas end
+ * a candidate) and returns its URLs, or null when it is outside the subset: a comma inside a URL, more than
+ * one descriptor, or a descriptor other than <number>w or <number>x.
+ */
+export function srcsetUrls(value) {
+  const urls = [];
+  const n = value.length;
+  let i = 0;
+  while (true) {
+    while (i < n && (isSpace(value[i]) || value[i] === ',')) i++;
+    if (i >= n) return urls;
+    let j = i;
+    while (j < n && !isSpace(value[j])) j++;
+    const token = value.slice(i, j);
+    const url = token.replace(/,+$/, '');
+    if (url.includes(',')) return null;
+    urls.push(url);
+    i = j;
+    if (url !== token) continue; // trailing commas end the candidate
+    let k = i;
+    while (k < n && value[k] !== ',') k++;
+    const descriptor = value.slice(i, k).trim();
+    if (descriptor && !/^\d+(?:\.\d+)?[wx]$/.test(descriptor)) return null;
+    i = k + 1;
+  }
+}
+
+/**
+ * HTML and SVG references, in a strict subset. `svg`: the whole file is SVG (an .svg file).
+ *
+ * Allowed: elements and attributes with double- or single-quoted values; comments; <!doctype html>; an
+ * <?xml ...?> declaration at the start of an .svg file; <script src="..."></script> (classic or module, empty
+ * body); JSON data blocks; <style> blocks; inline <svg>. Everything else fails with a message saying what to
+ * write instead: unquoted values, character references, backslashes, tabs, newlines or control characters in
+ * URL or style attributes, inline script bodies, import maps, speculation rules, on* handlers, javascript:,
+ * data:, vbscript: and blob: URLs, <base>, <meta http-equiv>, srcdoc, <object>, <embed>, SVG <script> and
+ * <foreignObject>, and SVG animation of href. A cap hit (tag, value, attribute count, nesting) is a problem
+ * `input`; the scan stops there (the file has failed), so it is linear in the input.
+ *
+ * Returns { specs: [{ spec, line, kind }], problems: [{ line, rule, message }] }.
+ */
+export function markupSpecifiers(src, { svg = false } = {}) {
+  const specs = new SpecList();
+  const problems = [];
+  const lines = lineStarts(src);
+  const n = src.length;
+  const lineAt = index => lineOf(lines, Math.min(index, Math.max(0, n - 1)));
+  const fail = (index, rule, message) => problems.push({ line: lineAt(index), rule, message });
+  let svgDepth = svg ? 1 : 0;
+  let i = 0;
+  if (src.charCodeAt(0) === 0xfeff) i = 1;
+  if (svg && src.startsWith('<?xml', i)) {
+    const m = /^<\?xml[^<>?]*\?>/.exec(src.slice(i, i + MARKUP_LIMITS.tag));
+    if (!m) { fail(i, 'markup', 'the <?xml ...?> declaration is outside the subset; write <?xml version="1.0" encoding="UTF-8"?>'); return { specs: specs.list, problems }; }
+    i += m[0].length;
+  }
+  if (src.includes('\0')) { fail(src.indexOf('\0'), 'markup', 'a NUL character; remove it'); return { specs: specs.list, problems }; }
+
+  const addUrl = (name, value, index) => {
+    if (UNSAFE_URL_CHARS.test(value)) {
+      fail(index, 'markup-url', `${name}="${value.slice(0, 60)}": write the URL plainly, without character references (&), backslashes, tabs, newlines or control characters`);
+      return;
+    }
+    const urls = name === 'srcset' || name === 'imagesrcset' ? srcsetUrls(value) : [value.trim()];
+    if (!urls) { fail(index, 'markup-url', `${name}="${value.slice(0, 60)}": write "url 1x, url 2x" (no commas inside a URL; w or x descriptors only)`); return; }
+    for (const url of urls) {
+      if (UNSAFE_SCHEME.test(url)) { fail(index, 'inline-script', `${name}="${url.slice(0, 40)}": javascript:, data:, vbscript: and blob: URLs are not allowed; link to a file`); continue; }
+      specs.add(url, lineAt(index), 'asset');
+    }
+  };
+  // `attribute`: a style (or url()-bearing) attribute, where no character reference, backslash, tab, newline or
+  // control character is allowed. A <style> body keeps its CSS meaning (escapes are decoded by the scanner).
+  const addCss = (css, index, what, attribute) => {
+    if (attribute && UNSAFE_URL_CHARS.test(css)) {
+      fail(index, 'markup-url', `${what}: write CSS without character references (&), backslashes or control characters`);
+      return;
+    }
+    const found = styleSpecifiers(css);
+    const offset = lineAt(index) - 1;
+    for (const s of found.specs) specs.add(s.spec, s.line + offset, s.kind === 'style' ? 'style' : 'asset');
+    for (const p of found.problems) problems.push({ ...p, line: p.line + offset });
+  };
+
+  while (i < n) {
+    const lt = src.indexOf('<', i);
+    if (lt < 0) break;
+    const next = src[lt + 1];
+    // Comments: <!-- ... -->, never <!--> or <!--->, never --!> inside.
+    if (src.startsWith('<!--', lt)) {
+      const end = src.indexOf('-->', lt + 4);
+      const body = end < 0 ? '' : src.slice(lt + 4, end);
+      if (end < 0) { fail(lt, 'markup', 'an unterminated comment; close it with -->'); break; }
+      if (body.startsWith('>') || body.startsWith('->') || body.includes('--!>')) { fail(lt, 'markup', 'a comment browsers end early (<!-->, <!--->, --!>); write <!-- text -->'); break; }
+      i = end + 3;
+      continue;
+    }
+    if (next === '!') {
+      const m = /^<!doctype html\s*>/i.exec(src.slice(lt, lt + 64));
+      if (!m || svg || svgDepth) { fail(lt, 'markup', 'only <!doctype html> is allowed (no other doctype, CDATA or <!...> section)'); break; }
+      i = lt + m[0].length;
+      continue;
+    }
+    if (next === '?') { fail(lt, 'markup', '<?...?> is allowed only as the <?xml ...?> declaration at the start of an .svg file'); break; }
+    if (next === '/') {
+      const m = /^<\/([A-Za-z][A-Za-z0-9:-]*)\s*>/.exec(src.slice(lt, lt + 256));
+      if (!m) { fail(lt, 'markup', 'an end tag must be </name> with nothing else in it'); break; }
+      if (localName(m[1]) === 'svg' && svgDepth > (svg ? 1 : 0)) svgDepth--;
+      i = lt + m[0].length;
+      continue;
+    }
+    if (!/[A-Za-z]/.test(next ?? '')) { i = lt + 1; continue; } // text: a < that starts no tag
+
+    // A start tag: name, then attributes with quoted values, then > or />.
+    const limit = Math.min(n, lt + MARKUP_LIMITS.tag);
+    let p = lt + 1;
+    while (p < limit && !isSpace(src[p]) && src[p] !== '/' && src[p] !== '>') p++;
+    const rawName = src.slice(lt + 1, p);
+    if (!TAG_NAME.test(rawName)) { fail(lt, 'markup', `<${rawName.slice(0, 40)}: element names are letters, digits and hyphens`); break; }
+    if (rawName.includes(':') && !svg && !svgDepth) { fail(lt, 'markup', `<${rawName.slice(0, 40)}>: prefixed element names are allowed only in SVG`); break; }
+    const name = localName(rawName);
+    const attrs = new Map();
+    let selfClosing = false;
+    let broken = false;
+    while (true) {
+      while (p < limit && isSpace(src[p])) p++;
+      if (p >= limit) { broken = true; fail(lt, 'input', `<${name}> start tag is unterminated or longer than ${MARKUP_LIMITS.tag} characters; it cannot be checked`); break; }
+      if (src[p] === '>') { p++; break; }
+      if (src[p] === '/') {
+        if (src[p + 1] === '>') { selfClosing = true; p += 2; break; }
+        broken = true; fail(p, 'markup', `<${name}>: a / between attributes; separate attributes with spaces`); break;
+      }
+      const nameStart = p;
+      while (p < limit && !isSpace(src[p]) && src[p] !== '/' && src[p] !== '>' && src[p] !== '=') p++;
+      const attrRaw = src.slice(nameStart, p);
+      if (!ATTR_NAME.test(attrRaw)) { broken = true; fail(nameStart, 'markup', `<${name}> attribute ${JSON.stringify(attrRaw.slice(0, 40))}: write name="value" with no spaces around =`); break; }
+      const attr = attrRaw.toLowerCase();
+      if (attrs.has(attr)) { broken = true; fail(nameStart, 'markup', `<${name}> has ${attr} twice; keep one`); break; }
+      if (attrs.size >= MARKUP_LIMITS.attributes) { broken = true; fail(lt, 'input', `<${name}> has more than ${MARKUP_LIMITS.attributes} attributes; it cannot be checked`); break; }
+      let value = null;
+      if (src[p] === '=') {
+        const q = src[p + 1];
+        if (q !== '"' && q !== "'") { broken = true; fail(p, 'markup', `<${name} ${attr}=...>: quote the value, as ${attr}="..."`); break; }
+        const stop = Math.min(limit, p + 2 + MARKUP_LIMITS.value);
+        let e = p + 2;
+        while (e < stop && src[e] !== q) e++;
+        if (e >= stop) { broken = true; fail(p, 'input', `<${name} ${attr}="...">: the value is unterminated or longer than ${MARKUP_LIMITS.value} characters; it cannot be checked`); break; }
+        value = src.slice(p + 2, e);
+        p = e + 1;
+        if (p < n && !isSpace(src[p]) && src[p] !== '>' && src[p] !== '/') { broken = true; fail(p, 'markup', `<${name}>: put a space after ${attr}="..."`); break; }
+      }
+      attrs.set(attr, { raw: attrRaw, value, index: nameStart });
+    }
+    if (broken) break;
+    i = p;
+    const inSvg = svgDepth > 0 || name === 'svg';
+    // HTML ignores /> on a non-void element: <style/> starts a style block that runs to </style>.
+    if (selfClosing && !inSvg && HTML_TEXT_ELEMENTS.has(name)) { fail(lt, 'markup', `<${name}/> is not self-closing in HTML; write <${name}></${name}>`); break; }
+
+    // Elements.
+    if (BANNED_ELEMENTS.has(name)) fail(lt, 'markup', BANNED_ELEMENTS.get(name));
+    if (inSvg && SVG_BANNED.has(name)) fail(lt, 'inline-script', SVG_BANNED.get(name));
+    if (name === 'meta' && attrs.has('http-equiv')) fail(lt, 'markup', '<meta http-equiv> is not allowed (refresh, CSP and cookies belong in the server configuration)');
+    if (inSvg && SVG_ANIMATION.has(name)) {
+      const target = attrs.get('attributename')?.value ?? '';
+      if (target === null || /&|\\/.test(target) || localName(target.trim()) === 'href') fail(lt, 'inline-script', `SVG <${name}> may not animate href; link to the final URL directly`);
+    }
+    // Attributes.
+    for (const [attr, { raw, value, index }] of attrs) {
+      const local = localName(raw);
+      if (local.startsWith('on')) { fail(index, 'inline-script', `${raw}: event handler attributes are not allowed; add listeners in a script file`); continue; }
+      if (local === 'srcdoc') { fail(index, 'markup', 'srcdoc is not allowed; give the frame a src file'); continue; }
+      if (attr === 'xml:base') { fail(index, 'markup', 'xml:base changes how URLs resolve; remove it'); continue; }
+      if (value === null) continue;
+      if (URL_ATTRS.has(local)) addUrl(local, value, index);
+      else if (local === 'style') addCss(value, index, `${raw}="..."`, true);
+      else if (inSvg && /[&\\]/.test(value)) fail(index, 'markup-url', `${raw}: SVG attribute values may not contain character references (&) or backslashes`);
+      else if (/url\(|image-set\(|image\(|src\(/i.test(value)) addCss(value, index, `${raw}="..."`, true);
+    }
+    if (name === 'svg' && !selfClosing) {
+      if (svgDepth >= MARKUP_LIMITS.svgDepth) { fail(lt, 'input', `<svg> nested more than ${MARKUP_LIMITS.svgDepth} deep; it cannot be checked`); break; }
+      svgDepth++;
+    }
+
+    // Element content that is not markup: script and style everywhere, textarea/title/iframe in HTML.
+    const textContent = !selfClosing && (name === 'style' || (!inSvg && HTML_TEXT_ELEMENTS.has(name)));
+    if (!textContent) continue;
+    const endRe = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+    endRe.lastIndex = p;
+    const endMatch = endRe.exec(src);
+    if (!endMatch) { fail(lt, 'markup', `<${name}> is never closed; add </${name}>`); break; }
+    const body = src.slice(p, endMatch.index);
+    const close = /^<\/[A-Za-z]+[\t\n\f\r ]*>/.exec(src.slice(endMatch.index, endMatch.index + 256));
+    if (!close) { fail(endMatch.index, 'markup', `an end tag must be </${name}> with nothing else in it`); break; }
+    i = endMatch.index + close[0].length;
+    if (name === 'script' && !inSvg) {
+      const typeAttr = attrs.get('type');
+      const type = typeAttr ? (typeAttr.value ?? '').trim().toLowerCase() : '';
+      const src_ = attrs.get('src');
+      if (DATA_SCRIPT_TYPES.has(type)) {
+        if (body.includes('<!--')) fail(lt, 'markup', `a ${type} block may not contain <!--`);
+      } else if (type === 'importmap') {
+        fail(lt, 'importmap', 'import maps remap imports where the boundary check cannot see; import by package name instead');
+      } else if (type === 'speculationrules') {
+        fail(lt, 'inline-script', 'speculation rules prefetch URLs the boundary check cannot see; remove them');
+      } else if (!SCRIPT_TYPES.has(type)) {
+        fail(lt, 'inline-script', `<script type="${type.slice(0, 40)}"> is not allowed; use a module or classic script with src, or application/json data`);
+      } else if (!src_ || !src_.value || body.trim() !== '') {
+        fail(lt, 'inline-script', 'inline scripts are not allowed; move the code to a .mjs file and load it with <script type="module" src="..."></script>');
+      }
+    } else if (name === 'style') {
+      if (inSvg && /[<&]/.test(body)) fail(lt, 'markup', 'an SVG <style> may not contain < or character references (&)');
+      else addCss(body, p, '<style>', false);
     }
   }
   return { specs: specs.list, problems };
@@ -664,41 +989,119 @@ export function splitBare(spec) {
   return { name, subpath: rest.length ? `./${rest.join('/')}` : '.' };
 }
 
-/** Whether `subpath` is exported by package.json `exports` (string, conditions, subpath keys, one-star patterns). */
-export function isExported(pkg, subpath) {
-  const exp = pkg.exports;
-  if (exp === undefined) return subpath === '.';
-  if (typeof exp === 'string' || Array.isArray(exp)) return subpath === '.';
-  if (exp === null || typeof exp !== 'object') return false;
-  const keys = Object.keys(exp);
-  if (!keys.some(k => k.startsWith('.'))) return subpath === '.'; // a conditions object for "."
-  if (Object.hasOwn(exp, subpath)) return exp[subpath] !== null;
-  let best = null;
-  for (const key of keys) {
-    const star = key.indexOf('*');
-    if (star < 0 || key.indexOf('*', star + 1) >= 0) continue;
-    const prefix = key.slice(0, star);
-    const suffix = key.slice(star + 1);
-    if (subpath.length >= prefix.length + suffix.length && subpath.startsWith(prefix) && subpath.endsWith(suffix)) {
-      const matched = subpath.slice(prefix.length, subpath.length - suffix.length);
-      if (matched.split('/').some(s => s === '..' || s === '.')) continue;
-      if (!best || prefix.length > best.prefix.length) best = { key, prefix };
+// Conditions Node's resolver uses (Node 26), and those for CSS package imports (Sass pkg:, ~).
+export const IMPORT_CONDITIONS = Object.freeze(['node', 'import', 'module-sync', 'node-addons', 'default']);
+export const REQUIRE_CONDITIONS = Object.freeze(['node', 'require', 'module-sync', 'node-addons', 'default']);
+export const STYLE_CONDITIONS = Object.freeze(['sass', 'style', 'import', 'default']);
+const INVALID_TARGET = Symbol('invalid target');
+// A ".", ".." or "node_modules" segment, or an empty one (also percent-encoded): Node refuses these.
+const badSegment = s => /(?:^|[\\/])(?:\.{1,2}|node_modules)?(?:[\\/]|$)/i.test(decodeSafe(s));
+
+/**
+ * Node's PACKAGE_TARGET_RESOLVE, reduced to whether a target resolves: 'ok', null (blocked by a null target),
+ * or undefined (no condition matched). Throws INVALID_TARGET for a target Node would refuse.
+ */
+function targetResolves(target, match, conditions, isImports) {
+  if (typeof target === 'string') {
+    if (!target.startsWith('./')) {
+      // imports may map to a package name; never to ../, / or a URL.
+      if (isImports && !target.startsWith('../') && !target.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(target)) return 'ok';
+      throw INVALID_TARGET;
     }
+    if (badSegment(target.slice(2)) || (match !== null && badSegment(match))) throw INVALID_TARGET;
+    return 'ok';
   }
-  return best ? exp[best.key] !== null : false;
+  if (Array.isArray(target)) {
+    if (!target.length) return null;
+    let last;
+    for (const item of target) {
+      let r;
+      try { r = targetResolves(item, match, conditions, isImports); } catch {
+        last = INVALID_TARGET; // the only thing targetResolves throws
+        continue;
+      }
+      if (r === undefined) continue;
+      if (r === null) { last = null; continue; }
+      return r;
+    }
+    if (last === undefined || last === null) return last;
+    throw last;
+  }
+  if (target && typeof target === 'object') {
+    const keys = Object.getOwnPropertyNames(target);
+    if (keys.some(k => /^\d+$/.test(k))) throw INVALID_TARGET;
+    for (const key of keys) {
+      if (key !== 'default' && !conditions.includes(key)) continue;
+      const r = targetResolves(target[key], match, conditions, isImports);
+      if (r === undefined) continue;
+      return r;
+    }
+    return undefined;
+  }
+  if (target === null) return null;
+  throw INVALID_TARGET;
 }
 
-function importMapHas(pkg, spec) {
+/** Node's PATTERN_KEY_COMPARE: longer prefix first, then the longer key. */
+function patternKeyCompare(a, b) {
+  const ai = a.indexOf('*');
+  const bi = b.indexOf('*');
+  const baseA = ai === -1 ? a.length : ai + 1;
+  const baseB = bi === -1 ? b.length : bi + 1;
+  if (baseA > baseB) return -1;
+  if (baseB > baseA) return 1;
+  if (ai === -1) return 1;
+  if (bi === -1) return -1;
+  if (a.length > b.length) return -1;
+  if (b.length > a.length) return 1;
+  return 0;
+}
+
+/**
+ * Whether `key` resolves through an exports subpath map or an imports map, as Node does it: an exact key
+ * (without *) wins, null or not; otherwise the best one-star pattern by PATTERN_KEY_COMPARE; the selected
+ * target must resolve under `conditions` (a selected null means unavailable).
+ */
+function mapResolves(map, key, conditions, isImports) {
+  const settle = (target, match) => {
+    try { return typeof targetResolves(target, match, conditions, isImports) === 'string'; } catch { return false; }
+  };
+  if (Object.hasOwn(map, key) && !key.includes('*')) return settle(map[key], null);
+  let best = '';
+  let bestMatch = null;
+  for (const k of Object.getOwnPropertyNames(map)) {
+    const star = k.indexOf('*');
+    if (star === -1 || !key.startsWith(k.slice(0, star))) continue;
+    const trailer = k.slice(star + 1);
+    if (key.length >= k.length && key.endsWith(trailer) && patternKeyCompare(best, k) === 1 && k.lastIndexOf('*') === star) {
+      best = k;
+      bestMatch = key.slice(star, key.length - trailer.length);
+    }
+  }
+  return best ? settle(map[best], bestMatch) : false;
+}
+
+/**
+ * Whether `subpath` ('.' or './x') of a package is public under `conditions`, following Node's
+ * PACKAGE_EXPORTS_RESOLVE. Stricter than Node in one way: without `exports` only '.' is public.
+ */
+export function isExported(pkg, subpath, conditions = IMPORT_CONDITIONS) {
+  let exp = pkg.exports;
+  if (exp === undefined || exp === null) return subpath === '.';
+  if (typeof exp === 'string' || Array.isArray(exp)) exp = { '.': exp };
+  else if (typeof exp === 'object') {
+    const sugar = Object.getOwnPropertyNames(exp).map(k => k === '' || k[0] !== '.');
+    if (sugar.some(x => x !== sugar[0])) return false; // mixed "." and condition keys: Node refuses the package
+    if (sugar[0]) exp = { '.': exp };
+  } else return false;
+  return mapResolves(exp, subpath, conditions, false);
+}
+
+/** Whether a #specifier resolves through package.json `imports` (Node's PACKAGE_IMPORTS_RESOLVE). */
+export function importMapHas(pkg, spec, conditions = IMPORT_CONDITIONS) {
   const imp = pkg.imports;
-  if (!imp || typeof imp !== 'object') return false;
-  if (Object.hasOwn(imp, spec)) return imp[spec] !== null;
-  return Object.keys(imp).some(key => {
-    const star = key.indexOf('*');
-    if (star < 0) return false;
-    const prefix = key.slice(0, star);
-    const suffix = key.slice(star + 1);
-    return spec.length >= prefix.length + suffix.length && spec.startsWith(prefix) && spec.endsWith(suffix) && imp[key] !== null;
-  });
+  if (!imp || typeof imp !== 'object' || Array.isArray(imp) || spec === '#' || spec.endsWith('/')) return false;
+  return mapResolves(imp, spec, conditions, true);
 }
 
 function stringLeaves(value, out = []) {
@@ -712,7 +1115,10 @@ function decodeSafe(s) {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-/** An absolute (site-root) asset path: allowed only as /ds/<file> in a prototype, or inside the project elsewhere. */
+/**
+ * An absolute (site-root) path. Where the site root is depends on the server, so the check cannot know what it
+ * reaches: allowed only as /ds/<file> in a prototype (served with the design system dist at /ds/).
+ */
 function absoluteProblem(spec, inPrototype) {
   const path = decodeSafe(spec.split(/[?#]/)[0]);
   if (inPrototype) {
@@ -720,11 +1126,7 @@ function absoluteProblem(spec, inPrototype) {
       ? null
       : { rule: 'absolute-path', message: `${spec}: a prototype may use absolute paths only as /ds/<file> (the design system dist)` };
   }
-  const segments = path.split('/');
-  if (segments.some(s => s === '..') || ['node_modules', '@fs', '@id'].includes(segments[1])) {
-    return { rule: 'absolute-path', message: `${spec} reaches outside the project` };
-  }
-  return null;
+  return { rule: 'absolute-path', message: `${spec}: site-root paths are not allowed (where / is depends on the server); use a relative path` };
 }
 
 /** Checks one specifier found in `fileAbs` of `project`. Returns a problem or null. */
@@ -736,11 +1138,13 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
     return within(projectAbs, target) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; use the other package's exports` };
   };
   if (kind === 'asset' || kind === 'style' || kind === 'glob') {
-    if (spec.includes('${') || spec.includes('{{')) return null; // template placeholders, not paths
     if (kind === 'style') {
+      if (/^\$|#\{|@\{/.test(spec)) return { rule: 'non-literal-import', message: `${spec}: a style import built from a variable or interpolation cannot be checked; write the path` };
       if (/^sass:/i.test(spec)) return null;
-      if (/^pkg:/i.test(spec)) return checkBare(ctx, project, spec.slice(4));
-      if (spec.startsWith('~')) return checkBare(ctx, project, spec.slice(1));
+      if (/^pkg:/i.test(spec)) return checkBare(ctx, project, spec.slice(4), STYLE_CONDITIONS);
+      if (spec.startsWith('~')) return checkBare(ctx, project, spec.slice(1), STYLE_CONDITIONS);
+      // Sass and Less also look a bare name up as a package: if it names a workspace package, check it as one.
+      if (ctx.byLower.has(splitBare(spec)?.name.toLowerCase())) return checkBare(ctx, project, spec, STYLE_CONDITIONS);
     }
     if (kind === 'glob') {
       const pattern = spec.replace(/^!/, '').replace(/[*?{}[\]]/g, '_');
@@ -771,13 +1175,14 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
     const target = resolve(dirname(fileAbs), spec.replace(/\\/g, '/'));
     return within(projectAbs, target) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; import the other package by name` };
   }
+  const conditions = kind === 'require' ? REQUIRE_CONDITIONS : IMPORT_CONDITIONS;
   if (spec.startsWith('#')) {
-    return importMapHas(project.pkg, spec) ? null : { rule: 'unknown-import-map', message: `${spec} is not in ${project.dir}/package.json imports` };
+    return importMapHas(project.pkg, spec, conditions) ? null : { rule: 'unknown-import-map', message: `${spec} is not in ${project.dir}/package.json imports (or resolves to null under the ${kind} conditions)` };
   }
-  return checkBare(ctx, project, spec);
+  return checkBare(ctx, project, spec, conditions);
 }
 
-function checkBare(ctx, project, spec) {
+function checkBare(ctx, project, spec, conditions = IMPORT_CONDITIONS) {
   const parts = splitBare(spec);
   if (!parts) return null;
   const target = ctx.byLower.get(parts.name.toLowerCase());
@@ -790,10 +1195,53 @@ function checkBare(ctx, project, spec) {
       return { rule: 'undeclared-dependency', message: `${parts.name} is imported but not declared in ${project.dir}/package.json dependencies` };
     }
   }
-  if (!isExported(target.pkg, parts.subpath)) {
-    return { rule: 'deep-import', message: `${spec}: ${parts.subpath} is not in ${target.name}'s package.json exports` };
+  if (!isExported(target.pkg, parts.subpath, conditions)) {
+    return { rule: 'deep-import', message: `${spec}: ${parts.subpath} is not exported by ${target.name}'s package.json (or resolves to null under these conditions)` };
   }
   return null;
+}
+
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const PEER_RANGE = /^(?=[^]*\d|\*$)[0-9xX*^~<>=|. -]+$/;
+const PACKAGE_NAME = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/i;
+const PROJECT_ONLY_ROOT = ['overrides', 'resolutions', 'bundleDependencies', 'bundledDependencies'];
+
+/**
+ * Dependency maps of a project (or of the root package.json when `project` is null): only registry versions
+ * (exact; peer ranges of digits and operators) and "*" for a workspace package. Paths, file:, link:,
+ * workspace:, git, URLs, npm: aliases and tags fail. Projects may not set overrides, resolutions or bundled
+ * dependencies (only the root may override, with exact versions).
+ */
+function dependencySpecProblems(ctx, file, pkg, project) {
+  const out = [];
+  const bad = message => out.push({ file, line: 1, rule: 'dependency-spec', message });
+  for (const field of DEP_FIELDS) {
+    const deps = pkg[field];
+    if (deps === undefined) continue;
+    if (!deps || typeof deps !== 'object' || Array.isArray(deps)) { bad(`${field} must be an object`); continue; }
+    for (const [name, spec] of Object.entries(deps)) {
+      if (!PACKAGE_NAME.test(name)) { bad(`${field}: ${JSON.stringify(name.slice(0, 60))} is not a package name`); continue; }
+      const target = ctx.byLower.get(name.toLowerCase());
+      if (typeof spec !== 'string') { bad(`${field}.${name} must be a version string`); continue; }
+      if (target) {
+        if (target.name !== name) { out.push({ file, line: 1, rule: 'case-variant', message: `${field}.${name} is spelled differently from the workspace package ${target.name}` }); continue; }
+        if (project && target !== project) {
+          const edge = edgeProblem(project, target);
+          if (edge) out.push({ file, line: 1, ...edge });
+        }
+        if (spec !== '*') bad(`${field}.${name}: "${spec.slice(0, 60)}"; a workspace dependency must be "*"`);
+        continue;
+      }
+      const ok = field === 'peerDependencies' ? PEER_RANGE.test(spec) && !spec.includes('..') : EXACT_VERSION.test(spec);
+      if (!ok) bad(`${field}.${name}: "${spec.slice(0, 60)}" is not a registry version; use an exact version${field === 'peerDependencies' ? ' or range' : ''} (paths, file:, link:, git, URLs, aliases and tags are not allowed)`);
+    }
+  }
+  for (const field of PROJECT_ONLY_ROOT) {
+    if (!Object.hasOwn(pkg, field)) continue;
+    if (project || field !== 'overrides') { bad(`${field} is not allowed${project ? ' in a project; set overrides in the root package.json' : ''}`); continue; }
+    for (const leaf of stringLeaves(pkg.overrides)) if (!EXACT_VERSION.test(leaf) && !/^\$[\w@/.-]+$/.test(leaf)) bad(`overrides: "${leaf.slice(0, 60)}" must be an exact version or a $reference`);
+  }
+  return out;
 }
 
 /** Checks package.json dependency maps, entry targets, scripts and the turbo key of one project. */
@@ -801,25 +1249,7 @@ function checkPackageJson(ctx, project) {
   const out = [];
   const file = `${project.dir}/package.json`;
   const pkg = project.pkg;
-  for (const field of DEP_FIELDS) {
-    const deps = pkg[field];
-    if (!deps || typeof deps !== 'object') continue;
-    for (const [name, spec] of Object.entries(deps)) {
-      const target = ctx.byLower.get(name.toLowerCase());
-      if (typeof spec === 'string' && /^(?:file:|link:|workspace:|portal:|\.{0,2}\/|~\/|[A-Za-z]:[\\/])/.test(spec)) {
-        out.push({ file, line: 1, rule: 'dependency-spec', message: `${field}.${name}: ${spec} points at a folder; depend on workspaces by name with "*"` });
-      }
-      if (typeof spec === 'string' && spec.startsWith('npm:')) {
-        const aliased = spec.slice(4).replace(/@[^@/]*$/, '');
-        if (ctx.byLower.has(aliased.toLowerCase())) out.push({ file, line: 1, rule: 'dependency-spec', message: `${field}.${name} aliases the workspace ${aliased}` });
-      }
-      if (!target || target === project) continue;
-      if (target.name !== name) { out.push({ file, line: 1, rule: 'case-variant', message: `${field}.${name} is spelled differently from the workspace package ${target.name}` }); continue; }
-      const edge = edgeProblem(project, target);
-      if (edge) out.push({ file, line: 1, ...edge });
-      if (field !== 'peerDependencies' && spec !== '*') out.push({ file, line: 1, rule: 'dependency-spec', message: `${field}.${name}: a workspace dependency must be "*"` });
-    }
-  }
+  out.push(...dependencySpecProblems(ctx, file, pkg, project));
   const projectAbs = join(ctx.root, project.dir);
   for (const field of ENTRY_FIELDS) {
     for (const t of stringLeaves(pkg[field])) {
@@ -861,12 +1291,16 @@ function scriptTurboProblems(file, scripts) {
     .map(([name]) => ({ file, line: 1, rule: 'conformance', message: `scripts.${name} mentions turbo; run tasks through node tools/run-tasks.mjs` }));
 }
 
-/** Finds cycles in the declared workspace dependencies (iterative depth-first search, linear). */
-export function findCycles(projects) {
+/**
+ * Finds cycles in the declared workspace dependencies (iterative depth-first search, linear). Returns
+ * { cycles, total }: the first `limit` cycles as name paths, and how many back edges were found in all.
+ */
+export function findCycles(projects, limit = MAX_CYCLES) {
   const byName = new Map(projects.map(p => [p.name, p]));
   const edges = new Map(projects.map(p => [p, [...new Set(DEP_FIELDS.flatMap(f => Object.keys(p.pkg[f] && typeof p.pkg[f] === 'object' ? p.pkg[f] : {})))].map(n => byName.get(n)).filter(t => t && t !== p)]));
   const state = new Map(); // undefined: new, 1: on the stack, 2: done
   const cycles = [];
+  let total = 0;
   for (const start of projects) {
     if (state.has(start)) continue;
     const stack = [[start, 0]];
@@ -883,7 +1317,10 @@ export function findCycles(projects) {
         continue;
       }
       frame[1]++;
-      if (state.get(next) === 1) cycles.push([...path.slice(path.indexOf(next)), next].map(p => p.name));
+      if (state.get(next) === 1) {
+        total++;
+        if (cycles.length < limit) cycles.push([...path.slice(path.indexOf(next)), next].map(p => p.name));
+      }
       else if (!state.has(next)) {
         state.set(next, 1);
         stack.push([next, 0]);
@@ -891,7 +1328,7 @@ export function findCycles(projects) {
       }
     }
   }
-  return cycles;
+  return { cycles, total };
 }
 
 /** Strips // and block comments and trailing commas from JSON with comments (tsconfig, turbo.jsonc). Linear. */
@@ -947,7 +1384,7 @@ function checkTsconfig(ctx, fileAbs, depth = 0) {
   const exts = typeof cfg.extends === 'string' ? [cfg.extends] : Array.isArray(cfg.extends) ? cfg.extends : [];
   if (!project) {
     // Root configs are shared bases: no path mappings, and nothing from inside a project.
-    for (const key of ['paths', 'baseUrl', 'rootDirs']) if (opts[key] !== undefined) add(`a root config must not set compilerOptions.${key}; set it in the project's own config`);
+    for (const key of ['paths', 'baseUrl', 'rootDirs', 'typeRoots', 'types']) if (opts[key] !== undefined) add(`a root config must not set compilerOptions.${key}; set it in the project's own config`);
     for (const ref of Array.isArray(cfg.references) ? cfg.references : []) {
       if (typeof ref?.path !== 'string' || ownerOf(ctx, resolve(dir, ref.path)) || !within(ctx.root, resolve(dir, ref.path))) add(`references ${ref?.path} reaches into a project; a root config must not reference projects`);
     }
@@ -975,6 +1412,12 @@ function checkTsconfig(ctx, fileAbs, depth = 0) {
     }
     for (const key of ['rootDir', 'outDir', 'declarationDir', 'tsBuildInfoFile']) if (opts[key] !== undefined && !inside(opts[key])) add(`compilerOptions.${key} ${opts[key]} leaves ${project.dir}`);
     for (const key of ['rootDirs', 'typeRoots']) for (const p of Array.isArray(opts[key]) ? opts[key] : []) if (!inside(p)) add(`compilerOptions.${key} ${p} leaves ${project.dir}`);
+    for (const t of Array.isArray(opts.types) ? opts.types : opts.types === undefined ? [] : [opts.types]) {
+      if (typeof t !== 'string') { add('compilerOptions.types entries must be strings'); continue; }
+      if (t.startsWith('.') || isAbsolute(t) || t.startsWith('\\') || /^[A-Za-z]:/.test(t)) { if (!inside(t)) add(`compilerOptions.types ${t} leaves ${project.dir}`); continue; }
+      const problem = checkBare(ctx, project, t);
+      if (problem) out.push({ file, line: 1, ...problem });
+    }
     for (const key of ['include', 'files']) for (const p of Array.isArray(cfg[key]) ? cfg[key] : []) if (!inside(p)) add(`${key} ${p} leaves ${project.dir}`);
     for (const ref of Array.isArray(cfg.references) ? cfg.references : []) if (!inside(ref?.path)) add(`references ${ref?.path} leaves ${project.dir}`);
     for (const ext of exts) {
@@ -1070,6 +1513,10 @@ function checkTurboConfigs(ctx, dirAbs, isRoot) {
 // Files
 
 /** Whether `root` is the top of a git checkout (then git decides which files exist). */
+function existsLink(path) {
+  try { lstatSync(path); return true; } catch { return false; }
+}
+
 function gitTop(root) {
   try {
     const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 }).trim();
@@ -1109,21 +1556,36 @@ export function checkRepo(root, { git } = {}) {
   const ctx = { root: absRoot, projects, byLower: new Map(projects.map(p => [p.name.toLowerCase(), p])), configsSeen: new Set() };
 
   const rootPkg = readJson(join(absRoot, 'package.json'));
+  problems.push(...dependencySpecProblems(ctx, 'package.json', rootPkg, null));
+  for (const name of ['turbo.lock', 'microfrontends.json', 'microfrontends.jsonc']) {
+    if (existsLink(join(absRoot, name))) problems.push({ file: name, line: 1, rule: 'turbo-config', message: `${name} is not allowed: it configures turbo outside turbo.json` });
+  }
   problems.push(...scriptTurboProblems('package.json', rootPkg.scripts && typeof rootPkg.scripts === 'object' ? rootPkg.scripts : {}));
   if (Object.hasOwn(rootPkg, 'turbo')) problems.push({ file: 'package.json', line: 1, rule: 'turbo-config', message: 'a "turbo" key in package.json is not allowed; use turbo.json' });
   problems.push(...checkTurboConfigs(ctx, absRoot, true));
   for (const name of readdirSync(absRoot)) {
     if (CONFIG_RE.test(name)) problems.push(...checkTsconfig(ctx, join(absRoot, name)));
   }
-  for (const cycle of findCycles(projects)) {
+  const { cycles, total } = findCycles(projects);
+  for (const cycle of cycles) {
     problems.push({ file: `${ctx.byLower.get(cycle[0].toLowerCase()).dir}/package.json`, line: 1, rule: 'cycle', message: `workspace dependencies form a cycle: ${cycle.join(' -> ')}` });
   }
+  if (total > cycles.length) problems.push({ file: 'package.json', line: 1, rule: 'cycle', message: `${total - cycles.length} more cycle(s) not listed; fix the ones above first` });
 
   const tops = [...new Set(['products', 'packages', ...projects.map(p => p.dir.split('/')[0])])].filter(t => {
     try { return lstatSync(join(absRoot, t)).isDirectory(); } catch { return false; }
   });
-  const listed = listFiles(absRoot, tops, git ?? gitTop(absRoot));
+  const useGit = git ?? gitTop(absRoot);
+  const listed = listFiles(absRoot, tops, useGit);
   problems.push(...listed.problems);
+  // A committed .turbo/ folder (anywhere) can carry a turbo link config or poisoned cache entries.
+  const turboDirs = new Set();
+  for (const file of useGit ? listFiles(absRoot, [], true).files : listed.files) {
+    const segments = file.split('/');
+    const at = segments.indexOf('.turbo');
+    if (at >= 0 && at < segments.length - 1) turboDirs.add(segments.slice(0, at + 1).join('/'));
+  }
+  for (const dir of turboDirs) problems.push({ file: dir, line: 1, rule: 'turbo-config', message: 'a .turbo folder must not be committed (it holds turbo link settings and cache entries); remove it and keep .turbo/ in .gitignore' });
   const byProject = new Map(projects.map(p => [p, []]));
   for (const file of listed.files) {
     const project = projects.find(p => file.startsWith(`${p.dir}/`));
@@ -1150,12 +1612,13 @@ export function checkRepo(root, { git } = {}) {
       const name = basename(file);
       const ext = extname(name).toLowerCase();
       if (CONFIG_RE.test(name)) { problems.push(...checkTsconfig(ctx, fileAbs)); continue; }
+      if (/^microfrontends\.jsonc?$/.test(name)) { problems.push({ file, line: 1, rule: 'turbo-config', message: `${name} configures turbo's proxy and is not allowed` }); continue; }
       if (TURBO_RE.test(name)) {
         if (dirname(file) !== project.dir) problems.push({ file, line: 1, rule: 'turbo-config', message: 'turbo config belongs at the project root' });
         continue;
       }
       if (!SCRIPT_EXT.has(ext) && !STYLE_EXT.has(ext) && !MARKUP_EXT.has(ext)) {
-        if (!INERT_EXT.has(ext) && !INERT_NAMES.has(name) && !INERT_NAMES.has(name.replace(/\.[^.]*$/, ''))) {
+        if (!isInertFile(name)) {
           problems.push({ file, line: 1, rule: 'file-type', message: `${ext || name} files are not read by the boundary check and are not known to be inert; extend tools/boundaries.mjs first` });
         }
         continue;
@@ -1164,8 +1627,8 @@ export function checkRepo(root, { git } = {}) {
       const src = readFileSync(fileAbs, 'utf8');
       let found;
       if (SCRIPT_EXT.has(ext)) found = scriptSpecifiers(src);
-      else if (STYLE_EXT.has(ext)) found = { specs: styleSpecifiers(src), problems: [] };
-      else found = markupSpecifiers(src);
+      else if (STYLE_EXT.has(ext)) found = styleSpecifiers(src, { sass: ext === '.sass' });
+      else found = markupSpecifiers(src, { svg: ext === '.svg' });
       for (const p of found.problems) problems.push({ file, ...p });
       for (const s of found.specs) {
         const p = checkSpecifier(ctx, project, fileAbs, s);

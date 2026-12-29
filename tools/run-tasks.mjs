@@ -6,10 +6,12 @@
 //   * the platform binary (@turbo/<os>-<arch>) runs directly. The `turbo` JS shim is never used, because when
 //     the binary is missing it falls back to `npm install` (network, scripts on) or to x64 emulation;
 //   * the cache is local only (--cache=local:rw);
-//   * no token, team, API URL, proxy or user config reaches turbo: every TURBO_*, VERCEL_* and *_proxy
-//     variable is dropped; TURBO_TOKEN, TURBO_TEAM and TURBO_TEAMID are set empty; and TURBO_CONFIG_DIR_PATH
-//     points at an empty folder in .turbo/, so a `turbo login` in the user's config is never read
-//     (with it, turbo posts cache events to the remote API even with the remote cache disabled);
+//   * no token, team, API URL or proxy reaches turbo, in two independent layers (each one alone stopped every
+//     request in our tests): every TURBO_*, VERCEL_* and *_proxy variable is dropped and TURBO_TOKEN,
+//     TURBO_TEAM and TURBO_TEAMID are set empty, which neutralises a `turbo login` token; and
+//     TURBO_CONFIG_DIR_PATH and VERCEL_CONFIG_DIR_PATH (where turbo looks for its own config and the Vercel
+//     CLI's auth.json) point at an empty folder in .turbo/, so the user's config folders are not read. Without
+//     these, turbo posts cache events to the remote API on every cacheable run, even with the remote cache off;
 //   * it refuses to run when .turbo/config.json (written by `turbo link`) exists;
 //   * telemetry and the update notifier are off (TURBO_TELEMETRY_DISABLED, DO_NOT_TRACK, TURBO_NO_UPDATE_NOTIFIER);
 //   * the Node version and the turbo version are part of every cache key (STUDIO_TOOL_VERSIONS, a globalEnv).
@@ -45,6 +47,7 @@ export function turboEnv(env, toolVersions, configDir) {
   out.TURBO_TEAM = '';
   out.TURBO_TEAMID = '';
   out.TURBO_CONFIG_DIR_PATH = configDir;
+  out.VERCEL_CONFIG_DIR_PATH = configDir;
   out.TURBO_TELEMETRY_DISABLED = '1';
   out.DO_NOT_TRACK = '1';
   out.TURBO_NO_UPDATE_NOTIFIER = '1';

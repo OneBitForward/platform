@@ -44,7 +44,7 @@ describe('run-tasks: environment', () => {
   it('drops TURBO_*, VERCEL_* and proxy variables, empties the credentials and points at an empty config folder', () => {
     const env = turboEnv({ PATH: '/bin', TURBO_TOKEN: 't', TURBO_TEAM: 'x', TURBO_API: 'https://x', TURBO_REMOTE_ONLY: '1', TURBO_CACHE: 'remote:rw', turbo_token: 't', VERCEL_ARTIFACTS_TOKEN: 'v',
       TURBO_TELEMETRY_DISABLED: '0', DO_NOT_TRACK: '0', HTTPS_PROXY: 'p', http_proxy: 'p', ALL_PROXY: 'p', NO_PROXY: 'x', npm_config_https_proxy: 'p', TURBO_EXPERIMENTAL_OTEL_ENABLED: '1' }, 'node=v1 turbo=2', '/cfg');
-    assert.deepEqual(env, { PATH: '/bin', TURBO_TOKEN: '', TURBO_TEAM: '', TURBO_TEAMID: '', TURBO_CONFIG_DIR_PATH: '/cfg', TURBO_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', TURBO_NO_UPDATE_NOTIFIER: '1', STUDIO_TOOL_VERSIONS: 'node=v1 turbo=2' });
+    assert.deepEqual(env, { PATH: '/bin', TURBO_TOKEN: '', TURBO_TEAM: '', TURBO_TEAMID: '', TURBO_CONFIG_DIR_PATH: '/cfg', VERCEL_CONFIG_DIR_PATH: '/cfg', TURBO_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', TURBO_NO_UPDATE_NOTIFIER: '1', STUDIO_TOOL_VERSIONS: 'node=v1 turbo=2' });
   });
   it('puts the Node and turbo versions in the cache key', () => {
     const root = fixture({ 'node_modules/turbo/package.json': { version: '9.9.9' } });
@@ -267,8 +267,8 @@ describe('run-tasks: no network with a logged-in user (B1)', () => {
     const dir = track(mkdtempSync(join(tmpdir(), 'platform-listener-')));
     const log = join(dir, 'hits.log');
     writeFileSync(log, '');
-    const code = `const net=require('net'),fs=require('fs');const s=net.createServer(c=>{c.on('error',()=>{});c.once('data',d=>{fs.appendFileSync(${JSON.stringify(log)},d.toString().split('\\r\\n')[0]+'\\n');c.destroy();});});s.listen(0,'127.0.0.1',()=>console.log(s.address().port));`;
-    const child = spawnAsync(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+    // A fixed script; the log path is an argument, never part of the source.
+    const child = spawnAsync(process.execPath, [join(import.meta.dirname, '..', 'test-fixtures', 'listener.cjs'), log], { stdio: ['ignore', 'pipe', 'inherit'] });
     const port = await new Promise((res, rej) => {
       child.stdout.once('data', d => res(Number(String(d).trim())));
       child.once('exit', () => rej(new Error('listener exited')));
@@ -285,7 +285,15 @@ describe('run-tasks: no network with a logged-in user (B1)', () => {
       writeFileSync(join(d, 'config.json'), cfg);
       chmodSync(join(d, 'config.json'), 0o600);
     }
-    const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), TURBO_TOKEN: 'tok_fake', TURBO_TEAM: 'team_fake', TURBO_API: url, HTTPS_PROXY: url, HTTP_PROXY: url, ALL_PROXY: url, TURBO_TELEMETRY_DISABLED: '1' };
+    // The Vercel CLI's login, which turbo can also read.
+    const vercel = join(home, 'Library/Application Support/com.vercel.cli');
+    for (const d of [vercel, join(home, '.local/share/com.vercel.cli')]) {
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'auth.json'), '{"token":"vtok_fake"}');
+      writeFileSync(join(d, 'config.json'), '{"currentTeam":"team_fake"}');
+    }
+    const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), TURBO_TOKEN: 'tok_fake', TURBO_TEAM: 'team_fake', TURBO_API: url,
+      VERCEL_CONFIG_DIR_PATH: vercel, VERCEL_ARTIFACTS_TOKEN: 'vtok_fake', VERCEL_ARTIFACTS_OWNER: 'team_fake', HTTPS_PROXY: url, HTTP_PROXY: url, ALL_PROXY: url, TURBO_TELEMETRY_DISABLED: '1' };
     delete env.NODE_TEST_CONTEXT;
     return env;
   }
