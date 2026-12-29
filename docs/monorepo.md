@@ -152,12 +152,13 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
   - Only registry versions are allowed: exact versions, plus ranges of digits and operators in `peerDependencies`. A workspace package must be `"*"`.
   - Paths, `file:`, `link:`, `workspace:`, `portal:`, git, URLs, `npm:` aliases and tags fail, in any case and with any spacing.
   - Projects may not set `overrides`, `resolutions` or bundled dependencies. The root may override, with exact versions only.
+  - The root `package.json` may not depend on a product (`root-to-product`).
 
 **Paths and loaders**
 
 - A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
   - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
-  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options, across lines), `url()`, `image-set()`, `image()`, `cross-fade()`, `src()`, Sass `load-css()` and Less `data-uri()`/`image-size()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`). A `url()` or file-function argument made of a variable, interpolation or `var()` fails (`non-literal-import`).
+  - CSS, Sass and Less `@import`, `@use`, `@forward` (with Less options, across lines), `url()`, `image-set()`, `image()`, `cross-fade()`, `src()`, Sass `load-css()` and Less `data-uri()`/`image-size()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`). `url()` holds exactly one quoted string or one plain URL token (letters, digits and `. _ ~ : / ? # % = & , ; - [ ]`), with optional spaces. A file function's arguments may be only quoted strings (each one checked as a path; the first string of Less `data-uri()` may be a MIME type), numbers and `1x`/`2dppx`/`300dpi`/`50%` descriptors, `type("…")`/`format("…")`, nested `url(…)`, and Sass `load-css()`'s `$with: (…)` map. Anything else (`+` concatenation, a function call such as `unquote()` or `e()`, `~"…"`, a variable, interpolation, `var()` or a comment) fails (`non-literal-import`).
 - Absolute (site-root) paths (`absolute-path`). Where `/` points depends on the server, so they fail everywhere except a product prototype, where only `/ds/<file>` is allowed.
 - Imports it cannot check, which fail closed:
   - `import()`, `require()`, `require.resolve()`, `import.meta.resolve()`, `import.meta.glob()`, `new Worker()`, `importScripts()`, `addModule()`, `serviceWorker.register()` or Sass `load-css()` with a computed argument, a Sass/Less variable or interpolation in a style import, and an unreadable `/// <reference>`;
@@ -170,6 +171,7 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 HTML and SVG files (in every project) must stay inside a strict subset. The check does not try to read markup the way a browser does; whatever falls outside the subset fails, with a message saying what to write instead.
 
+- Markup is well formed and balanced. Every element except the void HTML elements (`area`, `base`, `br`, `col`, `embed`, `hr`, `img`, `input`, `link`, `meta`, `source`, `track`, `wbr`) has an explicit end tag: no omitted `</p>`, `</li>`, `</td>` or `</option>`. Every end tag closes the innermost open element: exactly as written inside SVG, in any case in HTML. A stray, mismatched or misnested end tag (`</p>` or `</br>` inside `<svg>`, `</x:svg>`) fails, and so does an element still open at the end of the file. Element names have no prefix (`x:svg`, `svg:g`), in `.html` and `.svg` files. `/>` is allowed only on void HTML elements and on SVG elements inside SVG, never on `<style>` or `<script>`.
 - Inside `<svg>` (inline or an `.svg` file), only the SVG elements in `SVG_ELEMENTS` may appear, spelled as SVG spells them (`linearGradient`, not `lineargradient`). An HTML tag such as `<p>` or `<font>` inside SVG fails, so the check never has to follow the browser out of SVG. Only the SVG and XLink namespaces may be declared.
 - Text-only content, the same in every context: `<textarea>`, `<title>`, `<desc>`, `<option>`, `<style>` and `<script>` may not contain `<` before their end tag. A JSON data block may not contain `<!--` or `</script`. A `<select>` holds only `<option>`, `<optgroup>` and `<hr>`.
 - Every attribute value is double- or single-quoted (`markup`). Attributes are separated by spaces, with no spaces around `=` and no duplicates.
@@ -187,7 +189,7 @@ HTML and SVG files (in every project) must stay inside a strict subset. The chec
   - a start tag of 16 KB;
   - an attribute value of 8 KB;
   - 256 attributes;
-  - SVG nested 256 deep;
+  - SVG nested 256 deep, and elements nested 1024 deep;
   - a file of 2 MB.
 
   The scan stops at the first structural problem, so it is linear.
@@ -247,6 +249,7 @@ The scan is linear: a hand-written tokenizer, bounded scans for CSS and markup, 
   Direct `module[...]` and `arguments[n](…)` fail.
 - Bundler configuration such as Vite `resolve.alias`, and Wrangler's `main`. When products adopt Vite and Wrangler, extend the check to their configs.
 - Paths inside JSON data files (for example a web manifest named `manifest.json`).
+- Imports in files outside every project (root `tools/`, `.github/`). npm links every workspace into the root `node_modules`, so a root script could import a product without declaring it; root files are tooling and are reviewed, not boundary-checked.
 - Markdown and text files: `.md` and `.txt` are inert, so HTML written inside them is not scanned. Nothing serves them as pages here; MDX, which would run them, is refused.
 - Code generated at build time.
 - Files that git ignores.

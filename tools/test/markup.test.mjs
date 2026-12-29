@@ -89,7 +89,7 @@ describe('markup: attribute syntax (B2 item 1)', () => {
   it('/> does not close a raw-text element in HTML', () => {
     for (const tag of ['style', 'script', 'textarea', 'title']) fails(`<${tag}/>x</${tag}>`, 'markup');
     fails('<script type="importmap" src="m.json"/>{"imports":{}}</script>', 'markup');
-    passes('<svg><style/><path d="M0"/></svg><br/><img src="a.png"/>');
+    passes('<svg><path d="M0"/></svg><br/><img src="a.png"/>');
   });
 });
 
@@ -141,7 +141,7 @@ describe('markup: no inline executable code (B2 item 4)', () => {
     fails('<script type="application/json"><!--<script></script>--></script>', 'markup');
   });
   it('event handler attributes and script URLs fail', () => {
-    for (const src of ['<img src="x.png" onerror="import(\'../b.mjs\')">', '<body onload="x()">', '<svg><a xlink:onclick="x"></a></svg>', '<div ONCLICK="x"></div>']) fails(src, 'inline-script');
+    for (const src of ['<img src="x.png" onerror="import(\'../b.mjs\')">', '<body onload="x()"></body>', '<svg><a xlink:onclick="x"></a></svg>', '<div ONCLICK="x"></div>']) fails(src, 'inline-script');
     for (const url of ["javascript:import('../b')", 'JavaScript:x', '  javascript:x', 'data:text/html,<script>', 'vbscript:x', 'blob:https://x.test/1']) {
       fails(`<a href="${url}">x</a>`, 'inline-script');
     }
@@ -161,8 +161,9 @@ describe('markup: no inline executable code (B2 item 4)', () => {
     fails('<svg><a href="#x"><set attributeName="href" to="javascript:x"/></a></svg>', 'markup');
     fails('<svg><a><animate attributeName="xlink:href" values="javascript:x"/></a></svg>', 'markup');
     fails('<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>', 'inline-script', { svg: true });
-    has('<svg xmlns="http://www.w3.org/2000/svg"><x:script xmlns:x="http://www.w3.org/2000/svg">x()</x:script></svg>', 'inline-script', { svg: true });
-    has('<svg xmlns="http://www.w3.org/2000/svg"><h:script xmlns:h="http://www.w3.org/1999/xhtml" src="a.js"/></svg>', 'inline-script', { svg: true });
+    // A prefixed element name fails in an .svg file too: only the allowlist spelling is accepted.
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><x:script xmlns:x="http://www.w3.org/2000/svg">x()</x:script></svg>', 'markup', { svg: true });
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><h:script xmlns:h="http://www.w3.org/1999/xhtml" src="a.js"/></svg>', 'markup', { svg: true });
     fails('<svg><animate attributeName="opacity" values="0;1"/></svg>', 'markup');
   });
 });
@@ -219,6 +220,48 @@ describe('markup: a file reports at most 50 problems, plus a count', () => {
   });
 });
 
+describe('markup: well formed and balanced (round 4, H1)', () => {
+  it('a stray, mismatched or misnested end tag fails', () => {
+    for (const src of ['<svg></p><style/>@import "../b/s.css";</style></svg>', '<svg></br><style>@import "../b/s.css";</style></svg>', '<svg></p></svg>', '</p>', '</br>',
+      '<div><svg></div></svg>', '<p><svg></p></svg>', '<svg><a href="x.html"></A></svg>', '<svg></SVG>', '</select><img src="a.png">', '<div></span></div>', '<img src="a.png"></img>', '<svg></svg></svg>']) {
+      fails(src, 'markup');
+    }
+    assert.match(markupSpecifiers('<svg></p></svg>').problems[0].message, /does not close the innermost open element \(the open element is <svg>\)/);
+    assert.match(markupSpecifiers('<p></br></p>').problems[0].message, /<br> has no end tag/);
+    assert.match(markupSpecifiers('</p>').problems[0].message, /no element is open/);
+  });
+  it('an element still open at the end of the file fails, and end tags are never omitted', () => {
+    for (const src of ['<div>', '<svg><g></svg>', '<ul><li>a<li>b</ul>', '<p>a<p>b', '<table><tr><td>x</table>', '<html><body>']) fails(src, 'markup');
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><g>', 'markup', { svg: true });
+    assert.match(markupSpecifiers('<div><span></span>').problems[0].message, /<div> is never closed \(1 element open/);
+    passes('<ul><li>a</li><li>b</li></ul><table><tr><td>x</td></tr></table><p>a</P><DIV>b</div>');
+  });
+  it('HTML end tags match in any case; SVG end tags, and text-only ends in SVG, exactly as written', () => {
+    passes('<Div><SPAN>x</span></DIV><SCRIPT src="a.js"></script><TITLE>t</Title>');
+    passes('<svg><linearGradient id="g"><stop offset="0"/></linearGradient><clipPath id="c"></clipPath><desc>d</desc></svg>');
+    for (const src of ['<svg><linearGradient></lineargradient></svg>', '<svg><desc>x</Desc></svg>', '<svg><style>a{}</STYLE></svg>', '<svg><title>t</TITLE></svg>']) fails(src, 'markup');
+  });
+  it('prefixed element names fail in start and end tags, in .html and .svg', () => {
+    for (const src of ['<x:svg></x:svg>', '<svg></x:svg>', '<svg><svg:g></svg:g></svg>', '<div></x:div>', '<svg><defs></defs></svg:svg>']) fails(src, 'markup');
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><svg:a href="x.html"/></svg>', 'markup', { svg: true });
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><g></svg:g></svg>', 'markup', { svg: true });
+  });
+  it('/> only on void HTML elements and on SVG elements inside SVG (not <style/> or <script/>)', () => {
+    for (const src of ['<div/>', '<p/>x', '<span/>', '<a href="x"/>', '<svg><style/></svg>', '<svg><script/></svg>', '<option/>', '<select/>']) assert.ok(rulesOf(src).includes('markup'), src);
+    fails('<svg xmlns="http://www.w3.org/2000/svg"><style/></svg>', 'markup', { svg: true });
+    passes('<br/><hr/><img src="a.png"/><input/><meta charset="utf-8"/><link rel="icon" href="i.svg"/><svg/><svg><g/><title/><path d="M0"/></svg>');
+  });
+  it('nesting is capped', () => {
+    fails('<div>'.repeat(MARKUP_LIMITS.depth + 1), 'input');
+    passes(`${'<div>'.repeat(MARKUP_LIMITS.depth)}${'</div>'.repeat(MARKUP_LIMITS.depth)}`);
+  });
+  it('the gate reproductions fail in a repository', () => {
+    for (const src of ['<svg></p><style/>@import "../b/s.css";</style></svg>\n', '<svg></x:svg><a href="ok.html"><set attributeName="href" to="../b/index.html"/></a></svg>\n']) {
+      assert.ok(repoRules({ [html]: src }).includes(`${html}:markup`), src);
+    }
+  });
+});
+
 describe('markup: linear time on 2 MB hostile inputs (B2 item 2)', () => {
   const N = 2 * (1 << 20);
   const rep = s => s.repeat(Math.ceil(N / s.length)).slice(0, N);
@@ -227,6 +270,7 @@ describe('markup: linear time on 2 MB hostile inputs (B2 item 2)', () => {
     ['quoted attributes', rep('<i a="b" c=\'d\'>')], ['comments', rep('<!-- x -->')], ['end tags', rep('</p>')], ['text with <', rep('a < b ')],
     ['empty scripts', rep('<script src="a.js"></script>')], ['style blocks', rep('<style>@import "a.css";</style>')], ['nested svg', rep('<svg><g><path d="M0"/></g></svg>')],
     ['svg file', rep('<rect fill="url(#a)"/>'), { svg: true }], ['long value', `<img alt="${'a'.repeat(N)}">`], ['unterminated comment', `<!--${'-'.repeat(N)}`],
+    ['balanced elements', rep('<div><span>x</span></div>')], ['deep nesting', rep(`${'<div>'.repeat(1000)}${'</div>'.repeat(1000)}`)],
   ]) {
     it(`${name} within the linear-time budget`, () => {
       linearBudget();
