@@ -137,7 +137,8 @@ describe('boundaries: imports', () => {
     expectRule(productA("import x from '/etc/passwd';\n"), file, 'outside-project');
     expectRule(productA("import x from 'file:///etc/passwd';\n"), file, 'outside-project');
     expectRule(productA("import x from 'C:\\\\x\\\\y.mjs';\n"), file, 'outside-project');
-    expectRule(productA("import x from '..\\\\..\\\\b\\\\src\\\\index.mjs';\n"), file, 'outside-project');
+    // A backslash is a / to browsers and Windows: refused by the one specifier character policy.
+    expectRule(productA("import x from '..\\\\..\\\\b\\\\src\\\\index.mjs';\n"), file, 'non-literal-import');
     assert.deepEqual(rules(productA("import x from '../src/local.mjs';\nimport y from './local.mjs';\n")), []);
   });
   it('computed specifiers fail closed', () => {

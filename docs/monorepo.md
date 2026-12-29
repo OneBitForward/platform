@@ -156,6 +156,8 @@ In a git checkout it reads the files git lists (tracked, plus untracked files th
 
 **Paths and loaders**
 
+- One character policy for every specifier the check reads: JS imports, `require()`, `new URL(…, import.meta.url)`, workers and worklets, CSS `@import`, `url()` and file functions, markup URL attributes, `package.json` `exports`/`imports`/`main`/… targets and tsconfig paths. After the language's own decoding (CSS escapes, JS string escapes), a specifier may hold only `A-Z a-z 0-9 . _ - / @ # ? = + ,`, with `:` only after a known scheme (`node:`, `http:`, `https:`, `data:`, `blob:`, `file:`, `mailto:`, `tel:`) and `*` only in patterns (`exports`, `imports`, tsconfig, `import.meta.glob`). Anything else fails (`non-literal-import`): a backslash (a `/` to browsers), whitespace and control characters (stripped by browsers), `%` (percent-encoded `..`), `~` (a bundler package prefix), `& ; [ ] { } * ! $ |`, quotes and non-ASCII. So a `data:` URL with markup or `%`, or a URL with `&`, fails too. Relative specifiers are then resolved as a browser resolves a URL against the file (`new URL(spec, file)`), after dropping `?query` and `#fragment`.
+
 - A relative or `file:` path that leaves the project. It counts only a real `..` segment, so a folder named `..assets` is fine. This covers:
   - JS imports, `declare module '…'`, `new URL(path, import.meta.url)`, `new Worker('…')`, `importScripts()`, worklet `addModule()`, `serviceWorker.register()`, `import.meta.glob()` patterns and `/// <reference path|types>`;
   - CSS `@import`, `url()`, `image-set()`, `-webkit-image-set()`, `image()`, `cross-fade()` and `src()`. CSS escapes are undone, comments are removed, and both the raw and the cleaned text are read. A statement longer than 4096 characters fails (`input`). `@import` takes one quoted string or one `url()`, then optional `layer`, `supports()` or media, up to `;`; anything else fails (`non-literal-import`). `url()` holds exactly one quoted string or one plain URL token (letters, digits and `. _ ~ : / ? # % = & , ; - [ ]`), with optional spaces. A file function's arguments may be only quoted strings (each one checked as a path), numbers and `1x`/`2dppx`/`300dpi`/`50%` descriptors, `type("…")`/`format("…")` and nested `url(…)`. Anything else (`+` concatenation, a function call, `~"…"`, a `$variable`, `#{…}` or `@{…}` interpolation, `var()` or a comment) fails (`non-literal-import`).
@@ -206,7 +208,7 @@ The design system's own gallery and sample markup are inside the subset, so the 
 - Turbo configs (`turbo-config`):
   - a remote cache, or a team, token or API;
   - `env` or `passThroughEnv`, or `globalEnv` other than `STUDIO_TOOL_VERSIONS`;
-  - `inputs` or `outputs` with `..` or an absolute path;
+  - `inputs` or `outputs` with `..` or an absolute path; `outputs` must be plain globs (no `{}`, `()`, `|`, `~`, `..` anywhere, or a leading `/`);
   - `inputs` that exclude everything;
   - a cached `check`, or `check` outputs;
   - package configs that do not extend `["//"]`;
@@ -219,8 +221,10 @@ The design system's own gallery and sample markup are inside the subset, so the 
 The platform's stylesheets are plain CSS, with `@layer` and custom properties. Sass, Less, Stylus and PostCSS source is not part of the stack:
 
 - `.scss`, `.sass`, `.less`, `.styl`, `.stylus`, `.pcss` and `.postcss` files anywhere in a project fail (`file-type`), whatever they hold.
-- A `sass`, `sass-embedded`, `node-sass`, `dart-sass`, `less` or `stylus` dependency in any `package.json`, the root included, fails (`stack`).
-- In markup, `<style lang="scss|sass|less|stylus|postcss">` (Vue/Svelte style), `<style type="text/less">` and `<link rel="stylesheet/less">` fail (`stack`).
+- A `sass`, `sass-embedded`, `node-sass`, `dart-sass`, `less`, `stylus`, `postcss-scss`, `postcss-sass`, `postcss-less`, `postcss-styl`, `sass-loader`, `less-loader` or `stylus-loader` dependency in any `package.json`, the root included, fails (`stack`).
+- In markup, a `<style>` with any `lang` attribute (Vue/Svelte style: `lang="scss"`) or a `type` other than `text/css`, and a `<link>` with `rel="stylesheet/less"` (or any `stylesheet/…`) or a preprocessor `type` (`text/less`, `text/x-scss`, …), fail (`stack`).
+- CSS Modules are not part of the stack either: `*.module.css` files fail (`file-type`), and `composes:`, `@value`, `:import(` and `:export` in any CSS fail (`stack`).
+- Build-tool configuration lives at the repository root, where it is reviewed. In a project, `vite.config.*`, `vitest.config.*`, `postcss.config.*`, `.postcssrc*`, `lightningcss.config.*`, `rollup.config.*`, `esbuild.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc*`, `svelte.config.*`, `tailwind.config.*` and `.browserslistrc` fail (`file-type`), and a `postcss`, `browserslist` or `babel` key in a project `package.json` fails (`conformance`).
 
 Adding a preprocessor needs an architecture decision by the Director, plus an extension of the boundary check that reads its syntax, reviewed by the security gate. Preprocessors resolve imports, load paths and functions the plain-CSS scanner does not model.
 
@@ -229,7 +233,8 @@ Adding a preprocessor needs an architecture decision by the Director, plus an ex
 - Conformance:
   - a project without `build`, `check`, `lint` and `test` scripts;
   - a product without `README.md`;
-  - any script that mentions `turbo`.
+  - any script that mentions `turbo`;
+  - a `postcss`, `browserslist` or `babel` key in a project `package.json`.
 - Files it does not read and does not know to be inert (`file-type`), such as:
   - `.vue`, `.svelte`, `.astro`, `.mdx`, `.wasm`, `.node` or `.sh`;
   - `.map` and `.webmanifest`, which hold paths;

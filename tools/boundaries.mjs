@@ -36,12 +36,14 @@
 //   importmap            a <script type="importmap">: it remaps imports where this check cannot see
 //   html-sink            innerHTML, outerHTML, insertAdjacentHTML, document.write, srcdoc and friends in scripts
 //   non-literal-import   import(), require(), require.resolve(), import.meta.resolve(), import.meta.glob(), workers,
-//                        or importScripts() with a computed argument; CSS paths outside the exact url(),
+//                        or importScripts() with a computed argument; any specifier with a character outside
+//                        A-Za-z0-9._-/@#?=+, (see specifierCharProblem); CSS paths outside the exact url(),
 //                        @import and file-function grammar (concatenation, variables, interpolation)
 //   unsafe-loader        createRequire, require used as a value, module[...], arguments[n](), eval(), Function(),
 //                        _load, getBuiltinModule, process.dlopen/binding, node:module
 //   stack                a stylesheet preprocessor dependency (sass, sass-embedded, less, stylus, ...), or markup
-//                        that marks preprocessor source (<style lang="scss">, type="text/less", rel="stylesheet/less")
+//                        that marks preprocessor source (<style lang>, type="text/less", rel="stylesheet/less");
+//                        CSS Modules syntax (composes, @value, :import, :export)
 //   url-import           a JS import of an http:, https:, data: or blob: URL
 //   unknown-import-map   a #specifier that is not in the project's package.json `imports`
 //   package-entry        an exports/imports/main/module/browser/types/bin target outside the project
@@ -55,7 +57,8 @@
 //                        turbo.lock, a microfrontends.json
 //   file-type            a file type this check does not read and does not know to be inert (.vue, .svelte,
 //                        .astro, .mdx, .wasm, .map, ...; README.vue too): extend the check before using it;
-//                        preprocessor sources (.scss, .sass, .less, .styl, .pcss): the platform is plain CSS
+//                        preprocessor sources (.scss, .sass, .less, .styl, .pcss): the platform is plain CSS;
+//                        *.module.css; build-tool configs in a project (vite.config.*, .postcssrc, .babelrc, ...)
 //   symlink              a symbolic link inside a project, or a project folder that is a link
 //   input                a file too large, too many files, too deep a tree, or a tag, value or statement longer
 //                        than its bound: it cannot be checked, so it fails
@@ -70,6 +73,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** Who may depend on whom, by `studio.type`. Anything not listed is refused. */
 export const EDGE_POLICY = Object.freeze({
@@ -85,7 +89,11 @@ export const STYLE_EXT = new Set(['.css']);
 // The platform is plain CSS. Preprocessor sources are refused (`file-type`): adding one needs an architecture
 // decision and an extension of this check reviewed by the security gate.
 export const PREPROCESSOR_EXT = new Set(['.scss', '.sass', '.less', '.styl', '.stylus', '.pcss', '.postcss']);
-export const PREPROCESSOR_PACKAGES = new Set(['sass', 'sass-embedded', 'node-sass', 'dart-sass', 'less', 'stylus']);
+export const PREPROCESSOR_PACKAGES = new Set(['sass', 'sass-embedded', 'node-sass', 'dart-sass', 'less', 'stylus', 'postcss-scss', 'postcss-sass',
+  'postcss-less', 'postcss-styl', 'sass-loader', 'less-loader', 'stylus-loader']);
+// Build-tool configuration: it resolves imports, aliases and plugins the check does not model.
+const BUILD_CONFIG = /^(?:(?:vite|vitest|postcss|rollup|esbuild|webpack|babel|svelte|tailwind|lightningcss)\.config\..*|\.postcssrc.*|\.babelrc.*|\.browserslistrc|browserslist|\.lightningcssrc.*)$/i;
+const BUILD_CONFIG_KEYS = ['postcss', 'browserslist', 'babel'];
 const PREPROCESSOR_MESSAGE = 'stylesheet preprocessors are not part of the stack; write plain CSS with @layer and custom properties';
 // Tasks every project has; a project turbo.json may only add outputs to them, never change the root task graph.
 const STANDARD_TASKS = new Set(['build', 'check', 'lint', 'test']);
@@ -522,6 +530,7 @@ const CSS_SPACE = /[ \t\n\r\f]/;
 // and interpolation), + (concatenation) or * (comments) can appear.
 const URL_TOKEN = /[A-Za-z0-9._~:/?#%=&,;\-[\]]/;
 const CSS_NUMBER = /(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?(?:x|dppx|dpi|dpcm|%)?(?![\w.%-])/iy;
+const CSS_MODULES = /(?<![\w-])composes[ \t\n\r\f]*:|@value(?![\w-])|:import[ \t\n\r\f]*\(|:export(?![\w-])/gi;
 // A preprocessor construct ($variable, #{...} or @{...} interpolation): not plain CSS, and not checkable.
 const COMPUTED = /^\$|#\{|@\{|var\(/i;
 
@@ -550,6 +559,10 @@ export function styleSpecifiers(src) {
     return true;
   };
   for (const text of texts) {
+    // CSS Modules (composes, @value, :import, :export) load other files in ways this check does not model.
+    for (const m of text.matchAll(CSS_MODULES)) {
+      problems.push({ line: lineAt(m.index), rule: 'stack', message: `${m[0].replace(/\s+/g, '').slice(0, 20)}: CSS Modules are not part of the stack; write plain CSS` });
+    }
     // Reads a quoted string at text[j] (same line, bounded). Returns { value, end } or null.
     const readString = j => {
       const q = text[j];
@@ -610,7 +623,8 @@ export function styleSpecifiers(src) {
       while (j < stop && text[j] !== ';' && text[j] !== '{' && text[j] !== '}') j++;
       if (j >= stop && stop < text.length) { bound(m.index, '@import statement'); break; }
       done = j;
-      if (/[$]|#\{|@\{/.test(text.slice(restStart, j + 1))) { notLiteral(m.index, '@import'); continue; }
+      // After the one target: layer, supports() and media only. No second string (a comma list is not CSS).
+      if (/[$"']|#\{|@\{/.test(text.slice(restStart, j + 1))) { notLiteral(m.index, '@import'); continue; }
       if (!computedArg(target, m.index, '@import')) specs.add(target, lineAt(m.index), 'style');
     }
     done = 0;
@@ -760,14 +774,13 @@ export function srcsetUrls(value) {
   }
 }
 
-const STYLE_LANG = /[\s"']lang[\t\n\f\r ]*=[\t\n\f\r ]*["']?[\t\n\f\r ]*(?:scss|sass|less|stylus|styl|postcss|pcss)\b/i;
-const STYLE_TYPE = /[\s"']type[\t\n\f\r ]*=[\t\n\f\r ]*["']?[\t\n\f\r ]*text\/(?:scss|sass|less|stylus|styl)\b/i;
-const LINK_REL = /[\s"']rel[\t\n\f\r ]*=[\t\n\f\r ]*["']?[^"'>]*stylesheet\/(?:scss|sass|less|stylus|styl)\b/i;
+const TAG_ATTR = /([^\s"'=/>]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"|'[^']*'|[^\s>]*))?/g;
 
 /**
- * A backstop next to the markup subset: <style lang="scss|sass|less|stylus|postcss"> (Vue/Svelte style),
- * <style type="text/less"> and <link rel="stylesheet/less"> mark preprocessor source (`stack`). Each tag is
- * read up to its first > within the start-tag bound, so the scan is linear.
+ * A backstop next to the markup subset: preprocessor or CSS-in-HTML source the check does not model (`stack`).
+ * A <style> may carry no lang attribute (Vue/Svelte style: lang="scss") and no type other than text/css; a
+ * <link> may not use rel="stylesheet/less" or a preprocessor type. Each start tag is read up to its first >
+ * outside a quoted value, within the start-tag bound, so the scan is linear.
  */
 export function preprocessorMarkupProblems(src) {
   const out = [];
@@ -775,12 +788,24 @@ export function preprocessorMarkupProblems(src) {
   let done = 0;
   for (const m of src.matchAll(/<(style|link)(?=[\s/>])/gi)) {
     if (m.index < done) continue;
-    const end = src.indexOf('>', m.index);
-    const stop = end < 0 || end - m.index > MARKUP_LIMITS.tag ? Math.min(src.length, m.index + MARKUP_LIMITS.tag) : end;
-    done = stop;
-    const tag = src.slice(m.index + m[0].length, stop);
-    const hit = m[1].toLowerCase() === 'style' ? STYLE_LANG.test(tag) || STYLE_TYPE.test(tag) : LINK_REL.test(tag);
-    if (hit) out.push({ line: lineOf(lines, m.index), rule: 'stack', message: `<${m[1].toLowerCase()}> marks preprocessor source: ${PREPROCESSOR_MESSAGE}` });
+    const stop = Math.min(src.length, m.index + MARKUP_LIMITS.tag);
+    let j = m.index + m[0].length;
+    let quote = null;
+    for (; j < stop; j++) {
+      const c = src[j];
+      if (quote) { if (c === quote) quote = null; } else if (c === '"' || c === "'") quote = c; else if (c === '>') break;
+    }
+    done = j;
+    const element = m[1].toLowerCase();
+    const attrs = new Map();
+    for (const a of src.slice(m.index + m[0].length, j).matchAll(TAG_ATTR)) {
+      attrs.set(a[1].toLowerCase(), (a[2] ?? '').replace(/^["']|["']$/g, '').trim().toLowerCase());
+    }
+    const type = attrs.get('type') ?? '';
+    const hit = element === 'style'
+      ? attrs.has('lang') || (type !== '' && type !== 'text/css')
+      : /stylesheet\/|&/.test(attrs.get('rel') ?? '') || /less|s[ac]ss|styl|&/.test(type);
+    if (hit) out.push({ line: lineOf(lines, m.index), rule: 'stack', message: `<${element}> marks preprocessor source (lang, type or rel): ${PREPROCESSOR_MESSAGE}` });
   }
   return out;
 }
@@ -1251,6 +1276,34 @@ function decodeSafe(s) {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
+// One character policy for every specifier the check extracts (after the language's own decoding: CSS
+// escapes, JS string escapes). Anything outside it is resolved differently by browsers, Node and build tools
+// than by a plain path join: \ (a / to browsers), whitespace and controls (stripped), % (percent-encoded dot
+// segments), ~ (a bundler package prefix), and every other punctuation and non-ASCII character. A : is allowed
+// only as a scheme prefix the check knows; `pattern` also allows * (exports, imports, tsconfig and glob
+// patterns).
+const SPEC_SCHEME = /^(?:node|https?|data|blob|file|javascript|vbscript|mailto|tel):/i;
+const SPEC_CHAR = /[A-Za-z0-9._\-/@#?=+,]/;
+export function specifierCharProblem(spec, { pattern = false } = {}) {
+  if (typeof spec !== 'string') return null;
+  let rest = spec.slice(SPEC_SCHEME.exec(spec)?.[0].length ?? 0);
+  if (pattern && rest.startsWith('!')) rest = rest.slice(1);
+  for (const c of rest) {
+    if (SPEC_CHAR.test(c) || (pattern && c === '*')) continue;
+    return { rule: 'non-literal-import', message: `${JSON.stringify(spec.slice(0, 60))}: specifier has characters the checker does not resolve the way browsers and build tools do (${JSON.stringify(c)}); use only letters, digits and . _ - / @ # ? = + ,` };
+  }
+  return null;
+}
+
+/** Whether a relative specifier, resolved as a browser resolves a URL against the file, stays in `dirAbs`. */
+function resolvesWithin(dirAbs, fileAbs, spec) {
+  const path = spec.split(/[?#]/)[0];
+  if (path === '') return true;
+  let target;
+  try { target = fileURLToPath(new URL(path, pathToFileURL(fileAbs))); } catch { return false; }
+  return within(dirAbs, target);
+}
+
 /**
  * An absolute (site-root) path. Where the site root is depends on the server, so the check cannot know what it
  * reaches: allowed only as /ds/<file> in a prototype (served with the design system dist at /ds/).
@@ -1269,13 +1322,9 @@ function absoluteProblem(spec, inPrototype) {
 function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
   const projectAbs = join(ctx.root, project.dir);
   const inPrototype = project.type === 'product' && within(join(projectAbs, 'prototype'), fileAbs);
-  const relativePath = s => {
-    const target = resolve(dirname(fileAbs), s);
-    return within(projectAbs, target) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; use the other package's exports` };
-  };
+  const relativePath = s => resolvesWithin(projectAbs, fileAbs, s) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; use the other package's exports` };
   if (kind === 'asset' || kind === 'style' || kind === 'glob') {
     if (kind === 'style') {
-      if (spec.startsWith('~')) return checkBare(ctx, project, spec.slice(1), STYLE_CONDITIONS);
       // CSS bundlers look a bare name up as a package: if it names a workspace package, check it as one.
       if (ctx.byLower.has(splitBare(spec)?.name.toLowerCase())) return checkBare(ctx, project, spec, STYLE_CONDITIONS);
     }
@@ -1289,13 +1338,12 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
     if (spec.startsWith('//') || spec.startsWith('#') || spec === '') return null;
     if (/^[a-z][a-z0-9+.-]*:/i.test(spec)) return /^file:/i.test(spec) ? { rule: 'outside-project', message: `${spec}: file: URLs are not allowed` } : null;
     if (spec.startsWith('/')) return absoluteProblem(spec, inPrototype);
-    return relativePath(decodeSafe(spec.split(/[?#]/)[0]));
+    return relativePath(spec);
   }
   if (kind === 'url') {
     if (/^[a-z][a-z0-9+.-]*:/i.test(spec) || spec.startsWith('//')) return null;
     if (spec.startsWith('/')) return absoluteProblem(spec, inPrototype);
-    const target = resolve(dirname(fileAbs), decodeSafe(spec));
-    return within(projectAbs, target) ? null : { rule: 'outside-project', message: `new URL(${JSON.stringify(spec)}, import.meta.url) leaves ${project.dir}` };
+    return resolvesWithin(projectAbs, fileAbs, spec) ? null : { rule: 'outside-project', message: `new URL(${JSON.stringify(spec)}, import.meta.url) leaves ${project.dir}` };
   }
   if (spec === 'module' || spec === 'node:module') return { rule: 'unsafe-loader', message: `${spec} can register loaders and create require functions; imports through it cannot be checked` };
   if (spec.startsWith('node:')) return null;
@@ -1304,9 +1352,8 @@ function checkSpecifier(ctx, project, fileAbs, { spec, kind }) {
   if (/^file:/i.test(spec) || spec.startsWith('/') || /^[A-Za-z]:[\\/]/.test(spec) || spec.startsWith('\\')) {
     return { rule: 'outside-project', message: `absolute import ${spec} is not allowed; use a relative path inside the project or a package name` };
   }
-  if (spec === '.' || spec === '..' || spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('.\\') || spec.startsWith('..\\')) {
-    const target = resolve(dirname(fileAbs), spec.replace(/\\/g, '/'));
-    return within(projectAbs, target) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; import the other package by name` };
+  if (spec === '.' || spec === '..' || spec.startsWith('./') || spec.startsWith('../')) {
+    return resolvesWithin(projectAbs, fileAbs, spec) ? null : { rule: 'outside-project', message: `${spec} leaves ${project.dir}; import the other package by name` };
   }
   const conditions = kind === 'require' ? REQUIRE_CONDITIONS : IMPORT_CONDITIONS;
   if (spec.startsWith('#')) {
@@ -1388,6 +1435,12 @@ function checkPackageJson(ctx, project) {
   const pkg = project.pkg;
   out.push(...dependencySpecProblems(ctx, file, pkg, project));
   const projectAbs = join(ctx.root, project.dir);
+  for (const field of [...ENTRY_FIELDS, 'imports']) {
+    for (const t of stringLeaves(pkg[field])) {
+      const chars = specifierCharProblem(t, { pattern: true });
+      if (chars) out.push({ file, line: 1, ...chars, message: `${field}: ${chars.message}` });
+    }
+  }
   for (const field of ENTRY_FIELDS) {
     for (const t of stringLeaves(pkg[field])) {
       // `browser` may replace a module with a package (by name); its file targets are paths like the others.
@@ -1412,6 +1465,9 @@ function checkPackageJson(ctx, project) {
       const problem = checkBare(ctx, project, t);
       if (problem) out.push({ file, line: 1, ...problem });
     }
+  }
+  for (const key of BUILD_CONFIG_KEYS) {
+    if (Object.hasOwn(pkg, key)) out.push({ file, line: 1, rule: 'conformance', message: `a "${key}" key configures a build tool; build configuration lives at the repository root and is reviewed there` });
   }
   const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
   for (const name of REQUIRED_SCRIPTS) {
@@ -1519,6 +1575,14 @@ function checkTsconfig(ctx, fileAbs, depth = 0) {
   const opts = cfg.compilerOptions && typeof cfg.compilerOptions === 'object' ? cfg.compilerOptions : {};
   const follow = [];
   const exts = typeof cfg.extends === 'string' ? [cfg.extends] : Array.isArray(cfg.extends) ? cfg.extends : [];
+  // Every path or pattern the config names, under the one specifier character policy.
+  const named = [...exts, opts.baseUrl, ...Object.values(opts.paths && typeof opts.paths === 'object' ? opts.paths : {}).flat(),
+    ...['rootDir', 'outDir', 'declarationDir', 'tsBuildInfoFile'].map(k => opts[k]), ...['rootDirs', 'typeRoots', 'types'].flatMap(k => [opts[k]].flat()),
+    ...['include', 'files'].flatMap(k => Array.isArray(cfg[k]) ? cfg[k] : []), ...(Array.isArray(cfg.references) ? cfg.references.map(r => r?.path) : [])];
+  for (const p of named) {
+    const chars = specifierCharProblem(p, { pattern: true });
+    if (chars) out.push({ file, line: 1, ...chars });
+  }
   if (!project) {
     // Root configs are shared bases: no path mappings, and nothing from inside a project.
     for (const key of ['paths', 'baseUrl', 'rootDirs', 'typeRoots', 'types']) if (opts[key] !== undefined) add(`a root config must not set compilerOptions.${key}; set it in the project's own config`);
@@ -1625,7 +1689,10 @@ export function turboConfigProblems(cfg, isRoot) {
       if (!Array.isArray(task.inputs) || !task.inputs.length || task.inputs.every(p => typeof p === 'string' && p.startsWith('!'))) out.push(`tasks.${name}.inputs must list files; an empty or all-negated list makes every run a cache hit`);
       for (const p of Array.isArray(task.inputs) ? task.inputs : []) if (badPath(p)) out.push(`tasks.${name}.inputs ${p} must stay inside the project`);
     }
-    for (const p of Array.isArray(task.outputs) ? task.outputs : []) if (badPath(p) || String(p).includes('$TURBO_ROOT$')) out.push(`tasks.${name}.outputs ${p} must stay inside the project`);
+    for (const p of Array.isArray(task.outputs) ? task.outputs : []) {
+      // Plain globs only: no braces or extglobs (which can expand to ..), no ~, no .. anywhere, no leading /.
+      if (badPath(p) || /[{}~()|]|\.\.|^!?\//.test(String(p)) || String(p).includes('$TURBO_ROOT$')) out.push(`tasks.${name}.outputs ${p} must be a plain glob inside the project (no {}, (), |, ~, .. or leading /)`);
+    }
     if (bare === 'check' && Array.isArray(task.outputs) && task.outputs.length) out.push(`tasks.${name}: check must not write outputs`);
   }
   return out;
@@ -1758,6 +1825,14 @@ export function checkRepo(root, { git } = {}) {
         if (dirname(file) !== project.dir) problems.push({ file, line: 1, rule: 'turbo-config', message: 'turbo config belongs at the project root' });
         continue;
       }
+      if (BUILD_CONFIG.test(name)) {
+        problems.push({ file, line: 1, rule: 'file-type', message: 'build configuration lives at the repository root and is reviewed there' });
+        continue;
+      }
+      if (/\.module\.css$/i.test(name)) {
+        problems.push({ file, line: 1, rule: 'file-type', message: 'CSS Modules are not part of the stack; write plain CSS' });
+        continue;
+      }
       if (PREPROCESSOR_EXT.has(ext)) {
         problems.push({ file, line: 1, rule: 'file-type', message: PREPROCESSOR_MESSAGE });
         continue;
@@ -1780,7 +1855,8 @@ export function checkRepo(root, { git } = {}) {
       for (const p of found.problems.slice(0, MAX_FILE_PROBLEMS)) problems.push({ file, ...p });
       if (found.problems.length > MAX_FILE_PROBLEMS) problems.push({ file, line: found.problems[MAX_FILE_PROBLEMS].line, rule: found.problems[MAX_FILE_PROBLEMS].rule, message: `${found.problems.length - MAX_FILE_PROBLEMS} more problem(s) in this file not listed` });
       for (const s of found.specs) {
-        const p = checkSpecifier(ctx, project, fileAbs, s);
+        // The specifier's own rule first (its message is the more specific); then the one character policy.
+        const p = checkSpecifier(ctx, project, fileAbs, s) ?? specifierCharProblem(s.spec, { pattern: s.kind === 'glob' });
         if (p) problems.push({ file, line: s.line, ...p });
       }
     }
