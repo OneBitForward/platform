@@ -190,7 +190,7 @@ describe('markup: linear time on 2 MB hostile inputs (B2 item 2)', () => {
     ['empty scripts', rep('<script src="a.js"></script>')], ['style blocks', rep('<style>@import "a.css";</style>')], ['nested svg', rep('<svg><g><path d="M0"/></g></svg>')],
     ['svg file', rep('<rect fill="url(#a)"/>'), { svg: true }], ['long value', `<img alt="${'a'.repeat(N)}">`], ['unterminated comment', `<!--${'-'.repeat(N)}`],
   ]) {
-    it(`${name} under 1 s`, () => {
+    it(`${name} within the linear-time budget`, () => {
       linearBudget();
       const start = performance.now();
       markupSpecifiers(input, opts);

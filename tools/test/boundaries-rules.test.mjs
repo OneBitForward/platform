@@ -417,7 +417,7 @@ describe('within (C4)', () => {
 describe('linear time on 2 MB inputs, the file size cap (R4)', () => {
   const N = 2 * (1 << 20);
   const rep = s => s.repeat(Math.ceil(N / s.length)).slice(0, N);
-  const timed = (name, fn) => it(`${name} under 1 s`, () => {
+  const timed = (name, fn) => it(`${name} within the linear-time budget`, () => {
     linearBudget();
     const start = performance.now();
     fn();
