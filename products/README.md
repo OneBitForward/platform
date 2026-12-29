@@ -14,5 +14,5 @@ Each product has one folder here, `products/<name>/`, and is an npm workspace (t
 
 - Tests that run under `npm run test:ci` at the repository root, with coverage at or above the harness thresholds: lines 90%, branches 80%, functions 85%, per file 75%, changed lines 90%.
 - The shared CI workflows stay as they are: tests, coverage, secret scan, dependency review, CodeQL and workflow lint.
-- Shared UI comes from [`packages/design-system`](../packages/design-system/README.md).
+- Shared UI comes from [`packages/design-system`](../packages/design-system/README.md), and the product passes its validator: `node packages/design-system/validate.mjs products/<name>`.
 - Production deploys, schema migrations, spending and public publishing need the Product Director.

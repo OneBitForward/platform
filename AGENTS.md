@@ -12,8 +12,9 @@ This repository owns product code and the shared design system. The rules in the
 
 ## UI rules
 
+- Read the design system's [agent guide](packages/design-system/dist/AGENT-GUIDE.md) before writing UI, and run `node packages/design-system/validate.mjs` on your product. Put product CSS inside `@layer product` and never redefine `--ob-*` tokens; a new token or accent is a change to the design system itself.
 - Show a command in a UI as code with a copy-to-clipboard button.
-- Wrap every dropdown in the design system's select wrapper, so the arrow never touches the right border.
+- Wrap every dropdown in the design system's select wrapper (`ob-select`), so the arrow never touches the right border.
 - Use a dropdown or picker, not free text, for a setting that has a known set of values.
 
 ## Browser development

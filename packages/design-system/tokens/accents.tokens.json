@@ -1,0 +1,760 @@
+{
+  "$description": "Product accents. A product picks one with data-accent on its root element.",
+  "accent": {
+    "$description": "One accent per product. Used only for the primary action, links, selection, the focus ring and the logo mark.",
+    "$extensions": {
+      "com.onebitforward": {
+        "default": "ember"
+      }
+    },
+    "ember": {
+      "$description": "Warm orange-red. The company default.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.55,
+              0.18,
+              38
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.49,
+              0.167,
+              36
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.52,
+              0.17,
+              37
+            ]
+          },
+          "$description": "Links and accent text. A shade deeper than the fill so it reads at 4.5:1 on tinted surfaces."
+        },
+        "focus": {
+          "$value": "{accent.ember.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.73,
+              0.17,
+              45
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.79,
+              0.132,
+              48
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.ember.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.ember.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "blue": {
+      "$description": "Clear blue.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.52,
+              0.19,
+              262
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.46,
+              0.19,
+              262
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.blue.light.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.blue.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.73,
+              0.14,
+              255
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.79,
+              0.108,
+              255
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.blue.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.blue.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "violet": {
+      "$description": "Violet.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.52,
+              0.22,
+              293
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.46,
+              0.22,
+              293
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.violet.light.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.violet.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.74,
+              0.14,
+              293
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.8,
+              0.11,
+              293
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.violet.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.violet.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "teal": {
+      "$description": "Calm teal.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.51,
+              0.087,
+              195
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.076,
+              195
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.teal.light.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.teal.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.78,
+              0.11,
+              188
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.84,
+              0.1,
+              188
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.teal.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.teal.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "green": {
+      "$description": "Fresh green.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.51,
+              0.13,
+              152
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.12,
+              152
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.49,
+              0.125,
+              152
+            ]
+          },
+          "$description": "Links and accent text. A shade deeper than the fill so it reads at 4.5:1 on tinted surfaces."
+        },
+        "focus": {
+          "$value": "{accent.green.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.78,
+              0.15,
+              152
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.84,
+              0.13,
+              152
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.green.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.green.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "pink": {
+      "$description": "Pink.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.54,
+              0.2,
+              358
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.48,
+              0.19,
+              358
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.pink.light.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.pink.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.76,
+              0.14,
+              358
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.82,
+              0.111,
+              358
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.pink.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.pink.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "amber": {
+      "$description": "Golden amber. Uses dark text on the fill and a deeper shade for links in light mode.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.8,
+              0.16,
+              75
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.75,
+              0.16,
+              70
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.22,
+              0.04,
+              60
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.5,
+              0.11,
+              62
+            ]
+          },
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.amber.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.83,
+              0.15,
+              80
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.88,
+              0.119,
+              82
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.2,
+              0.04,
+              60
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.amber.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.amber.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    },
+    "graphite": {
+      "$description": "Near-black in light mode, near-white in dark mode. For tools where colour should stay quiet.",
+      "light": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.28,
+              0.012,
+              265
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.36,
+              0.012,
+              265
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.99,
+              0,
+              0
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.graphite.light.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.graphite.light.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      },
+      "dark": {
+        "$type": "color",
+        "fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.93,
+              0.004,
+              265
+            ]
+          },
+          "$description": "Primary button fill, selected checkbox, logo mark."
+        },
+        "fill-hover": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.86,
+              0.006,
+              265
+            ]
+          },
+          "$description": "Primary button fill on hover."
+        },
+        "on-fill": {
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.17,
+              0.01,
+              265
+            ]
+          },
+          "$description": "Text and icons on the fill. At least 4.5:1."
+        },
+        "text": {
+          "$value": "{accent.graphite.dark.fill}",
+          "$description": "Links and accent text. At least 4.5:1 on every surface."
+        },
+        "focus": {
+          "$value": "{accent.graphite.dark.text}",
+          "$description": "Keyboard focus ring. At least 3:1 against every surface."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { build, buildTokensCss, LAYERS, loadSources, main, PACKAGE_DIR, publicNames, staleFiles, tokenCatalogue } from '../scripts/build.mjs';
+import { loadTokens, readTokenFiles } from '../lib/tokens.mjs';
+
+const outputs = build();
+const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, 'components.manifest.json'), 'utf8'));
+const model = loadTokens(readTokenFiles(join(PACKAGE_DIR, 'tokens')));
+const css = outputs.get('dist/design-system.css');
+const gallery = outputs.get('demo/index.html');
+const guide = outputs.get('dist/AGENT-GUIDE.md');
+const manifestClasses = new Set(manifest.components.flatMap(c => [...c.classes, ...Object.values(c.variants).flat()]));
+const cssClasses = new Set([...outputs.get('dist/components.css').replace(/url\([^)]*\)/g, '').matchAll(/\.(ob-[\w-]+)/g)].map(m => m[1]));
+const pkg = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
+const temps = [];
+after(() => temps.forEach(dir => rmSync(dir, { recursive: true, force: true })));
+
+describe('build output', () => {
+  it('is deterministic', () => {
+    const again = build();
+    assert.deepEqual([...again.keys()], [...outputs.keys()]);
+    for (const [path, content] of outputs) assert.equal(again.get(path), content, path);
+    assert.doesNotMatch([...outputs.values()].join('\n'), /\b20\d\d-\d\d-\d\dT\d\d:/); // no timestamps
+  });
+
+  it('is committed and up to date (run npm run design-system:build after changing tokens or src)', () => {
+    assert.deepEqual(staleFiles(outputs), []);
+  });
+
+  it('declares the cascade layers in order and makes no external requests', () => {
+    for (const file of ['dist/tokens.css', 'dist/components.css', 'dist/design-system.css']) {
+      assert.ok(outputs.get(file).includes('@layer reset, tokens, base, components, utilities, product;'), file);
+      assert.ok(outputs.get(file).startsWith(`/* @onebitforward/design-system ${pkg.version}. `), file);
+    }
+    for (const [path, content] of outputs) {
+      if (path.endsWith('.css')) assert.doesNotMatch(content, /@import/, path);
+      assert.doesNotMatch(content, /url\(\s*['"]?(https?:)?\/\//i, path);
+    }
+  });
+
+  it('keeps light values on :root and dark values behind both the media query and the explicit choice', () => {
+    assert.match(css, /:root \{\s*color-scheme: light;/);
+    assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{\s*color-scheme: dark;/);
+    assert.match(css, /:root\[data-theme="dark"\] \{\s*color-scheme: dark;/);
+    assert.match(css, /:root\[data-theme="dark"\]\[data-accent="blue"\],\s*:root\[data-theme="dark"\] \[data-accent="blue"\]/);
+    assert.doesNotMatch(css, /light-dark\(/, 'light-dark() would ignore the explicit data-theme toggle');
+    assert.match(css, /@media \(width < 600px\), \(pointer: coarse\) \{\s*:root,\s*\[data-character\] \{\s*--ob-control-height: var\(--ob-size-touch-target\);/);
+    assert.match(css, /prefers-reduced-motion: reduce/);
+  });
+
+  it('defines every manifest class in CSS and every CSS class in the manifest', () => {
+    assert.deepEqual([...manifestClasses].filter(c => !cssClasses.has(c)), []);
+    assert.deepEqual([...cssClasses].filter(c => !manifestClasses.has(c)), []);
+  });
+
+  it('only uses manifest classes in the manifest examples', () => {
+    for (const component of manifest.components) {
+      for (const example of component.examples) {
+        for (const match of example.html.matchAll(/class="([^"]*)"/g)) {
+          for (const name of match[1].split(/\s+/).filter(n => n.startsWith('ob-'))) assert.ok(manifestClasses.has(name), `${component.name}/${example.variant}: ${name}`);
+        }
+      }
+    }
+  });
+
+  it('only references tokens that exist', () => {
+    const known = new Set(tokenCatalogue(model).map(t => t.cssName));
+    for (const match of css.matchAll(/var\((--ob-[\w-]+)/g)) assert.ok(known.has(match[1]), match[1]);
+  });
+
+  it('documents every token, component, icon and rule in the agent guide', () => {
+    for (const entry of tokenCatalogue(model)) assert.ok(guide.includes(`\`${entry.cssName}\``), entry.cssName);
+    for (const name of manifestClasses) assert.ok(guide.includes(`\`${name}\``), name);
+    for (const icon of manifest.icons) assert.ok(guide.includes(`\`${icon}\``), icon);
+    for (const rule of manifest.neverDo) assert.ok(guide.includes(rule.text), rule.rule);
+    assert.match(guide, /data-character="crisp" data-accent="graphite"/);
+    assert.match(guide, /script-src 'sha256-[A-Za-z0-9+/]+=*'/);
+  });
+
+  it('writes a valid tokens.json', () => {
+    const json = JSON.parse(outputs.get('dist/tokens.json'));
+    assert.equal(json.tokens.length, model.list.length);
+    const soft = json.tokens.find(t => t.name === 'character.soft.card-border');
+    assert.equal(soft.alias, 'color.transparent');
+    const crispBorder = json.tokens.find(t => t.name === 'character.crisp.card-border');
+    assert.ok(crispBorder.valueDark);
+  });
+});
+
+describe('gallery', () => {
+  it('has one section per component, with every example variant', () => {
+    for (const component of manifest.components) {
+      assert.match(gallery, new RegExp(`<section class="demo-section" id="component-${component.name}" data-component="${component.name}">`), component.name);
+      for (const example of component.examples) {
+        assert.ok(gallery.includes(`data-component="${component.name}" data-variant="${example.variant}"`), `${component.name}/${example.variant}`);
+      }
+    }
+  });
+
+  it('shows the foundations and the four sample screens', () => {
+    for (const id of ['colour', 'accents', 'type', 'space', 'status', 'icons']) assert.ok(gallery.includes(`id="foundation-${id}"`), id);
+    for (const a of manifest.root.assignments) {
+      assert.ok(gallery.includes(`id="sample-${a.id}"`), a.id);
+      assert.ok(gallery.includes(`data-sample-character="${a.character}" data-sample-accent="${a.accent}"`), a.id);
+    }
+    for (const accent of model.accents) assert.ok(gallery.includes(`<tr data-accent="${accent}">`), accent);
+  });
+
+  it('works under a strict CSP: no inline script, no inline style, external script only', () => {
+    assert.doesNotMatch(gallery, /<script(?![^>]*\bsrc=)[^>]*>/);
+    assert.doesNotMatch(gallery, /\sstyle\s*=/);
+    assert.doesNotMatch(gallery, /\son[a-z]+\s*=/i);
+    assert.match(gallery, /<script src="gallery\.js"><\/script>/);
+    assert.match(gallery, /Review tool\./);
+  });
+
+  it('has unique ids', () => {
+    const ids = [...gallery.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+    assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+  });
+
+  it('switcher accepts exactly the manifest values', () => {
+    const script = readFileSync(join(PACKAGE_DIR, 'demo/gallery.js'), 'utf8');
+    const list = name => JSON.parse(script.match(new RegExp(`${name}: (\\[[^\\]]*\\])`))[1].replace(/'/g, '"'));
+    assert.deepEqual(list('character'), manifest.root.attributes['data-character'].values);
+    assert.deepEqual(list('accent'), manifest.root.attributes['data-accent'].values);
+    assert.deepEqual(manifest.root.attributes['data-character'].values, model.characters);
+    assert.deepEqual(manifest.root.attributes['data-accent'].values, model.accents);
+  });
+});
+
+describe('build command', () => {
+  function copyPackage() {
+    const dir = mkdtempSync(join(tmpdir(), 'ob-ds-'));
+    temps.push(dir);
+    for (const path of ['tokens', 'src', 'components.manifest.json', 'package.json', 'api-baseline.json', 'validate.mjs']) cpSync(join(PACKAGE_DIR, path), join(dir, path), { recursive: true });
+    return dir;
+  }
+  const quiet = { log: () => {}, error: () => {} };
+
+  it('writes, then checks clean, then reports a stale file', () => {
+    const root = copyPackage();
+    const errors = [];
+    assert.equal(main(['--check'], { root, ...quiet, error: m => errors.push(m) }), 1);
+    assert.match(errors[0], /stale/);
+    assert.equal(main([], { root, ...quiet }), 0);
+    assert.equal(main(['--check'], { root, ...quiet }), 0);
+    writeFileSync(join(root, 'dist/tokens.css'), 'edited by hand');
+    assert.equal(main(['--check'], { root, ...quiet }), 1);
+  });
+});
+
+// A small cascade for the root element in light or dark mode (no media queries):
+// enough to prove which tokens block wins, by specificity and then source order.
+function rootCascade(cssText, attrs, property) {
+  const body = cssText.slice(cssText.indexOf('@layer tokens {'));
+  const blocks = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = body.indexOf('{') + 1; i < body.length; i += 1) {
+    if (body[i] === '{') { if (depth === 0) start = i; depth += 1; }
+    if (body[i] === '}') {
+      if (depth === 0) break;
+      depth -= 1;
+      if (depth === 0) {
+        const head = body.slice(body.lastIndexOf('}', start) + 1, start).trim();
+        const head2 = head.slice(Math.max(head.lastIndexOf(';'), -1) + 1).trim();
+        if (!head2.startsWith('@')) blocks.push({ selectors: head2.split(',').map(x => x.trim()), body: body.slice(start + 1, i) });
+      }
+    }
+  }
+  const matches = selector => {
+    if (/\s/.test(selector.replace(/\[[^\]]*\]/g, ''))) return null; // descendant: never the root
+    let spec = 0;
+    let rest = selector;
+    const parts = [
+      [/^:where\(:root\)/, () => 0],
+      [/^:root/, () => 1],
+      [/^:not\(\[([\w-]+)="([^"]*)"\]\)/, m => (attrs[m[1]] !== m[2] ? 1 : null)],
+      [/^\[([\w-]+)="([^"]*)"\]/, m => (attrs[m[1]] === m[2] ? 1 : null)],
+      [/^\[([\w-]+)\]/, m => (m[1] in attrs ? 1 : null)],
+    ];
+    while (rest) {
+      const part = parts.find(([re]) => re.test(rest));
+      if (!part) throw new Error(`unsupported selector ${selector}`);
+      const m = part[0].exec(rest);
+      const value = part[1](m);
+      if (value === null) return null;
+      spec += value;
+      rest = rest.slice(m[0].length);
+    }
+    return spec;
+  };
+  let winner = null;
+  blocks.forEach((block, order) => {
+    const decl = new RegExp(`(?:^|;)\\s*${property}:\\s*([^;]+);`).exec(block.body);
+    if (!decl) return;
+    for (const selector of block.selectors) {
+      const spec = matches(selector);
+      if (spec !== null && (!winner || spec > winner.spec || (spec === winner.spec && order >= winner.order))) winner = { spec, order, value: decl[1].trim(), selector };
+    }
+  });
+  return winner;
+}
+
+describe('defaults do not depend on source order', () => {
+  function cssWithDefaults(accent, character) {
+    const dir = mkdtempSync(join(tmpdir(), 'ob-ds-defaults-'));
+    temps.push(dir);
+    cpSync(join(PACKAGE_DIR, 'tokens'), dir, { recursive: true });
+    for (const [file, group, value] of [['accents.tokens.json', 'accent', accent], ['characters.tokens.json', 'character', character]]) {
+      const data = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+      data[group].$extensions['com.onebitforward'].default = value;
+      writeFileSync(join(dir, file), JSON.stringify(data));
+    }
+    const m = loadTokens(readTokenFiles(dir));
+    assert.equal(m.defaults.accent, accent);
+    return { css: buildTokensCss(m), m };
+  }
+
+  for (const [label, pick] of [['first (as shipped)', list => list[0]], ['last', list => list.at(-1)]]) {
+    it(`every accent and character applies on the root when the default is the ${label}`, () => {
+      const { css: tokens, m } = cssWithDefaults(pick(model.accents), pick(model.characters));
+      const accentValue = name => tokens.match(new RegExp(`\\[data-accent="${name}"\\][^{]*\\{[^}]*--ob-color-accent: ([^;]+);`))[1];
+      const characterValue = name => tokens.match(new RegExp(`\\[data-character="${name}"\\][^{]*\\{[^}]*--ob-control-height: ([^;]+);`))[1];
+      for (const accent of m.accents) {
+        for (const mode of [{}, { 'data-theme': 'light' }]) {
+          const win = rootCascade(tokens, { 'data-accent': accent, ...mode }, '--ob-color-accent');
+          assert.equal(win.value, accentValue(accent), `${accent} ${JSON.stringify(mode)}: won by ${win.selector}`);
+        }
+        const dark = rootCascade(tokens, { 'data-accent': accent, 'data-theme': 'dark' }, '--ob-color-accent');
+        assert.match(dark.selector, new RegExp(accent === m.defaults.accent ? '^:root\\[data-theme="dark"\\]$' : `\\[data-accent="${accent}"\\]`), `${accent} dark`);
+      }
+      for (const character of m.characters) {
+        const win = rootCascade(tokens, { 'data-character': character }, '--ob-control-height');
+        assert.equal(win.value, characterValue(character), `${character}: won by ${win.selector}`);
+      }
+      assert.equal(rootCascade(tokens, {}, '--ob-color-accent').value, accentValue(m.defaults.accent));
+      assert.equal(rootCascade(tokens, {}, '--ob-control-height').value, characterValue(m.defaults.character));
+    });
+  }
+});
+
+describe('public API contract', () => {
+  const baseline = JSON.parse(readFileSync(join(PACKAGE_DIR, 'api-baseline.json'), 'utf8'));
+  const current = publicNames(loadSources());
+
+  it('keeps every public name in api-baseline.json (deprecate with a replacement before removing)', () => {
+    for (const kind of ['tokens', 'classes']) {
+      const now = new Set(current[kind]);
+      const missing = baseline[kind].filter(name => !now.has(name));
+      assert.deepEqual(missing, [], `${kind} disappeared. Restore them, or list them under deprecated.${kind} with a replacement and keep them as aliases.`);
+      const added = current[kind].filter(name => !baseline[kind].includes(name));
+      assert.deepEqual(added, [], `${kind} added: add them to api-baseline.json and the CHANGELOG.`);
+    }
+  });
+
+  it('keeps deprecated names working as aliases, with replacements that exist', () => {
+    for (const kind of ['tokens', 'classes']) {
+      const now = new Set(current[kind]);
+      for (const [name, replacement] of Object.entries(baseline.deprecated[kind])) {
+        assert.ok(now.has(name), `deprecated ${name} must stay as an alias`);
+        assert.ok(now.has(replacement), `replacement ${replacement} for ${name} must exist`);
+      }
+    }
+    const rules = JSON.parse(outputs.get('dist/validate-rules.json'));
+    assert.deepEqual(rules.deprecated, baseline.deprecated);
+  });
+
+  it('versions the package, the manifest and the generated files', () => {
+    assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
+    assert.equal(manifest.schemaVersion, 1);
+    assert.equal(JSON.parse(outputs.get('dist/tokens.json')).version, pkg.version);
+    assert.equal(JSON.parse(outputs.get('dist/validate-rules.json')).version, pkg.version);
+    const changelog = readFileSync(join(PACKAGE_DIR, 'CHANGELOG.md'), 'utf8');
+    const release = changelog.indexOf(`\n## ${pkg.version}\n`);
+    assert.ok(release !== -1 && changelog.indexOf('\n### Breaking\n', release) !== -1, 'CHANGELOG lists this version with a Breaking section');
+    assert.equal(LAYERS, '@layer reset, tokens, base, components, utilities, product;');
+  });
+
+  it('exports the documented entry points, and the root stays small and framework-free', async () => {
+    for (const key of ['.', './html', './theme', './validate', './tokens.json', './manifest']) assert.ok(pkg.exports[key], key);
+    const root = await import('../index.mjs');
+    const html = await import('../html.mjs');
+    assert.equal(root.VERSION, pkg.version);
+    assert.equal(root.button, html.button);
+    assert.ok(!Object.keys(root).some(k => /react|component/i.test(k)));
+  });
+});
+
+describe('vendorable validator', () => {
+  it('runs from a copy of dist/ alone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ob-ds-vendor-'));
+    temps.push(dir);
+    const vendor = join(dir, 'vendor');
+    mkdirSync(vendor);
+    for (const [path, content] of outputs) if (path.startsWith('dist/')) writeFileSync(join(vendor, path.slice(5)), content);
+    mkdirSync(join(dir, 'app'));
+    writeFileSync(join(dir, 'app', 'ok.html'), '<html data-accent="teal"><button type="button" class="ob-button ob-button--primary">Go</button></html>\n');
+    writeFileSync(join(dir, 'app', 'bad.css'), '.a { color: #000; --ob-color-accent: red; }\n');
+    const run = args => spawnSync(process.execPath, [join(vendor, 'validate.mjs'), ...args], { cwd: dir, encoding: 'utf8' });
+    const ok = run(['app/ok.html']);
+    assert.equal(ok.status, 0, ok.stderr);
+    const bad = run(['app']);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /app\/bad\.css:1: raw-colour/);
+    assert.match(bad.stderr, /app\/bad\.css:1: token-override/);
+    assert.doesNotMatch(readFileSync(join(vendor, 'validate.mjs'), 'utf8'), /from '\.\.?\/(?!validate-rules)/);
+    // The vendored copy skips exactly its own files, so a folder of only those checks nothing.
+    const own = run(['vendor']);
+    assert.equal(own.status, 2);
+    assert.match(own.stderr, /no supported files found/);
+    // An edited vendored file is no longer "its own" and gets checked.
+    writeFileSync(join(vendor, 'tokens.css'), '.a { color: red; }\n');
+    const edited = run(['vendor']);
+    assert.equal(edited.status, 1);
+    assert.match(edited.stderr, /vendor\/tokens\.css:1: raw-colour/);
+  });
+
+  function vendorInto(folder) {
+    mkdirSync(folder, { recursive: true });
+    for (const [path, content] of outputs) if (path.startsWith('dist/')) writeFileSync(join(folder, path.slice(5)), content);
+  }
+
+  it('checks the whole repository when vendored at the repository root', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ob-ds-root-'));
+    temps.push(repo);
+    vendorInto(repo);
+    writeFileSync(join(repo, 'app.css'), 'a{color:red}\n');
+    const result = spawnSync(process.execPath, ['validate.mjs', '.'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /^app\.css:1: raw-colour/m);
+    assert.doesNotMatch(result.stderr, /validate\.mjs:|tokens\.css:|design-system\.css:/);
+    assert.match(result.stdout, /Checked 1 file\./);
+  });
+
+  it('is not fooled by a components.manifest.json at the root when vendored at <repo>/dist', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ob-ds-dist-'));
+    temps.push(repo);
+    vendorInto(join(repo, 'dist'));
+    writeFileSync(join(repo, 'components.manifest.json'), '{}');
+    writeFileSync(join(repo, 'package.json'), '{"name":"some-product"}');
+    mkdirSync(join(repo, 'src'));
+    writeFileSync(join(repo, 'src', 'app.css'), 'a{color:red}\n');
+    const result = spawnSync(process.execPath, [join('dist', 'validate.mjs'), '.'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /^src\/app\.css:1: raw-colour/m);
+    assert.match(result.stdout, /Checked 1 file\./);
+  });
+});
+
