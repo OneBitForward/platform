@@ -22,6 +22,6 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: OneBitForward/studio/.github/workflows/reusable-security.yml@364190ac40be0c04287cb01dd4a1659d40d37501 # studio #86 (main)
+    uses: OneBitForward/studio/.github/workflows/reusable-security.yml@526670a3a3b4646f1d6ab810c42ad0158e59b6a2 # studio #90 (main)
     with:
       codeql-languages: javascript-typescript,actions
