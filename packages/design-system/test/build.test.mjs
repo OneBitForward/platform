@@ -640,6 +640,28 @@ describe('CSP-strict hosts', () => {
   });
 });
 
+describe('links in running text', () => {
+  const components = outputs.get('dist/components.css');
+  const contexts = ['p', 'li', 'dd', 'blockquote', 'figcaption', 'caption', '.ob-prose', '.ob-callout__text', '.ob-field__hint', '.ob-check__body'];
+  const headings = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+  it('underlines an ob-link in every running-text context the docs name, and the bare-link rule covers the same ones', () => {
+    const rules = [...components.matchAll(/:where\(([^)]*\.ob-prose[^)]*)\) \.ob-link/g)].map(m => m[1].split(',').map(x => x.trim()));
+    assert.equal(rules.length, 2, 'rest and hover/focus rules');
+    for (const list of rules) for (const c of contexts) assert.ok(list.includes(c), `ob-link context ${c}`);
+    const bare = [...css.matchAll(/:where\(([^)]*\.ob-prose[^)]*)\) a:where/g)].map(m => m[1].split(',').map(x => x.trim()));
+    assert.ok(bare.length >= 3);
+    for (const list of bare) for (const c of [...contexts, 'td', 'th']) assert.ok(list.includes(c), `bare link context ${c}`);
+  });
+
+  it('keeps links in headings plain, for ob-link and for bare links', () => {
+    const bare = [...css.matchAll(/ a:where\(:not\(\[class\]\):not\(([^)]*)\)\)/g)].map(m => m[1]);
+    assert.ok(bare.length >= 3);
+    for (const sel of bare) for (const h of headings) assert.ok(sel.includes(`${h} a`), `bare link in ${h}`);
+    for (const h of headings) assert.ok(components.includes(`${h} *`), `ob-link in ${h}`);
+  });
+});
+
 describe('bundled fonts', () => {
   const fonts = manifest.fonts;
   const sources = JSON.parse(readFileSync(join(PACKAGE_DIR, 'fonts/SOURCES.json'), 'utf8'));

@@ -364,7 +364,7 @@ function checkDeclaration(d, ctx, { inlineTag } = {}) {
   }
   if (colourIn(value, property)) ctx.report(at, 'raw-colour', `raw colour in "${property}: ${value.trim().slice(0, 80)}". Use a --ob-color-* token.`);
   if (/^text-decoration(-line)?$/.test(property) && /underline/i.test(value) && (inlineTag ? /^(a|button)$/i.test(inlineTag) : LINKISH.test(d.context))) {
-    ctx.report(at, 'underline', 'links and buttons are never underlined.');
+    ctx.report(at, 'underline', 'links and buttons are never underlined in product code; the system underlines running-text links itself.');
   }
   if (/^(-webkit-|-moz-)?appearance$/.test(property) && /none/i.test(value) && (inlineTag ? /^select$/i.test(inlineTag) : /(^|[^\w-])select\b/i.test(d.context))) {
     ctx.report(at, 'select-arrow', 'do not restyle a select. Wrap the native select in <span class="ob-select">.');
@@ -469,7 +469,7 @@ function checkMarkup(text, ctx) {
     if (style?.startsWith('{')) { // JSX style object
       // In a script file its strings are checked one by one in checkScript.
       if (!ctx.inScript && hasDataUrl(style)) reportDataUrl(ctx, index, 'a style value');
-      if (/textDecoration\s*:\s*['"`][^'"`]*underline/.test(style) && /^(a|button|Link)$/.test(tag)) ctx.report(index, 'underline', 'links and buttons are never underlined.');
+      if (/textDecoration\s*:\s*['"`][^'"`]*underline/.test(style) && /^(a|button|Link)$/.test(tag)) ctx.report(index, 'underline', 'links and buttons are never underlined in product code; the system underlines running-text links itself.');
       if (/appearance\s*:\s*['"`]none/i.test(style) && /^select$/i.test(tag)) ctx.report(index, 'select-arrow', 'do not restyle a select. Wrap the native select in <span class="ob-select">.');
     } else if (style) {
       for (const d of scanCss(style, { inline: true }).declarations) checkDeclaration({ ...d, offset: index, valueOffset: index }, ctx, { inlineTag: tag });

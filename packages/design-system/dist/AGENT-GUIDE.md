@@ -316,8 +316,8 @@ Characters change shape, density and type. Never colour.
 | `--ob-radius-segmented` | Segmented control track. | `9px` | `13px` | `6px` |
 | `--ob-radius-segment` | Selected segment and navigation items. | `6px` | `10px` | `3px` |
 | `--ob-radius-mark` | Logo mark. | `7px` | `9px` | `4px` |
-| `--ob-link-underline-offset` | Gap between running-text link text and its hover and focus underline. | `3px` | `3px` | `4px` |
-| `--ob-link-underline-thickness` | Thickness of the hover and focus underline on running-text links. | `1px` | `1.5px` | `1px` |
+| `--ob-link-underline-offset` | Gap between running-text link text and its underline. | `3px` | `3px` | `4px` |
+| `--ob-link-underline-thickness` | Thickness of the underline on running-text links (twice as thick on hover and focus). | `1px` | `1.5px` | `1px` |
 | `--ob-space-inset` | Padding inside cards and dialogs. | `var(--ob-space-4)` | `var(--ob-space-5)` | `var(--ob-space-6)` |
 | `--ob-space-gap` | Gap between cards and form fields. | `var(--ob-space-3)` | `var(--ob-space-4)` | `var(--ob-space-5)` |
 | `--ob-space-row` | Vertical padding of table and list rows. | `var(--ob-space-3)` | `var(--ob-space-4)` | `var(--ob-space-4)` |
@@ -396,14 +396,30 @@ Loading:
 ```
 
 ### Link
-Navigation. Accent colour and medium weight. A link inside running text (a bare <a> in a paragraph, list item, table cell, ob-prose, a callout or a check body) gets an underline on hover and on keyboard focus, never at rest. Standalone ob-link and navigation links are never underlined. In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.
+Navigation. Accent colour and medium weight. A link inside running text is underlined, so it does not rely on colour alone: a bare <a> or an ob-link in a paragraph, list item, description, quote, caption, ob-prose, callout text, field hint or check body (a bare <a> also in a table cell). The underline gets thicker on hover and keyboard focus. Links in navigation, breadcrumbs, pagination, card footers, headings and menus, and standalone ob-link links in table cells, stay plain. Use ob-link--plain to keep an ob-link plain where the system cannot tell it is standalone (for example the only content of a paragraph), and ob-link--inline to underline one where it cannot see the text around it (for example in a table cell). In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.
 
 - Classes: `ob-link`
 - Variants (tone): `ob-link--subtle`
+- Variants (underline): `ob-link--inline`, `ob-link--plain`
 
-In running text (hover or Tab to it):
+In running text, bare link (hover or Tab to see it thicken):
 ```html
 <p>Read the <a href="#guide">setup guide</a> before you connect a repository, or <a href="#support">ask for help</a>.</p>
+```
+
+In a sentence (underlined by the system):
+```html
+<p>Your reminders sync every few minutes. If one is missing, open the <a class="ob-link" href="#sync">sync log</a> or <a class="ob-link" href="https://example.com/" rel="noopener">contact support<svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-external"/></svg></a>.</p>
+```
+
+Inline modifier, where the system cannot see the sentence:
+```html
+<div>Last run failed. <a class="ob-link ob-link--inline" href="#log">Read the log</a></div>
+```
+
+Plain modifier, a standalone link inside a paragraph:
+```html
+<p><a class="ob-link ob-link--plain" href="#all">Back to all reminders</a></p>
 ```
 
 Default:
@@ -1270,7 +1286,7 @@ Not detected: for `remote-font`, fonts loaded by script (`new FontFace()`, a `<l
 
 - Never write a raw colour (hex, rgb(), hsl(), oklch() and so on) in product CSS, HTML or JS. Use a --ob-color-* token.
 - Never hand-make a dropdown arrow or set appearance: none on a select. Wrap the native select in <span class="ob-select">.
-- Never add your own underline to links or buttons. The system underlines links in running text on hover and keyboard focus only; standalone links, navigation links and buttons are never underlined.
+- Never add your own underline to links or buttons. The system underlines links in running text itself (ob-link and bare links, thicker on hover and keyboard focus); standalone links, navigation links and buttons are not underlined.
 - Never invent class names that start with ob-. Use only the classes in this guide; give product classes their own prefix.
 - Never reference a --ob-* custom property that is not listed in this guide.
 - Never space siblings with per-element margins where a parent can use gap (ob-stack, ob-cluster, grid or flex gap).
