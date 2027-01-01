@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "prefix": "ob-",
   "description": "Every class the design system provides, the HTML for each component, its variants and the attributes it needs. The agent guide, the gallery and the validator are generated from or checked against this file.",
   "root": {
@@ -97,7 +97,7 @@
     },
     {
       "rule": "underline",
-      "text": "Never add your own underline to links or buttons. The system underlines links in running text on hover and keyboard focus only; standalone links, navigation links and buttons are never underlined."
+      "text": "Never add your own underline to links or buttons. The system underlines links in running text itself (ob-link and bare links, thicker on hover and keyboard focus); standalone links, navigation links and buttons are not underlined."
     },
     {
       "rule": "unknown-class",
@@ -225,21 +225,40 @@
     {
       "name": "link",
       "title": "Link",
-      "description": "Navigation. Accent colour and medium weight. A link inside running text (a bare <a> in a paragraph, list item, table cell, ob-prose, a callout or a check body) gets an underline on hover and on keyboard focus, never at rest. Standalone ob-link and navigation links are never underlined. In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.",
+      "description": "Navigation. Accent colour and medium weight. A link inside running text is underlined, so it does not rely on colour alone: a bare <a> or an ob-link in a paragraph, list item, description, quote, caption, ob-prose, callout text, field hint or check body (a bare <a> also in a table cell). The underline gets thicker on hover and keyboard focus. Links in navigation, breadcrumbs, pagination, card footers and menus, and standalone ob-link links in table cells, stay plain. Use ob-link--plain to keep an ob-link plain where the system cannot tell it is standalone (for example the only content of a paragraph), and ob-link--inline to underline one where it cannot see the text around it (for example in a table cell). In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.",
       "classes": [
         "ob-link"
       ],
       "variants": {
         "tone": [
           "ob-link--subtle"
+        ],
+        "underline": [
+          "ob-link--inline",
+          "ob-link--plain"
         ]
       },
       "required": [],
       "examples": [
         {
           "variant": "running-text",
-          "label": "In running text (hover or Tab to it)",
+          "label": "In running text, bare link (hover or Tab to see it thicken)",
           "html": "<p>Read the <a href=\"#guide\">setup guide</a> before you connect a repository, or <a href=\"#support\">ask for help</a>.</p>"
+        },
+        {
+          "variant": "inline",
+          "label": "In a sentence (underlined by the system)",
+          "html": "<p>Your reminders sync every few minutes. If one is missing, open the <a class=\"ob-link\" href=\"#sync\">sync log</a> or <a class=\"ob-link\" href=\"https://example.com/\" rel=\"noopener\">contact support<svg class=\"ob-icon ob-icon--sm\" aria-hidden=\"true\"><use href=\"#ob-icon-external\"/></svg></a>.</p>"
+        },
+        {
+          "variant": "inline-modifier",
+          "label": "Inline modifier, where the system cannot see the sentence",
+          "html": "<div>Last run failed. <a class=\"ob-link ob-link--inline\" href=\"#log\">Read the log</a></div>"
+        },
+        {
+          "variant": "plain",
+          "label": "Plain modifier, a standalone link inside a paragraph",
+          "html": "<p><a class=\"ob-link ob-link--plain\" href=\"#all\">Back to all reminders</a></p>"
         },
         {
           "variant": "default",

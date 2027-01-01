@@ -236,6 +236,8 @@
     "ob-input-group",
     "ob-kbd",
     "ob-link",
+    "ob-link--inline",
+    "ob-link--plain",
     "ob-link--subtle",
     "ob-nav",
     "ob-nav__heading",

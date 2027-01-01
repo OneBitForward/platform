@@ -125,7 +125,7 @@ The validator is a conformance lint that catches mistakes. It is not a security 
   - colours inside at-rule blocks such as `@font-face`, `@property` and `@page`.
 - **Unknown `ob-` classes** and unknown `--ob-*` tokens.
 - **Redefined tokens:** any `--ob-*` token a product redefines, in CSS, `style` attributes, `setProperty` or style objects.
-- **Underlined links or buttons** in product CSS. The system underlines running-text links on hover and focus itself.
+- **Underlined links or buttons** in product CSS. The system underlines running-text links itself (`ob-link` and bare `<a>`), so a product never needs its own underline.
 - **`data:` URLs** in CSS `url()`, `image-set()` (also as a quoted string), `src()` and `@import` (`@import url(data:...)` and `@import "data:..."`), in `style` attributes and JSX style objects, and in script strings such as `el.style.background = "url(data:...)"`, which a strict Content-Security-Policy blocks. CSS escapes and line continuations (`da\` at a line end, then `ta:`) are undone first.
 - **Remote fonts** (`remote-font`): an `https://` or `//` URL in an `@font-face` `src`, an `@import` or `<link>` of a font service (Google Fonts, Adobe Fonts, Bunny Fonts, Fontshare and a few others) and a `<link rel="preload" as="font">` of another origin. CSS escapes (`s\72 c`), HTML character references (`&#x2F;`), `\` used as `/` and characters a URL parser drops from host names (soft hyphen, word joiner, zero-width characters) are undone first. Font services are matched by exact host name (`fonts.googleapis.com.evil.example` is not one), and `https:` with any number of slashes counts as remote. Self-host the fonts instead.
 - **Hand-made select arrows.**

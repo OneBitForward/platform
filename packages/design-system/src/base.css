@@ -46,18 +46,19 @@ a:hover {
   box-shadow: 0 0 0 2px var(--ob-color-accent-soft);
 }
 
-/* Links in running text: no underline at rest; an underline on hover and on
-   keyboard focus instead of the tinted background. Links with a class (ob-link,
-   navigation, buttons) and links inside nav keep their own styles. */
+/* Links in running text are underlined, so they do not rely on colour alone
+   (WCAG 1.4.1); on hover and keyboard focus the underline gets thicker instead
+   of the tinted background. Links with a class (ob-link has its own rule in
+   components.css, navigation, buttons) and links inside nav keep their own styles. */
 :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a)) {
-  text-decoration-line: none;
+  text-decoration-line: underline;
   text-decoration-thickness: var(--ob-link-underline-thickness);
   text-underline-offset: var(--ob-link-underline-offset);
 }
 :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a)):is(:hover, :focus-visible) {
   background: none;
   box-shadow: none;
-  text-decoration-line: underline;
+  text-decoration-thickness: calc(var(--ob-link-underline-thickness) * 2);
 }
 /* Forced colours: link colour alone may be lost, so links are always underlined. */
 @media (forced-colors: active) {

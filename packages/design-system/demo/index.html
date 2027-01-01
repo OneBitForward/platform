@@ -511,19 +511,58 @@
 </section>
 <section class="demo-section" id="component-link" data-component="link">
   <h2>Link</h2>
-  <p class="demo-lead">Navigation. Accent colour and medium weight. A link inside running text (a bare &lt;a&gt; in a paragraph, list item, table cell, ob-prose, a callout or a check body) gets an underline on hover and on keyboard focus, never at rest. Standalone ob-link and navigation links are never underlined. In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.</p>
-  <p class="demo-classes"><code>ob-link</code> <code>ob-link--subtle</code></p>
+  <p class="demo-lead">Navigation. Accent colour and medium weight. A link inside running text is underlined, so it does not rely on colour alone: a bare &lt;a&gt; or an ob-link in a paragraph, list item, description, quote, caption, ob-prose, callout text, field hint or check body (a bare &lt;a&gt; also in a table cell). The underline gets thicker on hover and keyboard focus. Links in navigation, breadcrumbs, pagination, card footers and menus, and standalone ob-link links in table cells, stay plain. Use ob-link--plain to keep an ob-link plain where the system cannot tell it is standalone (for example the only content of a paragraph), and ob-link--inline to underline one where it cannot see the text around it (for example in a table cell). In forced-colours mode links are always underlined. Add the external icon when a link leaves the product.</p>
+  <p class="demo-classes"><code>ob-link</code> <code>ob-link--subtle</code> <code>ob-link--inline</code> <code>ob-link--plain</code></p>
   <div class="demo-examples">
     <div class="demo-example" data-component="link" data-variant="running-text">
-      <p class="demo-example__label">In running text (hover or Tab to it)</p>
+      <p class="demo-example__label">In running text, bare link (hover or Tab to see it thicken)</p>
       <div class="demo-example__preview">
         <p>Read the <a href="#guide">setup guide</a> before you connect a repository, or <a href="#support">ask for help</a>.</p>
       </div>
       <details class="demo-example__source">
         <summary>HTML</summary>
         <div class="ob-code">
-          <div class="ob-code__header"><span>Link: In running text (hover or Tab to it)</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="code-link-running-text"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
+          <div class="ob-code__header"><span>Link: In running text, bare link (hover or Tab to see it thicken)</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="code-link-running-text"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
           <pre class="ob-code__pre"><code id="code-link-running-text">&lt;p&gt;Read the &lt;a href=&quot;#guide&quot;&gt;setup guide&lt;/a&gt; before you connect a repository, or &lt;a href=&quot;#support&quot;&gt;ask for help&lt;/a&gt;.&lt;/p&gt;</code></pre>
+        </div>
+      </details>
+    </div>
+    <div class="demo-example" data-component="link" data-variant="inline">
+      <p class="demo-example__label">In a sentence (underlined by the system)</p>
+      <div class="demo-example__preview">
+        <p>Your reminders sync every few minutes. If one is missing, open the <a class="ob-link" href="#sync">sync log</a> or <a class="ob-link" href="https://example.com/" rel="noopener">contact support<svg class="ob-icon ob-icon--sm" aria-hidden="true"><use href="#ob-icon-external"/></svg></a>.</p>
+      </div>
+      <details class="demo-example__source">
+        <summary>HTML</summary>
+        <div class="ob-code">
+          <div class="ob-code__header"><span>Link: In a sentence (underlined by the system)</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="code-link-inline"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
+          <pre class="ob-code__pre"><code id="code-link-inline">&lt;p&gt;Your reminders sync every few minutes. If one is missing, open the &lt;a class=&quot;ob-link&quot; href=&quot;#sync&quot;&gt;sync log&lt;/a&gt; or &lt;a class=&quot;ob-link&quot; href=&quot;https://example.com/&quot; rel=&quot;noopener&quot;&gt;contact support&lt;svg class=&quot;ob-icon ob-icon--sm&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#ob-icon-external&quot;/&gt;&lt;/svg&gt;&lt;/a&gt;.&lt;/p&gt;</code></pre>
+        </div>
+      </details>
+    </div>
+    <div class="demo-example" data-component="link" data-variant="inline-modifier">
+      <p class="demo-example__label">Inline modifier, where the system cannot see the sentence</p>
+      <div class="demo-example__preview">
+        <div>Last run failed. <a class="ob-link ob-link--inline" href="#log">Read the log</a></div>
+      </div>
+      <details class="demo-example__source">
+        <summary>HTML</summary>
+        <div class="ob-code">
+          <div class="ob-code__header"><span>Link: Inline modifier, where the system cannot see the sentence</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="code-link-inline-modifier"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
+          <pre class="ob-code__pre"><code id="code-link-inline-modifier">&lt;div&gt;Last run failed. &lt;a class=&quot;ob-link ob-link--inline&quot; href=&quot;#log&quot;&gt;Read the log&lt;/a&gt;&lt;/div&gt;</code></pre>
+        </div>
+      </details>
+    </div>
+    <div class="demo-example" data-component="link" data-variant="plain">
+      <p class="demo-example__label">Plain modifier, a standalone link inside a paragraph</p>
+      <div class="demo-example__preview">
+        <p><a class="ob-link ob-link--plain" href="#all">Back to all reminders</a></p>
+      </div>
+      <details class="demo-example__source">
+        <summary>HTML</summary>
+        <div class="ob-code">
+          <div class="ob-code__header"><span>Link: Plain modifier, a standalone link inside a paragraph</span><button type="button" class="ob-button ob-button--ghost ob-button--sm" data-copy="code-link-plain"><svg class="ob-icon" aria-hidden="true"><use href="#ob-icon-copy"/></svg>Copy</button></div>
+          <pre class="ob-code__pre"><code id="code-link-plain">&lt;p&gt;&lt;a class=&quot;ob-link ob-link--plain&quot; href=&quot;#all&quot;&gt;Back to all reminders&lt;/a&gt;&lt;/p&gt;</code></pre>
         </div>
       </details>
     </div>
