@@ -601,20 +601,20 @@
   /* Links in running text are underlined, so they do not rely on colour alone
      (WCAG 1.4.1); on hover and keyboard focus the underline gets thicker instead
      of the tinted background. Links with a class (ob-link has its own rule in
-     components.css, navigation, buttons) and links inside nav keep their own styles. */
-  :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a)) {
+     components.css, navigation, buttons) and links inside nav or a heading keep their own styles. */
+  :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a)) {
     text-decoration-line: underline;
     text-decoration-thickness: var(--ob-link-underline-thickness);
     text-underline-offset: var(--ob-link-underline-offset);
   }
-  :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a)):is(:hover, :focus-visible) {
+  :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a)):is(:hover, :focus-visible) {
     background: none;
     box-shadow: none;
     text-decoration-thickness: calc(var(--ob-link-underline-thickness) * 2);
   }
   /* Forced colours: link colour alone may be lost, so links are always underlined. */
   @media (forced-colors: active) {
-    :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a)) {
+    :where(p, li, dd, td, th, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) a:where(:not([class]):not(nav a, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a)) {
       text-decoration-line: underline;
       text-decoration-thickness: var(--ob-link-underline-thickness);
       text-underline-offset: var(--ob-link-underline-offset);
@@ -791,14 +791,14 @@
      underline where the selector cannot see the text around the link. Table
      cells are not listed: a link there is usually an action; add ob-link--inline
      to one that sits in a sentence. */
-  :where(p, li, dd, blockquote, figcaption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])),
+  :where(p, li, dd, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])),
   .ob-link--inline {
     text-decoration-line: underline;
     text-decoration-thickness: var(--ob-link-underline-thickness);
     text-underline-offset: var(--ob-link-underline-offset);
   }
   /* Hover and keyboard focus make the underline twice as thick. */
-  :where(p, li, dd, blockquote, figcaption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])):is(:hover, :focus-visible),
+  :where(p, li, dd, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])):is(:hover, :focus-visible),
   .ob-link--inline:is(:hover, :focus-visible) {
     text-decoration-thickness: calc(var(--ob-link-underline-thickness) * 2);
   }

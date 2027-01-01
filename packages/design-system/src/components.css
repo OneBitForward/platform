@@ -139,14 +139,14 @@ a.ob-button:hover { box-shadow: none; }
    underline where the selector cannot see the text around the link. Table
    cells are not listed: a link there is usually an action; add ob-link--inline
    to one that sits in a sentence. */
-:where(p, li, dd, blockquote, figcaption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])),
+:where(p, li, dd, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])),
 .ob-link--inline {
   text-decoration-line: underline;
   text-decoration-thickness: var(--ob-link-underline-thickness);
   text-underline-offset: var(--ob-link-underline-offset);
 }
 /* Hover and keyboard focus make the underline twice as thick. */
-:where(p, li, dd, blockquote, figcaption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])):is(:hover, :focus-visible),
+:where(p, li, dd, blockquote, figcaption, caption, .ob-prose, .ob-callout__text, .ob-field__hint, .ob-check__body) .ob-link:where(:not(.ob-link--plain, nav *, .ob-breadcrumb *, .ob-pagination *, .ob-card__footer *, h1 *, h2 *, h3 *, h4 *, h5 *, h6 *, [role="menu"] *, [role="menuitem"])):is(:hover, :focus-visible),
 .ob-link--inline:is(:hover, :focus-visible) {
   text-decoration-thickness: calc(var(--ob-link-underline-thickness) * 2);
 }

@@ -527,9 +527,9 @@
   },
   "files": {
     "validate.mjs": "sha256-bxglhAOal4969+avYi94l25eAxPEof/GEEt0ae9Gm5A=",
-    "design-system.css": "sha256-8ZvC7jnYCrWXIzRJ0/elYu2w1HBA8gcE+wyiIPJtx8g=",
+    "design-system.css": "sha256-IUeuWbn+9Ac17dpv9P9wx6O9Vag9oRYkAEpq+Q5o+g4=",
     "tokens.css": "sha256-/o/sLZHMnml2dbJknS3VjIsHNKen1oYsBYwzmrWbzNM=",
-    "components.css": "sha256-DR2sUv4T7DLgtlYOPAJIFJwaxzenYJ8UoIZgQOQxzVU=",
+    "components.css": "sha256-gr38w1EW7P3URiQbwh3pDycfWsJJjsJfN94liujHwoM=",
     "theme-init.js": "sha256-Gb/6bVLhdfh/9b37lHo5Vvx48YTjdo/5BA8X/8t7I7Y=",
     "theme-switch.js": "sha256-61lJwYq9L10/OgWb9jPRHijq0fbiWYa2Htvytgr85LI=",
     "copy.js": "sha256-UPq1p7Qy51sTIcVpKRiDvUUQAcUy7kYPxB92jGcIzyI=",
